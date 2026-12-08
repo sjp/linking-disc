@@ -1,0 +1,100 @@
+use std::io;
+use std::path::PathBuf;
+
+use ld_compile::MenuRef;
+use ld_ir::{ButtonId, ContentHash, SceneId};
+use ld_media::OverlayError;
+use thiserror::Error;
+
+use crate::Unsupported;
+
+/// Why a disc could not be authored.
+#[derive(Debug, Error)]
+pub enum Error {
+    /// The program uses something the backend cannot express.
+    #[error("the program cannot be authored with dvdauthor: {0}")]
+    Unsupported(#[from] Unsupported),
+
+    /// No encoded still was given for a menu's still.
+    #[error("{at}: no encoded still for {still}")]
+    MissingStill {
+        /// The menu.
+        at: MenuRef,
+        /// The content hash of the still it shows.
+        still: ContentHash,
+    },
+
+    /// No hint was given for a button, so its highlight cannot be drawn.
+    #[error("{at}: no hint for {button} of {scene}")]
+    MissingHint {
+        /// The menu.
+        at: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+        /// The IR button.
+        button: ButtonId,
+    },
+
+    /// A menu's buttons cannot be drawn as an overlay.
+    #[error("{at}: {source}")]
+    Overlay {
+        /// The menu.
+        at: MenuRef,
+        /// What is wrong with its buttons.
+        source: OverlayError,
+    },
+
+    /// A tool could not be started.
+    #[error("{tool} could not be started in {dir}: {source}")]
+    Spawn {
+        /// The tool's name.
+        tool: String,
+        /// The directory it was to run in.
+        dir: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// A tool ran but failed.
+    #[error("{tool} failed in {dir} ({status}): {stderr}")]
+    Failed {
+        /// The tool's name.
+        tool: String,
+        /// The directory it ran in.
+        dir: PathBuf,
+        /// How it exited.
+        status: String,
+        /// The end of what it printed on standard error.
+        stderr: String,
+    },
+
+    /// A file could not be read or written.
+    #[error("{path}: {source}")]
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// The work cache failed.
+    #[error(transparent)]
+    Cache(#[from] ld_cache::Error),
+}
+
+/// The result type of this crate.
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Attaches the path to an I/O error.
+pub(crate) trait IoContext<T> {
+    fn at(self, path: impl Into<PathBuf>) -> Result<T>;
+}
+
+impl<T> IoContext<T> for io::Result<T> {
+    fn at(self, path: impl Into<PathBuf>) -> Result<T> {
+        self.map_err(|source| Error::Io {
+            path: path.into(),
+            source,
+        })
+    }
+}

@@ -8,11 +8,14 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+ld-cache = { path = "../ld-cache" }
 ld-compile = { path = "../ld-compile" }
+ld-ir = { path = "../ld-ir" }
+ld-media = { path = "../ld-media" }
 thiserror.workspace = true
 
 [dev-dependencies]
-ld-ir = { path = "../ld-ir" }
+image.workspace = true
 
 [lints]
 workspace = true

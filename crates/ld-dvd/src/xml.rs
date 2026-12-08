@@ -18,7 +18,7 @@
 //! to a menu of the same titleset into one `LinkPGCN` and any other jump into a pass
 //! through its jumppad.
 //!
-//! The VOBs are named by [`menu_vob`] and [`title_vob`], relative to the directory
+//! The VOBs are named by [`menu_vob_file`] and [`title_vob_file`], relative to the directory
 //! dvdauthor runs in. Elements and attributes are always written in the same order and
 //! with the same spacing, so the same program always gives the same file.
 
@@ -47,12 +47,12 @@ pub enum Unsupported {
 }
 
 /// The VOB of menu `at`, relative to the directory dvdauthor runs in.
-pub fn menu_vob(at: MenuRef) -> String {
+pub fn menu_vob_file(at: MenuRef) -> String {
     format!("vob/ts{:02}-menu{:03}.mpg", at.titleset, at.menu)
 }
 
 /// The VOB of the title of `titleset`, relative to the directory dvdauthor runs in.
-pub fn title_vob(titleset: u32) -> String {
+pub fn title_vob_file(titleset: u32) -> String {
     format!("vob/ts{titleset:02}-title.mpg")
 }
 
@@ -108,7 +108,7 @@ pub fn dvdauthor_xml(program: &CompiledDisc) -> Result<String, Unsupported> {
             line(4, &format!("<pre>{pre}</pre>"));
             line(
                 4,
-                &format!("<vob file=\"{}\" pause=\"inf\" />", menu_vob(at)),
+                &format!("<vob file=\"{}\" pause=\"inf\" />", menu_vob_file(at)),
             );
             for b in &menu.buttons {
                 line(
@@ -132,7 +132,7 @@ pub fn dvdauthor_xml(program: &CompiledDisc) -> Result<String, Unsupported> {
         line(2, "<titles>");
         line(3, &video);
         line(3, "<pgc>");
-        line(4, &format!("<vob file=\"{}\" />", title_vob(t)));
+        line(4, &format!("<vob file=\"{}\" />", title_vob_file(t)));
         line(4, "<post>call menu entry root;</post>");
         line(3, "</pgc>");
         line(2, "</titles>");
@@ -178,16 +178,16 @@ mod tests {
 
     #[test]
     fn vob_names_sort_in_menu_order() {
-        let a = menu_vob(MenuRef {
+        let a = menu_vob_file(MenuRef {
             titleset: 1,
             menu: 9,
         });
-        let b = menu_vob(MenuRef {
+        let b = menu_vob_file(MenuRef {
             titleset: 1,
             menu: 10,
         });
         assert_eq!(a, "vob/ts01-menu009.mpg");
         assert!(a < b);
-        assert_eq!(title_vob(3), "vob/ts03-title.mpg");
+        assert_eq!(title_vob_file(3), "vob/ts03-title.mpg");
     }
 }

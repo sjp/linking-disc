@@ -90,3 +90,70 @@ pub fn three_scene_program(standard: VideoStandard) -> CompiledDisc {
     )
     .unwrap()
 }
+
+/// The pinned tool `name`, or `None` (with a message) if it is not installed. A
+/// different version is used anyway, with a warning: the checks do not depend on it.
+pub fn tool(name: &str) -> Option<ld_cache::ExternalTool> {
+    use ld_cache::{Error, ExternalTool, ToolPin};
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test looks the tools up like the CLI does; nothing reaches an output"
+    )]
+    let search_path = std::env::var_os("PATH").unwrap_or_default();
+    match ExternalTool::find(ToolPin::pinned(name).unwrap(), &search_path) {
+        Ok(tool) => {
+            if !tool.matches() {
+                eprintln!(
+                    "warning: {name} is not the pinned version: {}",
+                    tool.version()
+                );
+            }
+            Some(tool)
+        }
+        Err(Error::ToolNotFound { .. }) => {
+            eprintln!("skipped: {name} is not installed");
+            None
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// A fresh, empty directory for one test.
+pub fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ld-dvd-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A card-sized picture for scene `id`: horizontal bands whose colours depend on the
+/// scene, so that every scene's still differs.
+pub fn picture(id: u32) -> image::RgbImage {
+    let seed = id.to_le_bytes()[0];
+    image::RgbImage::from_fn(544, 333, |x, y| {
+        let band = u8::try_from(y / 37).unwrap();
+        let x = u8::try_from(x / 4 % 256).unwrap();
+        image::Rgb([
+            seed.wrapping_mul(37).wrapping_add(band * 20),
+            x,
+            seed.wrapping_mul(91),
+        ])
+    })
+}
+
+/// Encodes the still of every scene of the three-scene disc for `standard`.
+pub fn encode_stills(
+    cache: &ld_cache::Cache,
+    ffmpeg: &ld_cache::ExternalTool,
+    standard: VideoStandard,
+) -> std::collections::BTreeMap<MediaRef, std::path::PathBuf> {
+    three_scenes()
+        .scenes
+        .iter()
+        .map(|s| {
+            let encoded =
+                ld_media::encode_still(cache, ffmpeg, &picture(s.id.0), standard).unwrap();
+            (s.still, encoded.path)
+        })
+        .collect()
+}

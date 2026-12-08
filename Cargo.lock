@@ -410,8 +410,11 @@ dependencies = [
 name = "ld-dvd"
 version = "0.1.0"
 dependencies = [
+ "image",
+ "ld-cache",
  "ld-compile",
  "ld-ir",
+ "ld-media",
  "thiserror",
 ]
 
