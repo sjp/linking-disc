@@ -119,10 +119,10 @@ per player.
 
 `ld-vm` gives, for every menu, the shortest key sequence from first play that shows it.
 For Myst Island they are the same for both standards: 239 sequences, 13.4 keys on
-average and 28 at most. No command prints them yet: they come from
-`Report::paths_text()` (one line per menu, such as
-`titleset 1 menu 5 (scene 4022): Enter Enter`), and the ignored test
-`ld-vm/tests/real_check.rs`, which computes them, prints only the statistics.
+average and 28 at most. `build` writes them beside the image, in
+`linking-disc-<stack>-<standard>.paths.txt`, one line per menu, such as
+`titleset 1 menu 5 (scene 4022): Enter Enter`
+([authoring.md › The build command](../authoring.md#the-build-command)).
 
 A few to start a manual session with (PAL and NTSC):
 

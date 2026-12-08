@@ -106,6 +106,13 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
 - `disc`: the number of scenes, menus and titlesets;
 - `output`: the image's file name, size and SHA-256.
 
+`linking-disc-<stack>-<standard>.paths.txt`, also beside the image, is the script for
+playing the disc by hand: the shortest key sequence from first play to every menu, as
+the **check** stage found them, one menu per line in menu order, such as
+`titleset 1 menu 5 (scene 4022): Enter Enter`, or `(first play)` for the menu the disc
+opens on. It holds only menu numbers, scene IDs and key names. `build` prints the paths
+of the image, the manifest and this file.
+
 A second build of the same input is all cache hits. For Myst Island in the
 devcontainer, starting from an empty work cache (PAL first, so only its time includes
 the extract, about 1 s):
@@ -154,5 +161,6 @@ cargo run -p ld-testkit --bin synthetic-disc -- source/synthetic.iso
 ```
 
 `scripts/double-build.sh` builds it twice for each standard, in separate work caches,
-compares the images and manifests byte for byte, and then runs `verify`. CI runs the
-script in the devcontainer, so the tools are the pinned ones; the job runs on x86-64.
+compares the images, manifests and key-sequence files byte for byte, and then runs
+`verify`. CI runs the script in the devcontainer, so the tools are the pinned ones; the
+job runs on x86-64.
