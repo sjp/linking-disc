@@ -484,6 +484,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-udf"
+version = "0.1.0"
+dependencies = [
+ "ld-cache",
+ "ld-source",
+ "ld-testkit",
+ "thiserror",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

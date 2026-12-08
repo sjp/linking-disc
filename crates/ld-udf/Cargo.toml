@@ -1,0 +1,19 @@
+[package]
+name = "ld-udf"
+version = "0.1.0"
+description = "Writes a DVD-Video VIDEO_TS directory as a UDF 1.02 + ISO 9660 bridge disc image"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ld-cache = { path = "../ld-cache" }
+ld-source = { path = "../ld-source" }
+thiserror.workspace = true
+
+[dev-dependencies]
+ld-testkit = { path = "../ld-testkit" }
+
+[lints]
+workspace = true
