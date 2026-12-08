@@ -5,6 +5,7 @@
 
 pub mod iso;
 pub mod mohawk;
+pub mod picture;
 
 pub use iso::{IsoBuilder, JolietLevel};
 pub use mohawk::MohawkBuilder;

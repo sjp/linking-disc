@@ -95,7 +95,8 @@ explicitly. CI and all other tests use synthetic fixtures only.
 
 Synthetic fixtures are built in code by `ld-testkit` (for example `IsoBuilder`, which
 writes an ISO 9660 image with a Joliet tree and optional CD-ROM XA fields, and
-`MohawkBuilder`, which writes a Mohawk archive laid out like those on the disc). It is
+`MohawkBuilder`, which writes a Mohawk archive laid out like those on the disc, and the
+image resource writers in `ld_testkit::picture`, such as `jpeg_pict` and `lz_bmp`). It is
 test-only: add it under `[dev-dependencies]`, never `[dependencies]`.
 
 `scripts/check-no-game-data.sh` checks every tracked file and fails if one has a
