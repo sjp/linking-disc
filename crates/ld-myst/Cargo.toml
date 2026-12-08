@@ -1,0 +1,18 @@
+[package]
+name = "ld-myst"
+version = "0.1.0"
+description = "Myst game model: stacks, cards, hotspots and the navigation graph"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ld-mohawk = { path = "../ld-mohawk" }
+thiserror.workspace = true
+
+[dev-dependencies]
+ld-testkit = { path = "../ld-testkit" }
+
+[lints]
+workspace = true

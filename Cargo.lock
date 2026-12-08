@@ -285,6 +285,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-myst"
+version = "0.1.0"
+dependencies = [
+ "ld-mohawk",
+ "ld-testkit",
+ "thiserror",
+]
+
+[[package]]
 name = "ld-source"
 version = "0.1.0"
 dependencies = [
