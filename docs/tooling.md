@@ -1,0 +1,64 @@
+# Tooling recommendations
+
+Preference: Rust. External tools are used only where the Rust ecosystem is missing a
+capability or is clearly inferior, and each external tool sits behind a crate boundary
+so it can later be replaced.
+
+## Summary
+
+| Stage | Recommendation | Rust-native? | Rationale |
+|---|---|---|---|
+| Language / build | Rust (stable, pinned), Cargo workspace | ✅ | Preferred; strong for binary parsing and deterministic pipelines. |
+| Read source ISO | `cdfs` or `iso9660` crate; hand-rolled reader is also small | ✅ | Windows ISO is plain ISO 9660 (+Joliet). |
+| Mohawk archives | **Write our own** (`ld-mohawk`) | ✅ | No Rust crate exists; format is simple and well documented by ScummVM. |
+| Image decode/scale | `image` crate; `fast_image_resize` for scaling | ✅ | Fully deterministic, no need for ffmpeg here. |
+| Colour conversion (RGB→YCbCr, BT.601) | Own code / `yuv` crate | ✅ | Must be exact and reproducible. |
+| QuickTime movie decode | **ffmpeg** (CLI, pinned version) | ❌ | Legacy codecs (Cinepak/Sorenson etc.) only realistically supported by libavcodec. |
+| MPEG-2 video encode | **ffmpeg** `mpeg2video` | ❌ | No usable Rust MPEG-2 encoder. A still-only I-frame encoder in Rust is possible later. |
+| Audio encode | ffmpeg `ac3` (or LPCM written in Rust) | partial | LPCM is trivial in Rust but large; AC-3 needs ffmpeg. |
+| Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
+| DVD authoring (IFO/VOB/nav commands) | Phase 1: **dvdauthor**; Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| UDF/ISO image | Phase 1: `mkisofs -dvd-video -udf` (cdrtools); Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| Testing | Own DVD VM (`ld-vm`); libdvdnav via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
+| Reference implementation | ScummVM `engines/mohawk` (behavioural reference only) | — | GPL-3.0 and this project is MIT: consult for understanding, never copy or port code (see design.md › Licensing). |
+| Environment | Devcontainer (Debian trixie) with pinned packages; optionally Nix later | — | Reproducible toolchain is a prerequisite for determinism. |
+
+Calling ffmpeg as a **pinned CLI subprocess** is recommended over `ffmpeg-next`/FFI
+bindings: simpler builds, the exact binary is easy to pin and record, and the
+interface boundary (files in, files out) is trivially cacheable.
+
+## DVD authoring: dvdauthor vs. native Rust
+
+**dvdauthor** (GPL-2.0) takes an XML description (menus, buttons, pre/post commands in a
+small C-like language using `g0`–`g15`) and emits a `VIDEO_TS` tree.
+
+- ✅ Mature, fast route to a playable prototype.
+- ⚠️ Reserves some GPRMs for its own menu bookkeeping, which hurts our register budget.
+- ⚠️ Limited control over PGC layout and command generation; large menu counts
+  (thousands of cards) are untested territory.
+- ⚠️ Effectively unmaintained.
+
+A **native Rust IFO/VOB writer** is a substantial but well-bounded project (VMG/VTS IFO
+tables, PGC/cell tables, NAV packs, VOB multiplexing of pre-encoded elementary
+streams). It gives full control over register usage and command packing, and
+end-to-end determinism. Because of the IR boundary, we can start with dvdauthor and
+replace it once the game translation is proven.
+
+## Filesystem image: why not xorriso
+
+DVD players expect UDF 1.02 with an ISO 9660 bridge and `VIDEO_TS` files laid out
+contiguously in a specific order. **xorriso does not write UDF**, so it is not suitable.
+`mkisofs` from cdrtools (or the older `genisoimage`) supports `-dvd-video -udf`, but
+timestamp control for reproducibility needs verifying. A minimal UDF 1.02 + ISO 9660
+writer in Rust (single directory, few files, fixed timestamps) is a small, contained
+task and is the long-term recommendation.
+
+## Phasing
+
+1. **Inventory:** ISO reader + Mohawk parser; dump a manifest of all resources.
+2. **Walkthrough prototype:** one age (e.g. Myst Island) as a navigable stills-only DVD,
+   via dvdauthor + mkisofs. Validates resolution, button layout and size budget.
+3. **State & puzzles:** variable catalogue, GPRM allocation, `ld-vm` completability tests.
+4. **Media:** movies, linking sequences, ambient audio.
+5. **Native backends:** replace dvdauthor and mkisofs with Rust implementations.
+6. **Hardening:** double-build determinism checks, testing on real hardware players.

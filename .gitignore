@@ -1,0 +1,19 @@
+# Copyrighted source material and everything derived from it — never commit.
+/source/
+/work/
+/out/
+*.iso
+*.ISO
+*.dat
+*.DAT
+*.mov
+*.MOV
+*.vob
+*.VOB
+*.ifo
+*.IFO
+*.bup
+*.BUP
+
+# Rust
+/target/
