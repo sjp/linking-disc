@@ -9,9 +9,11 @@ pub mod iso;
 pub mod mohawk;
 pub mod picture;
 pub mod script;
+pub mod video_ts;
 
 pub use card::CardBuilder;
 pub use hotspot::{CursorListBuilder, HotspotListBuilder};
 pub use iso::{IsoBuilder, JolietLevel};
 pub use mohawk::MohawkBuilder;
 pub use script::CardScriptBuilder;
+pub use video_ts::VideoTsBuilder;
