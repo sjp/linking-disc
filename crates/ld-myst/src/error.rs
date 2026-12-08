@@ -1,8 +1,8 @@
 use thiserror::Error;
 
-use ld_mohawk::{CardError, HotspotError, ScriptError, Tag};
+use ld_mohawk::{CardError, HotspotError, ImageError, ScriptError, Tag};
 
-/// Errors from reading a stack and building its navigation graph.
+/// Errors from reading a stack, building its navigation graph and lowering it to the IR.
 #[derive(Debug, Error)]
 pub enum Error {
     /// The archive could not be read.
@@ -54,4 +54,32 @@ pub enum Error {
     /// The start card given is not a card of the stack.
     #[error("start card {0} is not a card of the stack")]
     StartCard(u16),
+
+    /// The start card has no way on, so lowering would leave nothing.
+    #[error("start card {0} is a dead end")]
+    DeadStart(u16),
+
+    /// A card to be lowered names no image.
+    #[error("card {0} names no image")]
+    NoImage(u16),
+
+    /// A card image does not decode.
+    #[error("{tag} {id}: {source}")]
+    Image {
+        /// `PICT` or `WDIB`.
+        tag: Tag,
+        /// The resource ID.
+        id: u16,
+        /// Why.
+        source: ImageError,
+    },
+
+    /// A card would have more buttons than a DVD menu can hold.
+    #[error("card {card} would have {buttons} buttons, more than the {max} a menu can hold", max = crate::MAX_BUTTONS)]
+    TooManyButtons {
+        /// The card ID.
+        card: u16,
+        /// The number of buttons.
+        buttons: usize,
+    },
 }

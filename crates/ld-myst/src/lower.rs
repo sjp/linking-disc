@@ -1,0 +1,295 @@
+//! Lowering of a stack's navigation graph to the IR, for the stills-only walkthrough:
+//! every card reachable from the start card becomes a scene showing its default image,
+//! and every hotspot with an edge becomes a button that goes to the edge's card.
+//! `docs/lowering.md` describes the rules.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek};
+
+use ld_cache::{Digest, Json};
+use ld_ir::{
+    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
+    SourceRect, SourceSize,
+};
+use ld_mohawk::{Archive, Cursor, Rect, Tag, decode_image};
+
+use crate::{Error, HotspotClass, NavGraph, Stack};
+
+/// The resource types a card image can be in, in the order they are looked up.
+const IMAGE_TYPES: [Tag; 2] = [Tag(*b"PICT"), Tag(*b"WDIB")];
+
+/// The most buttons a scene may have: a DVD menu has at most 36.
+pub const MAX_BUTTONS: usize = 36;
+
+/// A stack lowered to the IR.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lowering {
+    /// The disc, sorted by ID.
+    pub disc: Disc,
+    /// Where the media stage finds each still: the image resource whose bytes have the
+    /// hash. When several images have the same bytes, the first in type and ID order.
+    pub stills: BTreeMap<ContentHash, ImageRef>,
+    /// What was left out.
+    pub report: Report,
+}
+
+/// An image resource of the stack's archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ImageRef {
+    /// `PICT` or `WDIB`.
+    pub tag: Tag,
+    /// The resource ID.
+    pub id: u16,
+}
+
+/// What lowering left out, for checking by eye.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    /// The stack's name.
+    pub stack: String,
+    /// The card play starts on.
+    pub start: u16,
+    /// The number of scenes.
+    pub scenes: usize,
+    /// The number of buttons over all scenes.
+    pub buttons: usize,
+    /// The most buttons of one scene.
+    pub max_buttons: usize,
+    /// The hotspots of the lowered cards that did not become buttons, by class: those
+    /// with no edge, and those whose edge leads to a card left out. Every class is
+    /// present.
+    pub dropped: BTreeMap<HotspotClass, usize>,
+    /// The reachable cards left out because they have no buttons, so that play would
+    /// stop there, in the order found. A card whose only buttons lead to such cards is
+    /// one too. Leaving them out leaves every other card reachable: no way from the
+    /// start card passes through a card with no way on.
+    pub dead_ends: Vec<u16>,
+}
+
+/// The cards the walkthrough can visit, and the dead ends left out: the cards reachable
+/// from the start card with no way on, found over and over until none are left.
+fn walk(graph: &NavGraph) -> Result<(BTreeSet<u16>, Vec<u16>), Error> {
+    let mut next: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
+    for edge in &graph.edges {
+        next.entry(edge.from).or_default().insert(edge.to);
+    }
+    let mut cards = graph.reachable.clone();
+    let mut dead_ends = Vec::new();
+    loop {
+        let dead: Vec<u16> = cards
+            .iter()
+            .copied()
+            .filter(|c| next.get(c).is_none_or(|to| to.is_disjoint(&cards)))
+            .collect();
+        if dead.is_empty() {
+            return Ok((cards, dead_ends));
+        }
+        if dead.contains(&graph.start) {
+            return Err(Error::DeadStart(graph.start));
+        }
+        for card in &dead {
+            cards.remove(card);
+        }
+        dead_ends.extend(dead);
+    }
+}
+
+/// Lowers the reachable part of the stack's navigation graph to an IR disc, reading
+/// each scene's still from `archive`, the stack's archive.
+///
+/// Every reachable card becomes a scene, except the dead ends: cards with no buttons,
+/// or only buttons that lead to dead ends. They are left out, with the buttons that
+/// lead to them, and listed in the report, so that the disc has no scene where play
+/// stops.
+///
+/// Scene IDs are card IDs and button IDs are the hotspot's position in the card's
+/// `RLST`, so both are stable from one run to the next. Button rectangles are the
+/// hotspots' rectangles, in the card image's pixels, unchanged.
+///
+/// Fails if the start card is a dead end, a card has no image, its image is not in the
+/// archive or does not decode, or a card would have more than [`MAX_BUTTONS`] buttons.
+pub fn lower_stack<R: Read + Seek>(
+    stack: &Stack,
+    graph: &NavGraph,
+    archive: &mut Archive<R>,
+) -> Result<Lowering, Error> {
+    let (cards, dead_ends) = walk(graph)?;
+    let mut stills_by_image: BTreeMap<u16, (ImageRef, ContentHash, SourceSize)> = BTreeMap::new();
+    let mut scenes = Vec::new();
+    for &card_id in &cards {
+        let card = &stack.cards[&card_id];
+        let image = card.default_image().ok_or(Error::NoImage(card_id))?;
+        let (_, hash, size) = match stills_by_image.get(&image) {
+            Some(still) => *still,
+            None => {
+                let still = read_still(archive, card_id, image)?;
+                stills_by_image.insert(image, still);
+                still
+            }
+        };
+        let buttons: Vec<Button> = graph
+            .edges
+            .iter()
+            .filter(|e| e.from == card_id && cards.contains(&e.to))
+            .map(|e| {
+                let hotspot = card
+                    .hotspots
+                    .iter()
+                    .find(|h| h.index() == e.hotspot)
+                    .expect("every edge comes from a hotspot of its card");
+                Button {
+                    id: ButtonId(e.hotspot.into()),
+                    rect: source_rect(hotspot.record.rect),
+                    action: Action::GoTo(SceneId(e.to.into())),
+                    hint: hint(e.cursor),
+                }
+            })
+            .collect();
+        if buttons.len() > MAX_BUTTONS {
+            return Err(Error::TooManyButtons {
+                card: card_id,
+                buttons: buttons.len(),
+            });
+        }
+        scenes.push(Scene {
+            id: SceneId(card_id.into()),
+            still: MediaRef {
+                hash,
+                kind: MediaKind::Still,
+            },
+            buttons,
+            source_size: size,
+        });
+    }
+
+    let mut stills = BTreeMap::new();
+    let mut images: Vec<_> = stills_by_image
+        .into_values()
+        .map(|(image, hash, _)| (image, hash))
+        .collect();
+    images.sort();
+    for (image, hash) in images {
+        stills.entry(hash).or_insert(image);
+    }
+
+    let buttons: BTreeSet<(u16, u32)> = scenes
+        .iter()
+        .flat_map(|s| s.buttons.iter().map(move |b| (graph_card(s.id), b.id.0)))
+        .collect();
+    let mut dropped: BTreeMap<HotspotClass, usize> =
+        HotspotClass::ALL.iter().map(|&c| (c, 0)).collect();
+    for hotspot in &graph.hotspots {
+        if cards.contains(&hotspot.card) && !buttons.contains(&(hotspot.card, hotspot.index.into()))
+        {
+            *dropped.entry(hotspot.class).or_default() += 1;
+        }
+    }
+    let report = Report {
+        stack: graph.stack.clone(),
+        start: graph.start,
+        scenes: scenes.len(),
+        buttons: buttons.len(),
+        max_buttons: scenes.iter().map(|s| s.buttons.len()).max().unwrap_or(0),
+        dropped,
+        dead_ends,
+    };
+
+    let mut disc = Disc {
+        scenes,
+        entry: SceneId(graph.start.into()),
+    };
+    disc.sort_by_id();
+    Ok(Lowering {
+        disc,
+        stills,
+        report,
+    })
+}
+
+/// The card a scene was lowered from.
+fn graph_card(scene: SceneId) -> u16 {
+    u16::try_from(scene.0).expect("scene IDs are card IDs")
+}
+
+/// Reads image `image` of card `card`: from its `PICT` or, if there is none, its
+/// `WDIB`. The hash is of the resource's bytes; the size is that of the decoded image.
+fn read_still<R: Read + Seek>(
+    archive: &mut Archive<R>,
+    card: u16,
+    image: u16,
+) -> Result<(ImageRef, ContentHash, SourceSize), Error> {
+    let tag = IMAGE_TYPES
+        .into_iter()
+        .find(|&tag| archive.resource(tag, image).is_some())
+        .ok_or(Error::Missing {
+            card,
+            tag: IMAGE_TYPES[0],
+            id: image,
+        })?;
+    let data = archive.read(tag, image)?;
+    let decoded = decode_image(&data).map_err(|source| Error::Image {
+        tag,
+        id: image,
+        source,
+    })?;
+    let size = SourceSize {
+        width: decoded.width(),
+        height: decoded.height(),
+    };
+    Ok((
+        ImageRef { tag, id: image },
+        ContentHash(Digest::of_bytes(&data).0),
+        size,
+    ))
+}
+
+fn source_rect(rect: Rect) -> SourceRect {
+    SourceRect {
+        left: rect.left.into(),
+        top: rect.top.into(),
+        right: rect.right.into(),
+        bottom: rect.bottom.into(),
+    }
+}
+
+/// The kind of move a hotspot's cursor stands for. With no cursor of its own a hotspot
+/// shows the default cursor.
+///
+/// *Guess:* the default cursor is the same hand pointing up as [`Cursor::Pointer`] and
+/// [`Cursor::Forward`], so a hotspot with it moves forward.
+fn hint(cursor: Option<Cursor>) -> ButtonHint {
+    match cursor.unwrap_or(Cursor::Default) {
+        Cursor::Default | Cursor::Pointer | Cursor::Forward => ButtonHint::Forward,
+        Cursor::TurnLeft => ButtonHint::Left,
+        Cursor::TurnRight => ButtonHint::Right,
+        Cursor::OpenHand | Cursor::ClosedHand => ButtonHint::Use,
+        _ => ButtonHint::Other,
+    }
+}
+
+impl Report {
+    /// The report as JSON.
+    pub fn to_json(&self) -> Json {
+        let count = |n: usize| Json::UInt(n as u64);
+        let dropped = self
+            .dropped
+            .iter()
+            .fold(Json::object(), |o, (c, &n)| o.with(c.name(), count(n)));
+        Json::object()
+            .with("stack", self.stack.as_str())
+            .with("start", u32::from(self.start))
+            .with("scenes", count(self.scenes))
+            .with("buttons", count(self.buttons))
+            .with("max_buttons", count(self.max_buttons))
+            .with("dropped", dropped)
+            .with(
+                "dead_ends",
+                Json::Array(
+                    self.dead_ends
+                        .iter()
+                        .map(|&c| u32::from(c).into())
+                        .collect(),
+                ),
+            )
+    }
+}

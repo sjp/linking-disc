@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ld-cache = { path = "../ld-cache" }
+ld-ir = { path = "../ld-ir" }
 ld-mohawk = { path = "../ld-mohawk" }
 thiserror.workspace = true
 

@@ -1,0 +1,17 @@
+{
+  "buttons": 6,
+  "dead_ends": [
+    6,
+    7
+  ],
+  "dropped": {
+    "action": 1,
+    "conditional": 0,
+    "navigation": 2,
+    "unknown": 1
+  },
+  "max_buttons": 3,
+  "scenes": 4,
+  "stack": "test",
+  "start": 1
+}

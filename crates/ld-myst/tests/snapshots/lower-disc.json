@@ -1,0 +1,135 @@
+{
+  "entry": 1,
+  "scenes": [
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 2
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 330,
+            "left": -5,
+            "right": 120,
+            "top": 10
+          }
+        },
+        {
+          "action": {
+            "go_to": 3
+          },
+          "hint": "left",
+          "id": 1,
+          "rect": {
+            "bottom": 333,
+            "left": 0,
+            "right": 50,
+            "top": 0
+          }
+        },
+        {
+          "action": {
+            "go_to": 4
+          },
+          "hint": "right",
+          "id": 2,
+          "rect": {
+            "bottom": 100,
+            "left": 200,
+            "right": 300,
+            "top": 0
+          }
+        }
+      ],
+      "id": 1,
+      "source_size": {
+        "height": 3,
+        "width": 4
+      },
+      "still": {
+        "hash": "e421b7ad8bab4d59898e912d0d127e17c6ee62f9944e792cc8cd4a3a1d2adb28",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 333,
+            "left": 0,
+            "right": 544,
+            "top": 300
+          }
+        }
+      ],
+      "id": 2,
+      "source_size": {
+        "height": 2,
+        "width": 3
+      },
+      "still": {
+        "hash": "e8a4c6ad8889ee9a09446f080aff7591b46e87ee277c4485e59bcac70330cbcb",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "other",
+          "id": 0,
+          "rect": {
+            "bottom": 333,
+            "left": 0,
+            "right": 544,
+            "top": 0
+          }
+        }
+      ],
+      "id": 3,
+      "source_size": {
+        "height": 3,
+        "width": 4
+      },
+      "still": {
+        "hash": "e421b7ad8bab4d59898e912d0d127e17c6ee62f9944e792cc8cd4a3a1d2adb28",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 333,
+            "left": 500,
+            "right": 600,
+            "top": 0
+          }
+        }
+      ],
+      "id": 4,
+      "source_size": {
+        "height": 5,
+        "width": 2
+      },
+      "still": {
+        "hash": "8b08f6cf312a9362f985641f9f20c6d018af8b100db3aaaba361f17e4ff0800d",
+        "kind": "still"
+      }
+    }
+  ]
+}

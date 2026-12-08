@@ -5,13 +5,17 @@
 //! [`NavGraph`] is the stack's navigation graph: which card each hotspot leads to with
 //! every variable at 0, the class of each hotspot, and the cards reachable from the
 //! start card ([`start_card`]). [`NavGraph::to_json`] and [`NavGraph::to_dot`] write it
-//! out for checking by eye.
+//! out for checking by eye. [`lower_stack`] lowers the cards reachable from the start
+//! card to an IR [`Disc`](ld_ir::Disc) of stills and buttons, with a [`Report`] of what
+//! it left out.
 
 mod error;
+mod lower;
 mod nav;
 mod output;
 mod stack;
 
 pub use error::Error;
+pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, lower_stack};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
