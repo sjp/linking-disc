@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+ld-cache = { path = "../ld-cache" }
 ld-source = { path = "../ld-source" }
 
 [lints]

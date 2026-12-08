@@ -3,9 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use ld_cache::fs::sorted_dir_entries;
 use ld_source::InputIdentity;
-
-use crate::util::sorted_dir_entries;
 
 /// Directory searched for the image when `--source` is not given.
 pub const DEFAULT_SOURCE_DIR: &str = "source";

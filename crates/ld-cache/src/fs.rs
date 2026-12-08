@@ -1,4 +1,4 @@
-//! Small helpers shared by the commands.
+//! File system helpers that keep output deterministic.
 
 use std::fs::DirEntry;
 use std::io;
@@ -28,7 +28,7 @@ mod tests {
     #[test]
     fn entries_are_sorted_by_file_name() {
         let dir = std::env::temp_dir().join(format!(
-            "linking-disc-sorted-dir-entries-{}",
+            "ld-cache-sorted-dir-entries-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);

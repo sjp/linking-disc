@@ -32,7 +32,7 @@ standard library APIs that most often break this into lint errors:
 | `HashMap`, `HashSet` | Iteration order is unspecified and changes between runs. | `BTreeMap`, `BTreeSet`, or sort before iterating. |
 | `SystemTime::now` | The wall clock is an ambient input. | A fixed epoch, or `SOURCE_DATE_EPOCH` read by the CLI and passed down. |
 | `Instant::now` | Only meaningful for measuring durations. | Allowed for timing and logging, never for anything that reaches the output. |
-| `fs::read_dir`, `Path::read_dir` | Directory order depends on the file system. | `util::sorted_dir_entries` in the CLI (moved to a library crate when one needs it), which sorts by file name. |
+| `fs::read_dir`, `Path::read_dir` | Directory order depends on the file system. | `ld_cache::fs::sorted_dir_entries`, which sorts by file name. |
 | `env::var`, `var_os`, `vars`, `vars_os` | The environment is an ambient input. | Read the environment only in the `linking-disc` binary and pass values down explicitly. This includes `SOURCE_DATE_EPOCH`. |
 
 ### Escape hatch
