@@ -1,0 +1,36 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+rust-version = "1.100.1"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Release builds favour reproducibility over build speed:
+# - one codegen unit removes the dependence of code layout on parallel partitioning;
+# - fat LTO is deterministic with a single codegen unit and gives one stable optimisation
+#   result for the whole program;
+# - no debug info (and stripping any that comes precompiled with std) keeps the build
+#   directory and home directory (e.g. /workspaces/..., ~/.cargo/...) out of the binary.
+# Panic location strings of registry dependencies still carry absolute ~/.cargo paths.
+# `trim-paths` would remove them but is not stable on the pinned toolchain; until it is,
+# a reproducible build must use the same CARGO_HOME (the devcontainer fixes it).
+[profile.release]
+codegen-units = 1
+lto = "fat"
+debug = false
+strip = "debuginfo"
+incremental = false

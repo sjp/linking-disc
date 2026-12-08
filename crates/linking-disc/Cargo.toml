@@ -1,0 +1,15 @@
+[package]
+name = "linking-disc"
+version = "0.1.0"
+description = "Convert a Myst Masterpiece Edition disc image into a playable DVD-Video ISO"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true
