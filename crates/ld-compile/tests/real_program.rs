@@ -1,5 +1,7 @@
 //! Compiles Myst Island, from the archive extracted from the real source disc, into its
-//! menu program for both standards and prints how it is split. The archive is not in the
+//! menu program for both standards, checks that every button has enough of itself inside
+//! the action-safe area and prints how the program is split and how many buttons were
+//! grown for that. The archive is not in the
 //! repository, so the test is ignored by default; run it with
 //! `cargo test -p ld-compile --test real_program -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -11,6 +13,7 @@ use std::path::PathBuf;
 use ld_cache::fs::sorted_dir_entries;
 use ld_compile::{AdjacencyOverrides, Command, Limits, compile};
 use ld_ir::VideoStandard;
+use ld_media::{FrameGeometry, MIN_BUTTON_SIDE};
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack, start_card};
 
@@ -47,17 +50,42 @@ fn myst_island_compiles_for_both_standards() {
         let sizes: Vec<usize> = program.titlesets.iter().map(|t| t.menus.len()).collect();
         let mut buttons = 0;
         let mut crossing = 0;
+        let mut grown = 0;
         for (at, menu) in program.menus() {
+            let scene = disc.scenes.iter().find(|s| s.id == menu.scene).unwrap();
+            let geometry = FrameGeometry::new(scene.source_size, standard).unwrap();
+            let area = geometry.button_area();
             for b in &menu.buttons {
                 let Command::JumpMenu(to) = b.command;
                 assert!(program.menu(to).is_some());
                 buttons += 1;
                 crossing += usize::from(to.titleset != at.titleset);
+
+                let r = b.rect;
+                let width = r
+                    .right
+                    .min(area.right)
+                    .saturating_sub(r.left.max(area.left));
+                let height = r
+                    .bottom
+                    .min(area.bottom)
+                    .saturating_sub(r.top.max(area.top));
+                assert!(
+                    width >= MIN_BUTTON_SIDE && height >= MIN_BUTTON_SIDE,
+                    "{standard} {at} button {}: {r:?}",
+                    b.number
+                );
+                let source = scene.buttons.iter().find(|s| s.id == b.source).unwrap();
+                let mapped = geometry.map_rect(source.rect).unwrap();
+                if mapped != r {
+                    grown += 1;
+                    println!("{standard} {at} button {}: {mapped:?} -> {r:?}", b.number);
+                }
             }
         }
         println!(
             "{standard}: menus per titleset {sizes:?}, buttons {buttons}, \
-             jumps to another titleset {crossing}"
+             jumps to another titleset {crossing}, grown for the action-safe area {grown}"
         );
     }
 }

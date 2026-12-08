@@ -46,7 +46,8 @@ pub struct MenuButton {
     pub number: u32,
     /// The IR button it comes from.
     pub source: ButtonId,
-    /// Where the button is in the output frame.
+    /// Where the button is in the output frame, grown where needed to keep enough of it
+    /// inside the action-safe area (`FrameGeometry::button_rect`).
     pub rect: OutputRect,
     /// The button the up key selects; the button's own number if the key does nothing.
     pub up: u32,
@@ -281,7 +282,7 @@ pub fn compile(
             .iter()
             .map(|b| {
                 let rect = geometry
-                    .map_rect(b.rect)
+                    .button_rect(b.rect)
                     .ok_or(CompileError::InvisibleButton {
                         scene: scene.id,
                         button: b.id,
