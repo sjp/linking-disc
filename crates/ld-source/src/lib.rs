@@ -8,8 +8,12 @@
 //! Names come from the Joliet tree when there is one, since the primary tree only has
 //! upper-case 8.3 names; the primary name of each entry is kept alongside for reference.
 //! Paths use `/` separators and have no leading `/` (`QTW/Myst FlyBy.mov`).
+//!
+//! Before an image is used it is identified by its SHA-256 with [`identify`], against
+//! the table of [`KNOWN_INPUTS`].
 
 mod error;
+mod identify;
 mod iso9660;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +22,7 @@ use std::io::{Read, Seek, Take};
 use std::path::Path;
 
 pub use error::{Error, Result};
+pub use identify::{InputIdentity, KNOWN_INPUTS, KnownInput, Sha256Digest, identify, identify_in};
 pub use iso9660::BLOCK_SIZE;
 
 use error::malformed;

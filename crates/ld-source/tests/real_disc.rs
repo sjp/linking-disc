@@ -2,10 +2,13 @@
 //! are ignored by default; run them with `cargo test -- --ignored` after putting the
 //! image in `source/`.
 
-use std::io::Read;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
-use ld_source::{EntryKind, NameSource, SourceIso};
+use ld_source::{
+    BLOCK_SIZE, EntryKind, InputIdentity, KNOWN_INPUTS, NameSource, SourceIso, identify,
+};
 
 fn disc_path() -> Option<PathBuf> {
     let path =
@@ -48,4 +51,27 @@ fn lists_the_real_disc() {
         streamed += n as u64;
     }
     assert_eq!(streamed, size);
+}
+
+#[test]
+#[ignore = "needs the real source disc in source/"]
+fn the_real_disc_is_a_known_input() {
+    let Some(path) = disc_path() else { return };
+    let identity = identify(&path).unwrap();
+    let InputIdentity::Known(known) = identity else {
+        panic!("not a known input: {identity:?}");
+    };
+    assert_eq!(known, &KNOWN_INPUTS[0]);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), known.size);
+
+    // The volume identifier is bytes 40..72 of the primary volume descriptor.
+    let mut file = File::open(&path).unwrap();
+    file.seek(SeekFrom::Start(16 * BLOCK_SIZE as u64 + 40))
+        .unwrap();
+    let mut volume_id = [0u8; 32];
+    file.read_exact(&mut volume_id).unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&volume_id).trim_end(),
+        known.volume_id
+    );
 }
