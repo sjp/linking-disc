@@ -82,7 +82,7 @@ fn unknown_input_is_rejected_with_its_hash() {
 #[test]
 fn unknown_input_is_accepted_with_a_warning_when_allowed() {
     let dir = work_dir_with_unknown_source("allow");
-    let output = linking_disc(&dir, &["extract", "--allow-unknown-input"]);
+    let output = linking_disc(&dir, &["build", "--allow-unknown-input"]);
     fs::remove_dir_all(&dir).unwrap();
     let stderr = stderr(&output);
     assert!(stderr.contains("warning: unknown source image"), "{stderr}");
@@ -121,9 +121,9 @@ fn missing_source_is_an_error() {
 }
 
 #[test]
-fn every_subcommand_fails_as_not_implemented() {
+fn unimplemented_subcommands_fail_as_such() {
     let dir = work_dir_with_unknown_source("subcommands");
-    for name in SUBCOMMANDS {
+    for name in ["inventory", "build", "verify"] {
         let output = linking_disc(&dir, &[name, "--allow-unknown-input"]);
         assert!(!output.status.success(), "`{name}` exited successfully");
         let stderr = stderr(&output);

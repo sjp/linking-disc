@@ -13,5 +13,8 @@ clap.workspace = true
 ld-cache = { path = "../ld-cache" }
 ld-source = { path = "../ld-source" }
 
+[dev-dependencies]
+ld-testkit = { path = "../ld-testkit" }
+
 [lints]
 workspace = true

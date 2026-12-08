@@ -11,7 +11,6 @@ pub const DEFAULT_SOURCE_DIR: &str = "source";
 
 /// The source image chosen for this run.
 #[derive(Debug)]
-#[expect(dead_code, reason = "no command reads the source image yet")]
 pub struct Source {
     pub path: PathBuf,
     /// What the image was identified as. Outputs built from an unknown image

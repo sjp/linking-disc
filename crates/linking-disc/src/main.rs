@@ -1,11 +1,15 @@
 //! `linking-disc` command-line interface.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
+mod extract;
 mod source;
+
+/// The work cache, relative to the current directory. Nothing is written outside it.
+const WORK_DIR: &str = "work";
 
 /// Convert a Myst Masterpiece Edition disc image into a DVD-Video ISO.
 #[derive(Debug, Parser)]
@@ -48,8 +52,11 @@ impl Command {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let _source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
-    bail!("`{}` is not implemented yet", cli.command.name())
+    let source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
+    match cli.command {
+        Command::Extract => extract::run(&source, Path::new(WORK_DIR)),
+        other => bail!("`{}` is not implemented yet", other.name()),
+    }
 }
 
 fn main() -> Result<()> {
