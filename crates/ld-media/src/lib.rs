@@ -10,16 +10,25 @@
 //! [`Yuv420`] converts an RGB picture to BT.601 limited-range Y'CbCr 4:2:0 in exact
 //! integer arithmetic, and [`encode_still`] turns a decoded card still into an MPEG-2
 //! I-frame with the pinned `ffmpeg`, through the work cache.
+//!
+//! [`Overlay`] draws the button highlights of a menu as indexed PNGs and writes the
+//! `spumux` control file that describes its buttons.
 
 mod error;
 mod geometry;
 mod json;
+mod overlay;
 mod probe;
 mod still;
 mod yuv;
 
 pub use error::{Error, ParseError, Result};
 pub use geometry::{EmptySource, FrameGeometry, OutputRect};
+pub use overlay::{
+    BAND, COMPRESSION, FILTER, GLYPH_HALO, GLYPH_SCALE, GLYPH_SIZE, HIGHLIGHT_PALETTE,
+    IMAGE_PALETTE, Ink, OUTLINE, Overlay, OverlayButton, OverlayError, OverlayFiles, OverlayPngs,
+    Rgba, SELECT_PALETTE, glyph,
+};
 pub use probe::{
     AudioInfo, FrameRate, MovieInfo, Rational, StreamInfo, StreamKind, VideoInfo, parse_ffprobe,
     probe,
