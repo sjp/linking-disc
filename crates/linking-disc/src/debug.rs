@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use ld_mohawk::{Archive, Tag, decode_image};
-use ld_myst::{NavGraph, Stack, start_card};
+use ld_myst::{NavGraph, Stack, lower_stack, start_card};
 
 use crate::extract;
 use crate::source::Source;
@@ -87,6 +87,45 @@ pub fn nav_graph(source: &Source, work: &Path, stack: &str, start: Option<u16>) 
         classes.join(", ")
     );
     println!("written to {} and {}", json.display(), dot.display());
+    Ok(())
+}
+
+/// Lowers the archive `<stack>.dat` to the IR from the card `start`, or from the
+/// stack's known start card, and writes the disc as `work/debug/lower/<stack>.ir.json`
+/// and the lowering report as `<stack>.report.json`. Fails if the disc is not valid,
+/// after writing both.
+pub fn lower(source: &Source, work: &Path, stack: &str, start: Option<u16>) -> Result<()> {
+    let name = stack.to_ascii_lowercase();
+    let Some(start) = start.or_else(|| start_card(&name)) else {
+        bail!("the start card of {name} is not known; give one with --start");
+    };
+    let mut archive = open_archive(source, work, &name)?;
+    let stack =
+        Stack::read(&name, &mut archive).with_context(|| format!("cannot read {name}.dat"))?;
+    let graph = NavGraph::build(&stack, start)?;
+    let lowering = lower_stack(&stack, &graph, &mut archive)
+        .with_context(|| format!("cannot lower {name}"))?;
+
+    let out_dir = work.join("debug/lower");
+    fs::create_dir_all(&out_dir).with_context(|| format!("cannot create {}", out_dir.display()))?;
+    let ir = out_dir.join(format!("{name}.ir.json"));
+    fs::write(&ir, lowering.disc.to_json())
+        .with_context(|| format!("cannot write {}", ir.display()))?;
+    let report = out_dir.join(format!("{name}.report.json"));
+    fs::write(&report, lowering.report.to_json().to_pretty_string())
+        .with_context(|| format!("cannot write {}", report.display()))?;
+
+    let r = &lowering.report;
+    println!(
+        "{} scenes, {} buttons (at most {} on one scene), {} stills, {} dead ends left out",
+        r.scenes,
+        r.buttons,
+        r.max_buttons,
+        lowering.stills.len(),
+        r.dead_ends.len()
+    );
+    println!("written to {} and {}", ir.display(), report.display());
+    lowering.disc.validate()?;
     Ok(())
 }
 

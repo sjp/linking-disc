@@ -96,7 +96,10 @@ command; the archive's file name without `.dat`, such as `myst`) writes every `P
 `linking-disc debug nav-graph --stack <archive> [--start <card>]` writes the archive's
 navigation graph ([docs/navigation.md](docs/navigation.md)) to
 `work/debug/nav-graph/<archive>.json` and `<archive>.dot`; render the latter with
-Graphviz (`dot -Tsvg`).
+Graphviz (`dot -Tsvg`). `linking-disc debug lower --stack <archive> [--start <card>]`
+lowers the archive to the IR ([docs/lowering.md](docs/lowering.md)) and writes the disc
+to `work/debug/lower/<archive>.ir.json` and the lowering report to
+`<archive>.report.json`.
 
 Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.

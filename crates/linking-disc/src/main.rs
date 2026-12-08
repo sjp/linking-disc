@@ -81,6 +81,16 @@ enum DebugCommand {
         #[arg(long, value_name = "CARD")]
         start: Option<u16>,
     },
+    /// Lower a stack to the IR, writing the disc and the lowering report to
+    /// work/debug/lower/<stack>.ir.json and <stack>.report.json.
+    Lower {
+        /// The archive, by file name without `.dat` (`myst`, `channel`, `stone`, …).
+        #[arg(long)]
+        stack: String,
+        /// The card to start from [default: the stack's known start card].
+        #[arg(long, value_name = "CARD")]
+        start: Option<u16>,
+    },
 }
 
 impl Command {
@@ -110,6 +120,9 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Debug(DebugCommand::NavGraph { stack, start }) => {
             debug::nav_graph(&source, Path::new(WORK_DIR), &stack, start)
+        }
+        Command::Debug(DebugCommand::Lower { stack, start }) => {
+            debug::lower(&source, Path::new(WORK_DIR), &stack, start)
         }
         other => bail!("`{}` is not implemented yet", other.name()),
     }
