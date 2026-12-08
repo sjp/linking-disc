@@ -35,8 +35,8 @@ Every record starts with the same seven words:
 | 6 | destination: a card ID, or 0 for none (but see kind 13) |
 
 The words that follow (the *payload*) depend on the kind. The parser keeps the payload
-as raw words and only works out its length; [scripts.md](scripts.md) is about what is
-inside.
+as raw words and only works out its length; `Hotspot::action` decodes it, as described
+in [scripts.md](scripts.md).
 
 | Kind | Records | Payload |
 |---|---:|---|
@@ -59,7 +59,7 @@ The parts:
 - **Switch:** a variable (`0xFFFF` in many records, *guess*: none), a count *m*, then
   *m* sub-records. A sub-record is a kind word followed by that kind's payload, with no
   flags, rectangle or destination of its own. *Observed:* sub-records are of kind 5
-  (1,022) or 6 (84); none is itself a switch.
+  (511) or 6 (42); none is itself a switch.
 - **Image list:** a variable and a count *k*, then *k* sub-images. A sub-image is an
   image ID and a rectangle (four words), or an image ID and `0xFFFF` alone when it
   has no rectangle.
@@ -166,4 +166,4 @@ no `CLRC`.
 - What tells kind 14 from kind 0, and the meaning of every flag bit.
 - The meaning of the fixed words of kinds 6 and 10–13, and of the counted lists of
   kinds 10–12.
-- What the scripts inside records do ([scripts.md](scripts.md)).
+- Much of what the scripts inside records do ([scripts.md](scripts.md#opcodes)).
