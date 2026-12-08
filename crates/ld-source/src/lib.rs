@@ -83,6 +83,8 @@ pub struct SourceIso<R> {
     blocks: Blocks<R>,
     names: NameSource,
     entries: Vec<Entry>,
+    /// Indices into `entries`, keyed by [`fold_case`] of the path.
+    by_folded_path: BTreeMap<String, Vec<usize>>,
 }
 
 impl SourceIso<File> {
@@ -113,10 +115,18 @@ impl<R: Read + Seek> SourceIso<R> {
                 NameSource::Primary
             }
         };
+        let mut by_folded_path: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, entry) in entries.iter().enumerate() {
+            by_folded_path
+                .entry(fold_case(&entry.path))
+                .or_default()
+                .push(i);
+        }
         Ok(Self {
             blocks,
             names,
             entries,
+            by_folded_path,
         })
     }
 
@@ -131,6 +141,38 @@ impl<R: Read + Seek> SourceIso<R> {
         self.entries.iter().filter(|e| e.kind == EntryKind::File)
     }
 
+    /// Looks up a file or directory by path, ignoring case.
+    ///
+    /// Leading and trailing `/` are ignored. If the path matches several entries that
+    /// differ only in case, the result is [`Error::Ambiguous`], even if one of them
+    /// matches exactly.
+    pub fn find(&self, path: &str) -> Result<&Entry> {
+        let path = path.trim_matches('/');
+        let matches = self
+            .by_folded_path
+            .get(&fold_case(path))
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        match matches {
+            [] => Err(Error::NotFound(path.to_owned())),
+            [i] => Ok(&self.entries[*i]),
+            many => Err(Error::Ambiguous {
+                path: path.to_owned(),
+                matches: many.iter().map(|&i| self.entries[i].path.clone()).collect(),
+            }),
+        }
+    }
+
+    /// Looks up a file by path, like [`find`](Self::find), and fails if the path names
+    /// a directory.
+    pub fn find_file(&self, path: &str) -> Result<&Entry> {
+        let entry = self.find(path)?;
+        if entry.kind != EntryKind::File {
+            return Err(Error::NotAFile(entry.path.clone()));
+        }
+        Ok(entry)
+    }
+
     /// Which tree the listed names come from.
     pub fn name_source(&self) -> NameSource {
         self.names
@@ -140,6 +182,11 @@ impl<R: Read + Seek> SourceIso<R> {
     pub fn into_inner(self) -> R {
         self.blocks.into_inner()
     }
+}
+
+/// The key under which paths are compared when case is ignored.
+fn fold_case(path: &str) -> String {
+    path.to_lowercase()
 }
 
 /// A directory's contents, keyed by name.
