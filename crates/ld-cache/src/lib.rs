@@ -17,6 +17,9 @@
 //! An entry is built in a temporary sibling directory and renamed into place, so an
 //! interrupted run leaves no entry behind. The work root is always passed in by the
 //! caller; this crate never looks for it.
+//!
+//! External tools are pinned to exact versions, checked before use and run in a fixed
+//! environment through [`ExternalTool`]; see [`tools`].
 
 mod digest;
 mod error;
@@ -24,9 +27,11 @@ pub mod fs;
 pub mod json;
 mod key;
 mod store;
+pub mod tools;
 
 pub use digest::Digest;
 pub use error::{Error, Result};
 pub use json::Json;
 pub use key::StageRun;
 pub use store::{Cache, Entry, Pending};
+pub use tools::{ExternalTool, ToolPin};

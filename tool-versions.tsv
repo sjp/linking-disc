@@ -1,0 +1,12 @@
+# External tools the pipeline runs, pinned by the snapshot.debian.org date in
+# .devcontainer/post-create.sh. The pipeline refuses to run a tool whose version line
+# differs (unless --allow-tool-mismatch), and post-create.sh prints the installed
+# versions in this format. See docs/tooling.md › Development environment.
+#
+# Tab-separated: tool, Debian package, package version, the stream (stdout or stderr)
+# and arguments that print the version, and the first line printed there.
+ffmpeg	ffmpeg	7:7.1.5-0+deb13u1	stdout -version	ffmpeg version 7.1.5-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe	ffmpeg	7:7.1.5-0+deb13u1	stdout -version	ffprobe version 7.1.5-0+deb13u1 Copyright (c) 2007-2026 the FFmpeg developers
+dvdauthor	dvdauthor	0.7.2-3	stderr -h	DVDAuthor::dvdauthor, version 0.7.2.
+spumux	dvdauthor	0.7.2-3	stderr -h	DVDAuthor::spumux, version 0.7.2.
+genisoimage	genisoimage	9:1.1.11-4	stdout -version	genisoimage 1.1.11 (Linux)

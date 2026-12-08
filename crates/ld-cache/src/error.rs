@@ -38,6 +38,54 @@ pub enum Error {
         /// What is wrong.
         reason: String,
     },
+
+    /// The list of pinned tool versions is malformed.
+    #[error("tool-versions.tsv line {line}: {reason}")]
+    InvalidToolList {
+        /// The line, counted from 1.
+        line: usize,
+        /// What is wrong with it.
+        reason: String,
+    },
+
+    /// A tool has no pinned version.
+    #[error("no pinned version for the tool {0:?}")]
+    ToolNotPinned(String),
+
+    /// A tool's binary does not exist.
+    #[error("{tool} not found in {location}")]
+    ToolNotFound {
+        /// The tool.
+        tool: String,
+        /// Where it was looked for: `PATH`, or the explicit path given.
+        location: String,
+    },
+
+    /// A tool's binary could not be run, or printed no version.
+    #[error("cannot query the version of {tool} ({path}): {reason}")]
+    ToolVersionQuery {
+        /// The tool.
+        tool: String,
+        /// Its binary.
+        path: PathBuf,
+        /// What went wrong.
+        reason: String,
+    },
+
+    /// A tool's version differs from the pinned one.
+    #[error(
+        "{tool} ({path}) is not the pinned version\n  expected: {expected}\n  found:    {found}"
+    )]
+    ToolVersionMismatch {
+        /// The tool.
+        tool: String,
+        /// Its binary.
+        path: PathBuf,
+        /// The pinned version line.
+        expected: String,
+        /// The version line it printed.
+        found: String,
+    },
 }
 
 /// Result type of this crate.
