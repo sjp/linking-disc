@@ -4,7 +4,9 @@ A DVD remote moves the selection between a menu's buttons with up, down, left an
 Every button stores the button each arrow key moves to. `ld_compile::layout` chooses
 these links, and the button selected when the scene is entered, from the button
 rectangles of an IR scene. The result is the same for every video standard: it is laid
-out in source pixels, before mapping to the output frame.
+out in source pixels, before mapping to the output frame, and so before buttons are
+grown to keep enough of them inside the action-safe area
+([dvd-limits.md](dvd-limits.md#button-rectangles)).
 
 All arithmetic is on integers and every choice ends in a tie-break on IDs, so the same
 scene always gives the same layout.

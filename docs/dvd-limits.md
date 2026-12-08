@@ -59,7 +59,9 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
 - **One menu per scene.** Each scene becomes a still menu in the menu domain of a
   titleset: its still, shown until a button is activated, and its buttons. Button
   numbers count from 1 in IR button order. Rectangles are mapped into the output frame
-  with `FrameGeometry` ([adjacency.md](adjacency.md) for the arrow keys); a key with no
+  with `FrameGeometry` and grown where they have too little inside the action-safe area
+  ([Button rectangles](#button-rectangles); [adjacency.md](adjacency.md) for the arrow
+  keys); a key with no
   link selects the button it is pressed on. A button wholly outside the still is an
   error.
 - **Titlesets.** Scenes are placed in ID order. They fill as few titlesets as the
@@ -75,6 +77,33 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   domain, both program chains that only jump. How the dvdauthor backend lays these out is in
   [authoring.md](authoring.md).
 - **Registers.** The program uses no GPRMs (`gprms_used` is empty).
+
+### Button rectangles
+
+A TV may overscan and hide the edges of the frame; only the **action-safe area**, the
+middle 90 % of each axis, is sure to be seen. With 5 % off each side, rounded inward to
+even, it is columns 36–684 of 720, and lines 30–546 (PAL) or 24–456 (NTSC). Many
+hotspots hug the edge of the image, so their mapped rectangle can lie mostly or wholly
+outside it, where an overscanning TV may cut off the highlight.
+
+The rectangle a button gets on the disc, its highlight area, is therefore the mapped
+rectangle grown where needed (`FrameGeometry::button_rect`). On each axis:
+
+- The **button area** is the action-safe area within the picture. At least 32 pixels
+  (`MIN_BUTTON_SIDE`) of the button must lie inside it: the highlight's outline on
+  both sides (2 × 6) and a direction glyph with its halo (20).
+- A button with less is grown to exactly 32 inside: the part inside (for a button
+  wholly outside, the nearest edge of the button area) grows by half the shortfall,
+  rounded down to even, towards the top or left and the rest towards the bottom or
+  right, and is shifted back inside the button area if it sticks out. The button keeps
+  everything it covered, so a strip against the frame edge grows inwards and still
+  reaches the edge.
+
+Edges stay even and the button stays inside the picture. Only the disc's rectangle
+changes: the IR keeps the game's rectangle, and the arrow keys are laid out from it.
+A grown button can overlap its neighbours, as original hotspots already do; the
+highlight overlay draws larger buttons first and lets each button clear its own
+rectangle, so each shows its own outline and glyph (`ld_media::overlay`).
 
 ### Jumps between titlesets
 
@@ -130,8 +159,14 @@ shortest key sequence to each menu, as JSON or as one line per menu
 ## Myst Island
 
 The 239 scenes and 799 buttons of Myst Island compile into three titlesets of 80, 80
-and 79 menus for both standards; 107 buttons jump to another titleset. This is printed
-by the ignored test `ld-compile/tests/real_program.rs`.
+and 79 menus for both standards; 107 buttons jump to another titleset. The button
+rectangles change 34 buttons for PAL and 38 for NTSC. In both, 30 are buttons that
+reach past column 36 or 684 and grow inwards, by up to 40 columns; among them are the
+9 that had less than 16 columns inside the action-safe area. The others are small
+buttons in the middle of the picture, 4 for PAL and 8 for NTSC (whose picture is
+shorter), that grow by 2 to 6 pixels on a side. Afterwards every button has at least 32
+pixels of width and height inside the action-safe area, for both standards. This is
+printed and checked by the ignored test `ld-compile/tests/real_program.rs`.
 
 Every menu and button is reachable and every menu has a way out, for both standards.
 The shortest key sequence to a menu is 13.4 keys on average and 28 at most. This is
