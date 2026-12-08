@@ -235,9 +235,11 @@ dependencies = [
 name = "ld-mohawk"
 version = "0.1.0"
 dependencies = [
+ "image",
  "ld-cache",
  "ld-testkit",
  "thiserror",
+ "zune-jpeg",
 ]
 
 [[package]]
