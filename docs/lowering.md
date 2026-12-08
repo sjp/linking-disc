@@ -54,3 +54,30 @@ start card that is a dead end is an error.
 The lowering report lists the number of scenes and buttons, the most buttons of one
 scene, the hotspots of the lowered cards that became no button by class (a
 `navigation` hotspot is counted when it leads to a dead end), and the dead ends.
+
+## Myst Island
+
+From card 4134, by the ignored test `ld-myst/tests/real_lower.rs`:
+
+| | Count |
+|---|---:|
+| Reachable cards | 240 |
+| Scenes | 239 |
+| Dead ends left out | 1 (card 4143) |
+| Buttons | 799 |
+| Most buttons on one scene | 8 |
+| Distinct stills | 236 |
+| Hotspots of the scenes with no button: `action` | 175 |
+| … `unknown` | 161 |
+| … `conditional` (no edge) | 17 |
+| … `navigation` (leading to the dead end) | 6 |
+
+The disc is valid. Card 4143 is where the start card's hotspot 5 leads. Every hotspot
+that leaves it runs age handler 198 before going to its card, so all are `Action`
+hotspots and it has no buttons. Leaving it out removes the six buttons that lead to it,
+from cards 4022, 4134, 4149 (two), 4520 and 4717; every other reachable card stays
+reachable. What handler 198 does is not known; if it turns out to change no state that
+the walkthrough needs, these hotspots can become navigation and 4143 a scene.
+
+Stills are 544×333 (218 scenes), 544×332 (20) and 545×334 (1). Button hints: 338
+`forward`, 184 `right`, 182 `left`, 95 `other`.
