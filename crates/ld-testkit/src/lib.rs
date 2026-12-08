@@ -8,8 +8,10 @@ pub mod hotspot;
 pub mod iso;
 pub mod mohawk;
 pub mod picture;
+pub mod script;
 
 pub use card::CardBuilder;
 pub use hotspot::{CursorListBuilder, HotspotListBuilder};
 pub use iso::{IsoBuilder, JolietLevel};
 pub use mohawk::MohawkBuilder;
+pub use script::CardScriptBuilder;
