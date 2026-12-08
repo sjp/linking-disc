@@ -48,9 +48,10 @@ replace it once the game translation is proven.
 
 DVD players expect UDF 1.02 with an ISO 9660 bridge and `VIDEO_TS` files laid out
 contiguously in a specific order. **xorriso does not write UDF**, so it is not suitable.
-`genisoimage` (cdrkit, packaged in Debian) supports `-dvd-video -udf`, but timestamp
-control for reproducibility needs verifying. (cdrtools' `mkisofs` is not packaged in
-Debian.) A minimal UDF 1.02 + ISO 9660
+`genisoimage` (cdrkit, packaged in Debian) supports `-dvd-video -udf`; it ignores
+`SOURCE_DATE_EPOCH` and leaves a few bytes dependent on when it ran, which `ld-udf`
+rewrites afterwards (see [decision 0002](decisions/0002-genisoimage-determinism.md)).
+(cdrtools' `mkisofs` is not packaged in Debian.) A minimal UDF 1.02 + ISO 9660
 writer in Rust (single directory, few files, fixed timestamps) is a small, contained
 task and is the long-term recommendation.
 
