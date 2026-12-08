@@ -3,6 +3,8 @@
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
+mod util;
+
 /// Convert a Myst Masterpiece Edition disc image into a DVD-Video ISO.
 #[derive(Debug, Parser)]
 #[command(name = "linking-disc", version, about)]
