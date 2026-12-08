@@ -15,5 +15,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+ld-mohawk = { path = "../ld-mohawk" }
+ld-myst = { path = "../ld-myst" }
+
 [lints]
 workspace = true

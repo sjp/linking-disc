@@ -279,6 +279,8 @@ dependencies = [
  "image",
  "ld-cache",
  "ld-ir",
+ "ld-mohawk",
+ "ld-myst",
  "serde",
  "serde_json",
  "thiserror",
