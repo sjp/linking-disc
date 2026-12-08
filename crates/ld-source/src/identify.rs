@@ -68,6 +68,28 @@ impl InputIdentity<'_> {
     pub fn is_known(&self) -> bool {
         matches!(self, Self::Known(_))
     }
+
+    /// The SHA-256 of the image.
+    ///
+    /// # Panics
+    ///
+    /// If a known input's `sha256` is not 64 hex digits.
+    pub fn sha256(&self) -> Sha256Digest {
+        match self {
+            Self::Known(known) => {
+                let hex = known.sha256.as_bytes();
+                assert_eq!(hex.len(), 64, "malformed SHA-256 for {}", known.id);
+                let mut digest = [0; 32];
+                for (byte, pair) in digest.iter_mut().zip(hex.chunks(2)) {
+                    let pair = std::str::from_utf8(pair).expect("hex digits are ASCII");
+                    *byte = u8::from_str_radix(pair, 16)
+                        .unwrap_or_else(|_| panic!("malformed SHA-256 for {}", known.id));
+                }
+                Sha256Digest(digest)
+            }
+            Self::Unknown { sha256, .. } => *sha256,
+        }
+    }
 }
 
 /// Identifies the image at `path` against [`KNOWN_INPUTS`].
@@ -146,6 +168,7 @@ mod tests {
         let identity = identify_in(Cursor::new(b"abc"), 3, TABLE).unwrap();
         assert_eq!(identity, InputIdentity::Known(&TABLE[0]));
         assert!(identity.is_known());
+        assert_eq!(identity.sha256().to_string(), ABC_SHA256);
     }
 
     #[test]
@@ -177,6 +200,8 @@ mod tests {
             panic!("empty table matched");
         };
         assert_eq!(sha256.to_string(), ABC_SHA256);
+        let identity = InputIdentity::Unknown { size: 3, sha256 };
+        assert_eq!(identity.sha256(), sha256);
     }
 
     #[test]
