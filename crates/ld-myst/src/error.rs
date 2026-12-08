@@ -2,7 +2,7 @@ use thiserror::Error;
 
 use ld_mohawk::{CardError, HotspotError, ScriptError, Tag};
 
-/// Errors from reading a stack.
+/// Errors from reading a stack and building its navigation graph.
 #[derive(Debug, Error)]
 pub enum Error {
     /// The archive could not be read.
@@ -50,4 +50,8 @@ pub enum Error {
         /// Why.
         source: ScriptError,
     },
+
+    /// The start card given is not a card of the stack.
+    #[error("start card {0} is not a card of the stack")]
+    StartCard(u16),
 }
