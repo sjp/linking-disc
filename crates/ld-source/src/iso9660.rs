@@ -6,7 +6,7 @@
 //! logical block at a time through a [`Read`] + [`Seek`], so the image is never held in
 //! memory.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Take};
 
 use crate::error::{Error, Result, malformed};
 use crate::{EntryKind, Extent};
@@ -68,6 +68,13 @@ impl<R: Read + Seek> Blocks<R> {
 
     pub fn into_inner(self) -> R {
         self.reader
+    }
+
+    /// Positions the reader at the start of `extent` and limits it to its length.
+    pub fn open_extent(&mut self, extent: Extent) -> Result<Take<&mut R>> {
+        self.check_extent(extent, extent.lba)?;
+        self.reader.seek(SeekFrom::Start(extent.offset()))?;
+        Ok((&mut self.reader).take(u64::from(extent.length)))
     }
 
     /// Reads one logical block.

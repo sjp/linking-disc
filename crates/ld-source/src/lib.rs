@@ -14,7 +14,7 @@ mod iso9660;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, Take};
 use std::path::Path;
 
 pub use error::{Error, Result};
@@ -171,6 +171,22 @@ impl<R: Read + Seek> SourceIso<R> {
             return Err(Error::NotAFile(entry.path.clone()));
         }
         Ok(entry)
+    }
+
+    /// Streams the contents of the file at `path` (looked up as by
+    /// [`find_file`](Self::find_file)).
+    ///
+    /// The returned reader reads straight from the image and ends with the file; nothing
+    /// is buffered beyond what the caller reads.
+    pub fn open_file(&mut self, path: &str) -> Result<Take<&mut R>> {
+        let extent = self.find_file(path)?.extent;
+        self.open_extent(extent)
+    }
+
+    /// Streams the bytes of `extent`, for example the [`Entry::extent`] of a file
+    /// already looked up. Fails if the extent does not lie inside the image.
+    pub fn open_extent(&mut self, extent: Extent) -> Result<Take<&mut R>> {
+        self.blocks.open_extent(extent)
     }
 
     /// Which tree the listed names come from.
