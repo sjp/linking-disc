@@ -20,32 +20,48 @@
 - Other Myst editions (original 1993, realMyst, Mac ME). The architecture should not
   preclude them, but only Windows ME is targeted.
 
-## Source material (to be confirmed by analysis of the actual ISO)
+## Source material
 
-Myst ME runs on Cyan's **Mohawk** engine. Expected layout:
+Myst ME runs on Cyan's **Mohawk** engine. The layout below was checked against the
+known Windows ME disc with `linking-disc inventory`; the full counts and sizes are in
+[inventory.md](inventory.md), and the formats in [formats/](formats/). Items marked
+*unconfirmed* are still interpretations.
 
-- One Mohawk archive (`.dat`) per age/stack (Myst, Channelwood, Mechanical, Selenitic,
-  Stoneship, D'ni, credits, intro, …) holding:
-  - card definitions (`VIEW`), hotspot rectangles and scripts (`HINT`, `RLST` etc.),
-  - card images (ME upgraded these to 24-bit),
-  - sounds (`MSND`),
-  - variable/condition data used to pick card image and sound variants.
-- QuickTime movies (`.mov`) for linking, animations and inline video.
-- `.exe`/`.dll` — not needed.
+- One Mohawk archive (`.dat`) per age: Myst Island, Channelwood, Mechanical, Selenitic,
+  Stoneship and D'ni, plus intro, credits, help and a tiny `system.dat`. Ten archives,
+  329 MB. Each age archive holds:
+  - one card definition (`VIEW`) per card, 1,331 cards in all
+    ([formats/cards.md](formats/cards.md)),
+  - per card, keyed by the card ID: the hotspot list (`RLST`), the cursor per hotspot
+    (`HINT`), and on some cards actions run on entering and leaving (`INIT`, `EXIT`;
+    *unconfirmed*) ([formats/hotspots.md](formats/hotspots.md),
+    [formats/scripts.md](formats/scripts.md)),
+  - card images as `PICT` resources, each a Mac PICT wrapping a 24-bit baseline JPEG,
+    544×333 pixels; smaller `PICT`s are overlays, and a few images are LZ-compressed
+    Windows BMPs (`WDIB`) instead ([formats/images.md](formats/images.md)),
+  - cursors (`WDIB` + `CLRC`), sounds (`MSND`: 16-bit mono 22,050 Hz WAVE) and
+    one-word card references (`MJMP`, meaning *unconfirmed*).
+- Card variants chosen by game variables are lists of image IDs inside the card
+  definition, selected by a variable (*unconfirmed*: how the value maps to an entry).
+  The engine logic behind most puzzles is not in the archives.
+- 202 QuickTime movies (`.mov`, 270 MB, 68 minutes) under `QTW/`: mostly small Cinepak
+  clips that play inside part of a card, plus five Sorenson fly-bys and the intro.
+- Everything else on the disc (installers, `.exe`/`.dll`, DirectX, QuickTime) is not
+  needed: the pipeline uses 212 of the 747 files.
 
 The canonical open-source reference for both the file formats **and the hard-coded
 puzzle logic** (much of Myst's behaviour lives in engine code, not data) is ScummVM's
 `engines/mohawk/` (C++, GPL-3.0). See *Licensing* below.
 
-A first milestone is an `inventory` command that walks the ISO and Mohawk archives and
-dumps a manifest of every resource type, count and format, so the assumptions above are
-replaced with facts.
+The `inventory` command walks the ISO, the Mohawk archives and the movies and writes a
+manifest of every resource type, count and movie format; [inventory.md](inventory.md)
+summarises it.
 
 ## Target: DVD-Video constraints that shape the design
 
 | Constraint | Consequence |
 |---|---|
-| Video is MPEG-2, 720×480 (NTSC) or 720×576 (PAL), 4:3 or 16:9 | Myst's ~544×332 frame is scaled and pillar/letterboxed into 4:3. **PAL is the default; NTSC is a build option** (see *Video standard*). |
+| Video is MPEG-2, 720×480 (NTSC) or 720×576 (PAL), 4:3 or 16:9 | Myst's 544×333 frame is scaled and pillar/letterboxed into 4:3. **PAL is the default; NTSC is a build option** (see *Video standard*). |
 | Interactivity = menus with up to **36 buttons**; buttons are rectangles highlighted by a 2-bit **subpicture** overlay | Each Myst card becomes a still menu; hotspots become buttons; highlights are generated subpictures. |
 | Navigation is by arrow keys between buttons | Need a deterministic auto-layout of up/down/left/right adjacency per card. |
 | VM state: **16 × 16-bit GPRMs** (some may be reserved by the authoring tool) + SPRMs | Game variables must be bit-packed into ≤ ~200 bits; requires a state-allocation pass. |
