@@ -1,7 +1,7 @@
 [package]
 name = "ld-cache"
 version = "0.1.0"
-description = "Content-addressed work cache, stage manifests and deterministic JSON output"
+description = "Content-addressed work cache, stage manifests, deterministic JSON output and pinned external tools"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

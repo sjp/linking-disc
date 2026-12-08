@@ -73,11 +73,39 @@ The devcontainer in `.devcontainer/` is the reference build environment.
 | Base image | `mcr.microsoft.com/devcontainers/base:trixie`, by digest |
 | Devcontainer features (node, rust, claude-code) | `devcontainer-lock.json` |
 | Rust | `rust-toolchain.toml` (the rust feature installs the same version) |
-| ffmpeg, dvdauthor, genisoimage and inspection tools | `post-create.sh` installs them from a fixed `snapshot.debian.org` date |
+| ffmpeg, dvdauthor, genisoimage and inspection tools | `post-create.sh` installs them from a fixed `snapshot.debian.org` date; the versions the pipeline expects are in `tool-versions.tsv` |
 | Locale / timezone | `LC_ALL=C.UTF-8`, `TZ=UTC` |
 
 Upgrading any of these is a deliberate change: bump the pin, rebuild, and update the
 expected output hashes.
+
+### External tool versions
+
+`tool-versions.tsv` lists the external tools the pipeline runs (`ffmpeg`, `ffprobe`,
+`dvdauthor`, `spumux`, `genisoimage`): for each, the Debian package and its exact
+version, how to make the binary print its version, and the first line it prints. Before
+a stage uses a tool, the pipeline runs that version query and compares the line with the
+list. A mismatch is an error unless `--allow-tool-mismatch` is given; the stage then goes
+ahead with a warning, and its manifest records the pinned version under
+`tool_mismatches`. The version line the binary actually printed goes into the cache key
+and the manifest's `tools`, so output from a different tool is never mistaken for a cache
+hit.
+
+`linking-disc tools` checks every pinned tool (or those named) and prints its version
+and path. A binary other than the one on `PATH` can be chosen with `--tool NAME=PATH`.
+Tools always run with an empty environment apart from `LC_ALL=C.UTF-8`, `TZ=UTC` and,
+when the stage sets it, `SOURCE_DATE_EPOCH`.
+
+To upgrade the tools, bump the snapshot date and the expected versions together:
+
+1. Change `debian_snapshot` in `.devcontainer/post-create.sh` and rebuild the container.
+2. At the end of its output, `post-create.sh` prints the installed versions in the
+   format of `tool-versions.tsv` and diffs them with the file. Copy the printed lines
+   into `tool-versions.tsv`.
+3. Run `linking-disc tools` (or `cargo test -p ld-cache --test tools -- --ignored`) to
+   check that all five tools validate.
+4. Bump the stage version of any stage whose output changes, and update the expected
+   output hashes.
 
 Put the source ISO in `source/` (git-ignored) inside the workspace.
 

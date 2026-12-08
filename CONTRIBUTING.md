@@ -66,6 +66,12 @@ tool versions. Bump the stage version by hand whenever the stage's output change
 same inputs, or stale cache entries will be reused. Per-file details beyond the SHA-256
 and size (such as where a file came from) are added with `Pending::describe_file`.
 
+A stage that runs an external tool gets it from the CLI as an `ld_cache::ExternalTool`,
+already found and checked against `tool-versions.tsv`, adds it to its run with
+`StageRun::external_tool` (which records the actual version and any allowed mismatch),
+and runs it only through `ExternalTool::command`, which clears the environment. See
+[docs/tooling.md › External tool versions](docs/tooling.md#external-tool-versions).
+
 The CLI uses `work/` in the current directory and writes nothing outside it. Later
 stages read the files of the `extract` stage, not the source image: the Mohawk archives
 and QuickTime movies, at their image paths in lower case, with each original path

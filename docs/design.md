@@ -158,7 +158,8 @@ outputs can be hashed and compared.
 ```
 crates/
   ld-source     read the source ISO (ISO 9660), verify hash, extract to work/
-  ld-cache      content-addressed work cache, stage manifests, deterministic JSON output
+  ld-cache      content-addressed work cache, stage manifests, deterministic JSON output,
+                pinned external tools
   ld-mohawk     Mohawk archive reader + resource decoders (images, sounds, scripts)
   ld-myst       Myst game model: stacks, cards, hotspots, variables, scripted puzzles
   ld-ir         DVD-agnostic interactive IR: scenes, buttons, state, transitions, media
@@ -168,7 +169,7 @@ crates/
   ld-udf        UDF 1.02 + ISO 9660 bridge image writer
   ld-vm         DVD VM interpreter used to test the compiled disc (reachability, puzzles)
   ld-testkit    test-only fixture builders (synthetic ISO images, Mohawk archives)
-  linking-disc  CLI: `inventory`, `extract`, `build`, `verify`
+  linking-disc  CLI: `inventory`, `extract`, `build`, `verify`, `tools`
 ```
 
 The key idea is the **IR boundary**: everything Myst-specific stays above `ld-ir`,
