@@ -3,12 +3,14 @@
 //! An archive holds resources grouped by a four-byte type [`Tag`]. Each resource has a
 //! 16-bit ID, unique within its type, and may have a name. [`Archive::open`] reads and
 //! validates the directory; resource bytes are read on demand. The layout is described
-//! in `docs/formats/mohawk.md`. Decoding resource contents is not part of this module;
-//! [`Archive::summarize`] gives per-type statistics and the first bytes of resources,
-//! to help tell their formats apart.
+//! in `docs/formats/mohawk.md`. [`Archive::summarize`] gives per-type statistics and
+//! the first bytes of resources, to help tell their formats apart.
+//!
+//! The [`lz`] module holds the decompressor of the compressed BMP images.
 
 mod archive;
 mod error;
+pub mod lz;
 mod summary;
 mod tag;
 
