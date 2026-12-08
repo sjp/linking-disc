@@ -3,9 +3,11 @@
 //! No game data may be used in CI, so tests build the files they read in code. This
 //! crate collects those builders. It is only ever a `[dev-dependencies]` entry.
 
+pub mod card;
 pub mod iso;
 pub mod mohawk;
 pub mod picture;
 
+pub use card::CardBuilder;
 pub use iso::{IsoBuilder, JolietLevel};
 pub use mohawk::MohawkBuilder;
