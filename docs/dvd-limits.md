@@ -72,7 +72,8 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
 - **Remote keys.** Title and Menu jump to the entry scene's menu. Return does nothing:
   it resumes a title, and the menus have none to resume. The backend realises Title
   with the video manager's title menu and Menu with a root menu in each titleset's menu
-  domain, both program chains that only jump.
+  domain, both program chains that only jump. How the dvdauthor backend lays these out is in
+  [authoring.md](authoring.md).
 - **Registers.** The program uses no GPRMs (`gprms_used` is empty).
 
 ### Jumps between titlesets
