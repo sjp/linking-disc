@@ -22,6 +22,16 @@ const HANDLER_KINDS: [u16; 4] = [10, 11, 12, 13];
 /// on.
 const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
 
+/// Age handlers, by stack name and number, that change no state the walkthrough reads,
+/// so that a hotspot calling one is not an `Action` for that alone.
+///
+/// Myst Island 198: run by every hotspot that leaves the dock card 4143 before it goes
+/// on. It shuts the small vault under the dock's marker switch if that switch's handlers
+/// (113 and 114, with the same sound and rectangle in their arguments) left it open. The
+/// vault only opens once every marker switch is on, which a walk with every variable at
+/// 0 never does, so the handler does nothing there.
+const NO_STATE_HANDLERS: [(&str, u16); 1] = [("myst", 198)];
+
 /// The card play starts on in the stack, if known.
 pub fn start_card(stack: &str) -> Option<u16> {
     START_CARDS
@@ -213,8 +223,13 @@ struct Target {
     transition: Option<Transition>,
 }
 
-/// Whether the entry changes game state.
-fn changes_state(entry: &ScriptEntry) -> bool {
+/// Whether the entry changes game state, in the stack `stack`.
+fn changes_state(stack: &str, entry: &ScriptEntry) -> bool {
+    if let Opcode::Handler(n) = entry.opcode
+        && NO_STATE_HANDLERS.contains(&(stack, n))
+    {
+        return false;
+    }
     matches!(
         entry.opcode,
         Opcode::ToggleVariable
@@ -287,7 +302,7 @@ fn classify(
         }
         Action::Words(_) => return (HotspotClass::Action, None),
     };
-    if default.iter().any(changes_state) {
+    if default.iter().any(|e| changes_state(&stack.name, e)) {
         return (HotspotClass::Action, None);
     }
     let target = first_change(default).and_then(|change| {

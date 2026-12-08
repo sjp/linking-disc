@@ -229,6 +229,49 @@ fn the_start_card_must_exist() {
     ));
 }
 
+/// A stack named `name` whose card 1 calls each handler before going to its
+/// destination, card 2.
+fn handler_stack(name: &str, handlers: &[u16]) -> Stack {
+    let mut hotspots = HotspotListBuilder::new();
+    for &handler in handlers {
+        hotspots = hotspots.hotspot(
+            5,
+            2,
+            RECT,
+            2,
+            &script(&[(handler, 0, &[1, 2]), (GO_TO_DESTINATION, 0, &[])]),
+        );
+    }
+    let archive = card(MohawkBuilder::new(), 1, hotspots, None);
+    let archive = card(
+        archive,
+        2,
+        HotspotListBuilder::new().go_to(1, RECT, 1),
+        None,
+    );
+    let mut archive = Archive::open(Bytes::new(archive.build())).unwrap();
+    Stack::read(name, &mut archive).unwrap()
+}
+
+#[test]
+fn only_listed_handlers_of_their_own_stack_are_navigation() {
+    let classes = |name| {
+        NavGraph::build(&handler_stack(name, &[198, 114]), 1)
+            .unwrap()
+            .hotspots
+            .iter()
+            .filter(|h| h.card == 1)
+            .map(|h| h.class)
+            .collect::<Vec<_>>()
+    };
+    use HotspotClass::{Action, Navigation};
+    assert_eq!(classes("myst"), [Navigation, Action]);
+    assert_eq!(classes("stone"), [Action, Action]);
+
+    let graph = NavGraph::build(&handler_stack("myst", &[198]), 1).unwrap();
+    assert_eq!(graph.edges[0], edge(1, 0, None, 2));
+}
+
 #[test]
 fn myst_island_starts_at_the_dock() {
     assert_eq!(start_card("myst"), Some(4134));
