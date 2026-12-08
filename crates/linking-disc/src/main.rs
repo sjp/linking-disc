@@ -14,9 +14,14 @@ mod tools;
 /// The work cache, relative to the current directory. Nothing is written outside it.
 const WORK_DIR: &str = "work";
 
+/// The pipeline version: the crate version and the commit the binary was built from
+/// (`0.1.0+g0123456789ab`), captured by `build.rs` from committed state only. It is
+/// recorded in output manifests, never in the disc image or in a cache key.
+pub const PIPELINE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("LD_GIT_COMMIT"));
+
 /// Convert a Myst Masterpiece Edition disc image into a DVD-Video ISO.
 #[derive(Debug, Parser)]
-#[command(name = "linking-disc", version, about)]
+#[command(name = "linking-disc", version = PIPELINE_VERSION, about)]
 struct Cli {
     /// The source disc image [default: the single .iso file in source/].
     #[arg(long, global = true, value_name = "PATH")]

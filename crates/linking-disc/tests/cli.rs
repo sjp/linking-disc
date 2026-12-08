@@ -69,6 +69,22 @@ fn help_lists_all_subcommands_and_source_flags() {
 }
 
 #[test]
+fn version_names_the_crate_version_and_the_commit() {
+    let dir = work_dir("version");
+    let output = linking_disc(&dir, &["--version"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let version = stdout.trim().strip_prefix("linking-disc ").unwrap();
+    let (crate_version, commit) = version.split_once('+').unwrap();
+    assert_eq!(crate_version, env!("CARGO_PKG_VERSION"));
+    let is_commit = commit.len() == 13
+        && commit.starts_with('g')
+        && commit[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(is_commit || commit == "unknown", "{stdout}");
+}
+
+#[test]
 fn unknown_input_is_rejected_with_its_hash() {
     let dir = work_dir_with_unknown_source("reject");
     let output = linking_disc(&dir, &["extract"]);
