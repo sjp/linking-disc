@@ -7,7 +7,9 @@
 //!
 //! The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, next to a
 //! manifest (`….manifest.json`) that records the input, the pipeline version, the tool
-//! versions, what each stage produced and the image's SHA-256.
+//! versions, what each stage produced and the image's SHA-256, and to the shortest key
+//! sequence from first play to every menu (`….paths.txt`), as the `ld-vm` check found
+//! them.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -170,9 +172,10 @@ impl StageHashes {
 pub struct Built {
     /// Every stage, in pipeline order.
     pub stages: Vec<StageHashes>,
-    /// The disc image and its manifest.
+    /// The disc image, its manifest and the shortest key sequences to its menus.
     pub iso: PathBuf,
     pub manifest: PathBuf,
+    pub paths: PathBuf,
     /// The SHA-256 of the image.
     pub sha256: Digest,
 }
@@ -183,6 +186,7 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     let built = build(source, tools, work, options)?;
     println!("{}", built.iso.display());
     println!("{}", built.manifest.display());
+    println!("{}", built.paths.display());
     Ok(())
 }
 
@@ -376,6 +380,9 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let manifest_path = options.out.join(format!("{base}.manifest.json"));
     fs::write(&manifest_path, manifest.to_pretty_string())
         .with_context(|| format!("cannot write {}", manifest_path.display()))?;
+    let paths_path = options.out.join(format!("{base}.paths.txt"));
+    fs::write(&paths_path, report.paths_text())
+        .with_context(|| format!("cannot write {}", paths_path.display()))?;
     progress.done("output", format!("{size} bytes, SHA-256 {sha256}"));
 
     if !source.identity.is_known() {
@@ -386,6 +393,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         stages,
         iso: options.out.join(&iso_name),
         manifest: manifest_path,
+        paths: paths_path,
         sha256,
     })
 }

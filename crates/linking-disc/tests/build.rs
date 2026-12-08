@@ -123,8 +123,22 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
 
         let iso = dir.join(format!("out/linking-disc-myst-{standard}.iso"));
         let manifest_path = dir.join(format!("out/linking-disc-myst-{standard}.manifest.json"));
+        let paths_path = dir.join(format!("out/linking-disc-myst-{standard}.paths.txt"));
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains(&iso.file_name().unwrap().to_string_lossy().into_owned()));
+        for path in [&iso, &manifest_path, &paths_path] {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(stdout.contains(&name), "{stdout}");
+        }
+
+        // The shortest key sequence from first play to each menu: the start card's
+        // only button goes forward, and the second card's default button turns left.
+        let paths = fs::read_to_string(&paths_path).unwrap();
+        assert_eq!(
+            paths,
+            "titleset 1 menu 1 (scene 4134): (first play)\n\
+             titleset 1 menu 2 (scene 4135): Enter\n\
+             titleset 1 menu 3 (scene 4136): Enter Enter\n"
+        );
 
         let m = manifest(&manifest_path);
         assert_eq!(m["standard"], standard);
@@ -173,6 +187,7 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         assert!(output.status.success());
         assert_eq!(fs::read(&iso).unwrap(), bytes);
         assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_text);
+        assert_eq!(fs::read_to_string(&paths_path).unwrap(), paths);
     }
     let pal = manifest(&dir.join("out/linking-disc-myst-pal.manifest.json"));
     let ntsc = manifest(&dir.join("out/linking-disc-myst-ntsc.manifest.json"));
@@ -196,6 +211,10 @@ fn out_names_the_output_directory() {
     assert!(dir.join("elsewhere/linking-disc-myst-pal.iso").is_file());
     assert!(
         dir.join("elsewhere/linking-disc-myst-pal.manifest.json")
+            .is_file()
+    );
+    assert!(
+        dir.join("elsewhere/linking-disc-myst-pal.paths.txt")
             .is_file()
     );
     assert!(!dir.join("out").exists());
