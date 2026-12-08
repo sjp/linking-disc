@@ -143,6 +143,7 @@ fn manifest_is_byte_identical_across_runs() {
   }},
   "stage": "extract",
   "stage_version": 1,
+  "tool_mismatches": {{}},
   "tools": {{}}
 }}
 "#,

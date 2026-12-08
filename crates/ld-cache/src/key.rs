@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::Digest;
+use crate::{Digest, ExternalTool};
 
 /// Everything that determines the output of one run of a stage. Two runs with equal
 /// `StageRun`s must give byte-identical outputs, so they share a cache entry.
@@ -21,6 +21,9 @@ pub struct StageRun {
     pub settings: BTreeMap<String, String>,
     /// Versions of the external tools the stage runs, by tool name.
     pub tools: BTreeMap<String, String>,
+    /// The pinned versions of the tools in [`tools`](Self::tools) that were used despite
+    /// a version mismatch, by tool name. Empty unless mismatches were allowed.
+    pub tool_mismatches: BTreeMap<String, String>,
 }
 
 impl StageRun {
@@ -32,6 +35,7 @@ impl StageRun {
             inputs: BTreeMap::new(),
             settings: BTreeMap::new(),
             tools: BTreeMap::new(),
+            tool_mismatches: BTreeMap::new(),
         }
     }
 
@@ -56,6 +60,19 @@ impl StageRun {
         self
     }
 
+    /// Adds a checked external tool: its actual version and, if that is not the pinned
+    /// one, the pinned version as a mismatch.
+    #[must_use]
+    pub fn external_tool(mut self, tool: &ExternalTool) -> Self {
+        if tool.matches() {
+            self.tool_mismatches.remove(tool.name());
+        } else {
+            self.tool_mismatches
+                .insert(tool.name().to_owned(), tool.pin().version.clone());
+        }
+        self.tool(tool.name(), tool.version())
+    }
+
     /// The cache key: SHA-256 over a canonical encoding of every field.
     ///
     /// The encoding starts with a format tag; strings are written as their byte length
@@ -64,7 +81,7 @@ impl StageRun {
     /// different runs encode to the same bytes.
     pub fn key(&self) -> Digest {
         let mut hasher = Sha256::new();
-        hasher.update(b"ld-cache key v1\0");
+        hasher.update(b"ld-cache key v2\0");
         put_str(&mut hasher, &self.stage);
         hasher.update(self.stage_version.to_be_bytes());
         put_len(&mut hasher, self.inputs.len());
@@ -72,7 +89,7 @@ impl StageRun {
             put_str(&mut hasher, name);
             hasher.update(digest.0);
         }
-        for map in [&self.settings, &self.tools] {
+        for map in [&self.settings, &self.tools, &self.tool_mismatches] {
             put_len(&mut hasher, map.len());
             for (name, value) in map {
                 put_str(&mut hasher, name);
@@ -126,11 +143,11 @@ mod tests {
     }
 
     fn stable_empty_key() -> String {
-        let mut bytes = b"ld-cache key v1\0".to_vec();
+        let mut bytes = b"ld-cache key v2\0".to_vec();
         bytes.extend(7u64.to_be_bytes());
         bytes.extend(b"extract");
         bytes.extend(1u32.to_be_bytes());
-        bytes.extend([0u8; 24]);
+        bytes.extend([0u8; 32]);
         Digest::of_bytes(&bytes).to_string()
     }
 
@@ -156,6 +173,11 @@ mod tests {
         let mut no_tools = base();
         no_tools.tools.clear();
         changed.push(no_tools);
+        let mut mismatched = base();
+        mismatched
+            .tool_mismatches
+            .insert("ffmpeg".into(), "7.0".into());
+        changed.push(mismatched);
         let mut no_settings = base();
         no_settings.settings.clear();
         changed.push(no_settings);

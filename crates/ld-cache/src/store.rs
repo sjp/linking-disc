@@ -287,6 +287,7 @@ fn manifest(
         .with("settings", run.settings.clone())
         .with("stage", run.stage.clone())
         .with("stage_version", run.stage_version)
+        .with("tool_mismatches", run.tool_mismatches.clone())
         .with("tools", run.tools.clone())
         .to_pretty_string()
 }

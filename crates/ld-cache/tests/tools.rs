@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use ld_cache::tools::{PINNED_TOOLS, Stream};
-use ld_cache::{Error, ExternalTool, ToolPin};
+use ld_cache::{Cache, Error, ExternalTool, StageRun, ToolPin};
 
 /// Held by every test that writes or runs a script. Writing an executable while another
 /// thread forks can leave the file open in the child, and running it then fails with
@@ -189,6 +189,35 @@ fn tools_run_with_a_cleared_environment() {
     assert_eq!(
         vars(&with_epoch.stdout),
         ["LC_ALL=C.UTF-8", "SOURCE_DATE_EPOCH=1000000000", "TZ=UTC"]
+    );
+}
+
+#[test]
+fn stage_runs_record_the_actual_version_and_any_mismatch() {
+    let _lock = lock();
+    let dir = temp_dir("stage-run");
+    let path = script(&dir, "faketool", FAKE_TOOL);
+    let matching = ExternalTool::open(pin("faketool version 1.0"), &path).unwrap();
+    let mismatched = ExternalTool::open(pin("faketool version 2.0"), &path).unwrap();
+
+    let good = StageRun::new("stage", 1).external_tool(&matching);
+    let bad = StageRun::new("stage", 1).external_tool(&mismatched);
+    assert_eq!(good.tools["faketool"], "faketool version 1.0");
+    assert!(good.tool_mismatches.is_empty());
+    assert_eq!(bad.tools, good.tools);
+    assert_eq!(bad.tool_mismatches["faketool"], "faketool version 2.0");
+    assert_ne!(bad.key(), good.key());
+
+    let cache = Cache::new(dir.join("work"));
+    let manifest =
+        fs::read_to_string(cache.begin(&bad).unwrap().commit().unwrap().manifest_path()).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        manifest.contains(
+            "\"tool_mismatches\": {\n    \"faketool\": \"faketool version 2.0\"\n  },\n  \
+             \"tools\": {\n    \"faketool\": \"faketool version 1.0\"\n  }"
+        ),
+        "{manifest}"
     );
 }
 
