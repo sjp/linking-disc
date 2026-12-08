@@ -175,3 +175,41 @@ fn symlinks_are_rejected() {
     assert!(Cache::new(&root).lookup(&run()).unwrap().is_none());
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn file_details_are_written_to_the_manifest() {
+    let root = temp_root("details");
+    let mut pending = Cache::new(&root).begin(&run()).unwrap();
+    write_outputs(&pending.files_dir(), &["a.txt", "sub/b.bin"]);
+    pending.describe_file("sub/b.bin", "original_path", "SUB/B.BIN");
+    let entry = pending.commit().unwrap();
+    let manifest = fs::read_to_string(entry.manifest_path()).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    let expected = format!(
+        r#"    "sub/b.bin": {{
+      "original_path": "SUB/B.BIN",
+      "sha256": "{b}",
+      "size": 22
+    }}"#,
+        b = Digest::of_bytes(b"contents of sub/b.bin\n"),
+    );
+    assert!(manifest.contains(&expected), "{manifest}");
+}
+
+#[test]
+fn details_of_missing_files_or_reserved_names_are_rejected() {
+    for (path, name) in [
+        ("missing.txt", "original_path"),
+        ("a.txt", "sha256"),
+        ("a.txt", "size"),
+    ] {
+        let root = temp_root("bad-details");
+        let mut pending = Cache::new(&root).begin(&run()).unwrap();
+        write_outputs(&pending.files_dir(), &["a.txt"]);
+        pending.describe_file(path, name, "x");
+        let err = pending.commit().unwrap_err();
+        assert!(matches!(err, Error::InvalidFileDetail { .. }), "{err}");
+        assert!(Cache::new(&root).lookup(&run()).unwrap().is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

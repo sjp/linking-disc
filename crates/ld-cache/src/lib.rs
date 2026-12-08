@@ -9,7 +9,8 @@
 //! ```text
 //! work/extract/3f1c…/
 //!   files/          the stage's output files
-//!   manifest.json   the run and the SHA-256 of every output file
+//!   manifest.json   the run, and the SHA-256, size and any recorded details of
+//!                   every output file
 //!   complete        written last; an entry without it is never a hit
 //! ```
 //!

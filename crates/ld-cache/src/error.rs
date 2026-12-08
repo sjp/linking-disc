@@ -28,6 +28,16 @@ pub enum Error {
         /// What is wrong with it.
         reason: &'static str,
     },
+
+    /// Details were recorded for an output file that the stage did not write, or under
+    /// a name the manifest uses itself.
+    #[error("cannot describe output {path:?}: {reason}")]
+    InvalidFileDetail {
+        /// The output file, relative to the files directory.
+        path: String,
+        /// What is wrong.
+        reason: String,
+    },
 }
 
 /// Result type of this crate.

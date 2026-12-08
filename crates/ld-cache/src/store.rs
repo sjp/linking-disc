@@ -15,6 +15,11 @@ const FILES_DIR: &str = "files";
 const MANIFEST_FILE: &str = "manifest.json";
 /// Marker written last; an entry without it is incomplete.
 const COMPLETE_FILE: &str = "complete";
+/// Keys of a file's manifest record that the cache fills in itself.
+const RESERVED_FILE_KEYS: [&str; 2] = ["sha256", "size"];
+
+/// Extra details of output files, by path and then by name.
+type FileDetails = BTreeMap<String, BTreeMap<String, Json>>;
 
 /// The work cache rooted at a directory given by the caller.
 #[derive(Clone, Debug)]
@@ -61,6 +66,7 @@ impl Cache {
             key,
             tmp,
             dest,
+            details: FileDetails::new(),
             committed: false,
         })
     }
@@ -120,6 +126,7 @@ pub struct Pending {
     key: Digest,
     tmp: PathBuf,
     dest: PathBuf,
+    details: FileDetails,
     committed: bool,
 }
 
@@ -134,6 +141,24 @@ impl Pending {
         self.key
     }
 
+    /// Records a detail of the output file at `path` (`/`-separated, relative to
+    /// [`files_dir`](Self::files_dir)), such as where it came from. It is written to the
+    /// file's record in the manifest, next to its SHA-256 and size.
+    ///
+    /// [`commit`](Self::commit) fails if no such file was written, or if `name` is
+    /// `sha256` or `size`.
+    pub fn describe_file(
+        &mut self,
+        path: impl Into<String>,
+        name: impl Into<String>,
+        value: impl Into<Json>,
+    ) {
+        self.details
+            .entry(path.into())
+            .or_default()
+            .insert(name.into(), value.into());
+    }
+
     /// Hashes the output files, writes the manifest and the completion marker, and moves
     /// the entry into place.
     ///
@@ -142,7 +167,8 @@ impl Pending {
     /// destination by an older run is replaced.
     pub fn commit(mut self) -> Result<Entry> {
         let files = hash_tree(&self.files_dir())?;
-        let manifest = manifest(&self.run, &self.key, &files);
+        check_details(&self.details, &files)?;
+        let manifest = manifest(&self.run, &self.key, &files, &self.details);
         write_synced(&self.tmp.join(MANIFEST_FILE), manifest.as_bytes())?;
         write_synced(
             &self.tmp.join(COMPLETE_FILE),
@@ -216,7 +242,29 @@ fn hash_tree(dir: &Path) -> Result<BTreeMap<String, (Digest, u64)>> {
     Ok(files)
 }
 
-fn manifest(run: &StageRun, key: &Digest, files: &BTreeMap<String, (Digest, u64)>) -> String {
+fn check_details(details: &FileDetails, files: &BTreeMap<String, (Digest, u64)>) -> Result<()> {
+    for (path, names) in details {
+        let reason = if !files.contains_key(path) {
+            "no such output file".to_owned()
+        } else if let Some(name) = RESERVED_FILE_KEYS.iter().find(|k| names.contains_key(**k)) {
+            format!("{name:?} is filled in by the cache")
+        } else {
+            continue;
+        };
+        return Err(Error::InvalidFileDetail {
+            path: path.clone(),
+            reason,
+        });
+    }
+    Ok(())
+}
+
+fn manifest(
+    run: &StageRun,
+    key: &Digest,
+    files: &BTreeMap<String, (Digest, u64)>,
+    details: &FileDetails,
+) -> String {
     let inputs: BTreeMap<_, _> = run
         .inputs
         .iter()
@@ -225,7 +273,8 @@ fn manifest(run: &StageRun, key: &Digest, files: &BTreeMap<String, (Digest, u64)
     let files: BTreeMap<_, _> = files
         .iter()
         .map(|(path, (digest, size))| {
-            let file = Json::object()
+            let extra = details.get(path).cloned().unwrap_or_default();
+            let file = Json::from(extra)
                 .with("sha256", digest.to_string())
                 .with("size", *size);
             (path.clone(), file)
