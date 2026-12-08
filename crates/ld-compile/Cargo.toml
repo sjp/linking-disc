@@ -14,6 +14,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+ld-cache = { path = "../ld-cache" }
+ld-mohawk = { path = "../ld-mohawk" }
+ld-myst = { path = "../ld-myst" }
 proptest.workspace = true
 
 [lints]

@@ -395,7 +395,10 @@ dependencies = [
 name = "ld-compile"
 version = "0.1.0"
 dependencies = [
+ "ld-cache",
  "ld-ir",
+ "ld-mohawk",
+ "ld-myst",
  "proptest",
  "serde",
  "serde_json",
