@@ -1,0 +1,24 @@
+[package]
+name = "ld-vm"
+version = "0.1.0"
+description = "Simulates remote presses on the compiled menu program to check that every menu and button can be reached"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ld-compile = { path = "../ld-compile" }
+ld-ir = { path = "../ld-ir" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ld-cache = { path = "../ld-cache" }
+ld-media = { path = "../ld-media" }
+ld-mohawk = { path = "../ld-mohawk" }
+ld-myst = { path = "../ld-myst" }
+
+[lints]
+workspace = true

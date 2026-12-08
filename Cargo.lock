@@ -494,6 +494,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-vm"
+version = "0.1.0"
+dependencies = [
+ "ld-cache",
+ "ld-compile",
+ "ld-ir",
+ "ld-media",
+ "ld-mohawk",
+ "ld-myst",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

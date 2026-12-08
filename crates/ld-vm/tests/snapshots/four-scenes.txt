@@ -1,0 +1,4 @@
+titleset 1 menu 1 (scene 10): (first play)
+titleset 1 menu 2 (scene 20): Enter
+titleset 2 menu 1 (scene 30): Right Enter
+titleset 2 menu 2 (scene 40): Right Enter Enter

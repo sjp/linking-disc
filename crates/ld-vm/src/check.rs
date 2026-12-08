@@ -1,0 +1,524 @@
+//! Reachability checks: explore the menu program breadth first from first play and
+//! report what cannot be reached or left.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
+use std::str::FromStr;
+
+use ld_compile::{Command, CompiledDisc, Menu, MenuRef};
+use ld_ir::SceneId;
+use serde::Serialize;
+use thiserror::Error;
+
+use crate::machine::{Fault, Key, State, Vm};
+
+/// Where a command is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Origin {
+    /// The first-play commands.
+    FirstPlay,
+    /// A key of the remote that works everywhere.
+    Remote {
+        /// The key.
+        key: Key,
+    },
+    /// The commands run on entering a menu.
+    Pre {
+        /// The menu.
+        menu: MenuRef,
+    },
+    /// The commands run after a menu's still ends.
+    Post {
+        /// The menu.
+        menu: MenuRef,
+    },
+    /// A button's command.
+    Button {
+        /// The menu.
+        menu: MenuRef,
+        /// The button's number.
+        button: u32,
+    },
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Origin::FirstPlay => f.write_str("first play"),
+            Origin::Remote { key } => write!(f, "the {key} key"),
+            Origin::Pre { menu } => write!(f, "the pre commands of {menu}"),
+            Origin::Post { menu } => write!(f, "the post commands of {menu}"),
+            Origin::Button { menu, button } => write!(f, "button {button} of {menu}"),
+        }
+    }
+}
+
+/// What refers to a button by number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(tag = "link", rename_all = "snake_case")]
+pub enum Link {
+    /// The menu's default button.
+    Default,
+    /// An arrow key pressed on a button.
+    Arrow {
+        /// The button the key is pressed on.
+        button: u32,
+        /// The key.
+        key: Key,
+    },
+}
+
+impl fmt::Display for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Link::Default => f.write_str("the default button"),
+            Link::Arrow { button, key } => write!(f, "{key} from button {button}"),
+        }
+    }
+}
+
+/// Something wrong with the navigation of a compiled disc.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Finding {
+    /// The first-play commands show no menu, so nothing can be reached.
+    NoStart,
+    /// A command jumps to a menu the disc does not have.
+    DanglingCommand {
+        /// Where the command is.
+        from: Origin,
+        /// The menu it jumps to.
+        target: MenuRef,
+    },
+    /// A menu's default button or an arrow key selects a button the menu does not have.
+    MissingButton {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+        /// What selects the button.
+        from: Link,
+        /// The missing button's number.
+        number: u32,
+    },
+    /// Entering a menu runs commands that jump round in a circle.
+    JumpLoop {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+    },
+    /// No sequence of key presses from first play shows the menu.
+    UnreachableMenu {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+    },
+    /// The arrow keys cannot select the button starting from the menu's default
+    /// button.
+    UnreachableButton {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+        /// The button's number.
+        button: u32,
+    },
+    /// No button the arrow keys can select leads to another menu, so only the remote's
+    /// menu keys leave the menu.
+    NoWayOut {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+    },
+}
+
+impl Finding {
+    /// The kind of finding.
+    pub fn kind(&self) -> FindingKind {
+        match self {
+            Finding::NoStart => FindingKind::NoStart,
+            Finding::DanglingCommand { .. } => FindingKind::DanglingCommand,
+            Finding::MissingButton { .. } => FindingKind::MissingButton,
+            Finding::JumpLoop { .. } => FindingKind::JumpLoop,
+            Finding::UnreachableMenu { .. } => FindingKind::UnreachableMenu,
+            Finding::UnreachableButton { .. } => FindingKind::UnreachableButton,
+            Finding::NoWayOut { .. } => FindingKind::NoWayOut,
+        }
+    }
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Finding::NoStart => f.write_str("the first-play commands show no menu"),
+            Finding::DanglingCommand { from, target } => {
+                write!(f, "{from} jumps to {target}, which does not exist")
+            }
+            Finding::MissingButton {
+                menu,
+                scene,
+                from,
+                number,
+            } => write!(
+                f,
+                "{menu} ({scene}): {from} selects button {number}, which does not exist"
+            ),
+            Finding::JumpLoop { menu, scene } => write!(
+                f,
+                "{menu} ({scene}): the commands run on entering it jump round in a circle"
+            ),
+            Finding::UnreachableMenu { menu, scene } => {
+                write!(f, "{menu} ({scene}) cannot be reached from first play")
+            }
+            Finding::UnreachableButton {
+                menu,
+                scene,
+                button,
+            } => write!(
+                f,
+                "{menu} ({scene}): button {button} cannot be selected with the arrow keys"
+            ),
+            Finding::NoWayOut { menu, scene } => write!(
+                f,
+                "{menu} ({scene}) has no button that leads to another menu"
+            ),
+        }
+    }
+}
+
+/// A kind of [`Finding`], for allowing all findings of that kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    /// [`Finding::NoStart`].
+    NoStart,
+    /// [`Finding::DanglingCommand`].
+    DanglingCommand,
+    /// [`Finding::MissingButton`].
+    MissingButton,
+    /// [`Finding::JumpLoop`].
+    JumpLoop,
+    /// [`Finding::UnreachableMenu`].
+    UnreachableMenu,
+    /// [`Finding::UnreachableButton`].
+    UnreachableButton,
+    /// [`Finding::NoWayOut`].
+    NoWayOut,
+}
+
+impl FindingKind {
+    /// Every kind.
+    pub const ALL: [FindingKind; 7] = [
+        FindingKind::NoStart,
+        FindingKind::DanglingCommand,
+        FindingKind::MissingButton,
+        FindingKind::JumpLoop,
+        FindingKind::UnreachableMenu,
+        FindingKind::UnreachableButton,
+        FindingKind::NoWayOut,
+    ];
+
+    /// The kind's name, as in the JSON report.
+    pub fn name(self) -> &'static str {
+        match self {
+            FindingKind::NoStart => "no_start",
+            FindingKind::DanglingCommand => "dangling_command",
+            FindingKind::MissingButton => "missing_button",
+            FindingKind::JumpLoop => "jump_loop",
+            FindingKind::UnreachableMenu => "unreachable_menu",
+            FindingKind::UnreachableButton => "unreachable_button",
+            FindingKind::NoWayOut => "no_way_out",
+        }
+    }
+}
+
+impl fmt::Display for FindingKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A name that is not the name of a [`FindingKind`].
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("unknown finding kind `{0}`")]
+pub struct ParseFindingKindError(pub String);
+
+impl FromStr for FindingKind {
+    type Err = ParseFindingKindError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        FindingKind::ALL
+            .into_iter()
+            .find(|k| k.name() == s)
+            .ok_or_else(|| ParseFindingKindError(s.to_owned()))
+    }
+}
+
+/// What the checks let through.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Scenes meant to be the end of the game: their menus may have no way out.
+    pub end_screens: BTreeSet<SceneId>,
+    /// Kinds of finding that are reported but do not fail the checks.
+    pub allow: BTreeSet<FindingKind>,
+}
+
+/// The shortest sequence of key presses from first play that shows a menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MenuPath {
+    /// The menu.
+    pub menu: MenuRef,
+    /// The scene of the menu.
+    pub scene: SceneId,
+    /// The keys, first pressed first; empty for the menu first play shows.
+    pub keys: Vec<Key>,
+}
+
+/// The result of checking a compiled disc.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Report {
+    /// The menu shown when the disc is inserted, if any.
+    pub start: Option<MenuRef>,
+    /// The shortest key sequence to every reachable menu, in menu order.
+    pub paths: Vec<MenuPath>,
+    /// The findings that fail the checks, in a fixed order.
+    pub findings: Vec<Finding>,
+    /// The findings of an allowed kind, in a fixed order.
+    pub allowed: Vec<Finding>,
+}
+
+impl Report {
+    /// Whether no finding fails the checks.
+    pub fn passed(&self) -> bool {
+        self.findings.is_empty()
+    }
+
+    /// The report as pretty-printed JSON with object keys in sorted order and a
+    /// trailing newline.
+    pub fn to_json(&self) -> String {
+        // Going through `Value` sorts the keys: its maps are ordered by key.
+        let value = serde_json::to_value(self).expect("a report always serialises");
+        let mut text = serde_json::to_string_pretty(&value).expect("a Value always serialises");
+        text.push('\n');
+        text
+    }
+
+    /// The shortest paths as text, one menu per line, for trying them on a player:
+    /// `titleset 1 menu 2 (scene 20): Down Enter`.
+    pub fn paths_text(&self) -> String {
+        let mut text = String::new();
+        for path in &self.paths {
+            let keys: Vec<&str> = path.keys.iter().map(|k| k.name()).collect();
+            let keys = if keys.is_empty() {
+                "(first play)".to_owned()
+            } else {
+                keys.join(" ")
+            };
+            text.push_str(&format!(
+                "titleset {} menu {} ({}): {keys}\n",
+                path.menu.titleset, path.menu.menu, path.scene
+            ));
+        }
+        text
+    }
+}
+
+/// Checks the navigation of `disc`:
+///
+/// - every command jumps to a menu that exists, and every default button and arrow
+///   key selects a button that exists;
+/// - first play shows a menu, and every menu can be shown by pressing keys from there;
+/// - on every menu, the arrow keys can select every button starting from the default
+///   one;
+/// - every menu, other than those of `options.end_screens`, has a button the arrow
+///   keys can select that leads to another menu.
+///
+/// The exploration is breadth first over (menu, selected button) states, trying the
+/// keys in [`Key::ALL`] order, so each path is a shortest one and the same disc always
+/// gives the same paths.
+pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
+    let vm = Vm::new(disc);
+    let mut found = BTreeSet::new();
+    check_targets(disc, &mut found);
+
+    let (start, paths) = explore(&vm);
+    if start == Err(Fault::NoStart) {
+        found.insert(Finding::NoStart);
+    }
+    for (menu, m) in disc.menus() {
+        let scene = m.scene;
+        if !m.pre.is_empty() && matches!(vm.enter(menu), Err(Fault::JumpLoop(_))) {
+            found.insert(Finding::JumpLoop { menu, scene });
+        }
+        if !paths.contains_key(&menu) {
+            found.insert(Finding::UnreachableMenu { menu, scene });
+        }
+        if m.buttons.is_empty() {
+            if !options.end_screens.contains(&scene) {
+                found.insert(Finding::NoWayOut { menu, scene });
+            }
+            continue;
+        }
+        if m.button(m.default_button).is_none() {
+            // Reported as a missing button; nothing can be selected to go further.
+            continue;
+        }
+        let selectable = selectable(m);
+        for b in &m.buttons {
+            if !selectable.contains(&b.number) {
+                found.insert(Finding::UnreachableButton {
+                    menu,
+                    scene,
+                    button: b.number,
+                });
+            }
+        }
+        let way_out = selectable.iter().any(|n| {
+            let b = m.button(*n).expect("only existing buttons are selectable");
+            vm.execute(b.command).is_ok_and(|s| s.menu != menu)
+        });
+        if !way_out && !options.end_screens.contains(&scene) {
+            found.insert(Finding::NoWayOut { menu, scene });
+        }
+    }
+
+    let (allowed, findings) = found
+        .into_iter()
+        .partition(|f| options.allow.contains(&f.kind()));
+    Report {
+        start: start.ok().map(|s| s.menu),
+        paths: paths
+            .into_iter()
+            .map(|(menu, keys)| MenuPath {
+                menu,
+                scene: disc.menu(menu).expect("reached menus exist").scene,
+                keys,
+            })
+            .collect(),
+        findings,
+        allowed,
+    }
+}
+
+/// Adds a finding for every command that jumps to a missing menu and every link to a
+/// missing button.
+fn check_targets(disc: &CompiledDisc, found: &mut BTreeSet<Finding>) {
+    let mut command = |from: Origin, command: &Command| {
+        let Command::JumpMenu(target) = *command;
+        if disc.menu(target).is_none() {
+            found.insert(Finding::DanglingCommand { from, target });
+        }
+    };
+    for c in &disc.first_play {
+        command(Origin::FirstPlay, c);
+    }
+    let remote = &disc.remote;
+    for (key, c) in [
+        (Key::Title, &remote.title),
+        (Key::Menu, &remote.menu),
+        (Key::Return, &remote.r#return),
+    ] {
+        if let Some(c) = c {
+            command(Origin::Remote { key }, c);
+        }
+    }
+    for (menu, m) in disc.menus() {
+        for c in &m.pre {
+            command(Origin::Pre { menu }, c);
+        }
+        for c in &m.post {
+            command(Origin::Post { menu }, c);
+        }
+        for b in &m.buttons {
+            command(
+                Origin::Button {
+                    menu,
+                    button: b.number,
+                },
+                &b.command,
+            );
+        }
+    }
+
+    for (menu, m) in disc.menus() {
+        let mut link = |from: Link, number: u32| {
+            if m.button(number).is_none() {
+                found.insert(Finding::MissingButton {
+                    menu,
+                    scene: m.scene,
+                    from,
+                    number,
+                });
+            }
+        };
+        if !m.buttons.is_empty() {
+            link(Link::Default, m.default_button);
+        }
+        for b in &m.buttons {
+            for (key, to) in [
+                (Key::Up, b.up),
+                (Key::Down, b.down),
+                (Key::Left, b.left),
+                (Key::Right, b.right),
+            ] {
+                link(
+                    Link::Arrow {
+                        button: b.number,
+                        key,
+                    },
+                    to,
+                );
+            }
+        }
+    }
+}
+
+/// The buttons of `menu` the arrow keys can select, starting from its default button.
+fn selectable(menu: &Menu) -> BTreeSet<u32> {
+    let mut seen = BTreeSet::from([menu.default_button]);
+    let mut queue = VecDeque::from([menu.default_button]);
+    while let Some(number) = queue.pop_front() {
+        let b = menu
+            .button(number)
+            .expect("only existing buttons are queued");
+        for to in [b.up, b.down, b.left, b.right] {
+            if menu.button(to).is_some() && seen.insert(to) {
+                queue.push_back(to);
+            }
+        }
+    }
+    seen
+}
+
+/// The state first play leads to, and the shortest key sequence that first shows each
+/// menu that can be reached.
+fn explore(vm: &Vm<'_>) -> (Result<State, Fault>, BTreeMap<MenuRef, Vec<Key>>) {
+    let start = vm.start();
+    let mut paths = BTreeMap::new();
+    let Ok(first) = start else {
+        return (start, paths);
+    };
+    let mut seen = BTreeSet::from([first]);
+    let mut queue = VecDeque::from([(first, Vec::new())]);
+    paths.insert(first.menu, Vec::new());
+    while let Some((state, keys)) = queue.pop_front() {
+        for key in Key::ALL {
+            // A key whose command fails is reported by the static checks.
+            let Ok(next) = vm.press(state, key) else {
+                continue;
+            };
+            if !seen.insert(next) {
+                continue;
+            }
+            let mut to = keys.clone();
+            to.push(key);
+            paths.entry(next.menu).or_insert_with(|| to.clone());
+            queue.push_back((next, to));
+        }
+    }
+    (start, paths)
+}

@@ -1,0 +1,51 @@
+{
+  "allowed": [],
+  "findings": [],
+  "paths": [
+    {
+      "keys": [],
+      "menu": {
+        "menu": 1,
+        "titleset": 1
+      },
+      "scene": 10
+    },
+    {
+      "keys": [
+        "enter"
+      ],
+      "menu": {
+        "menu": 2,
+        "titleset": 1
+      },
+      "scene": 20
+    },
+    {
+      "keys": [
+        "right",
+        "enter"
+      ],
+      "menu": {
+        "menu": 1,
+        "titleset": 2
+      },
+      "scene": 30
+    },
+    {
+      "keys": [
+        "right",
+        "enter",
+        "enter"
+      ],
+      "menu": {
+        "menu": 2,
+        "titleset": 2
+      },
+      "scene": 40
+    }
+  ],
+  "start": {
+    "menu": 1,
+    "titleset": 1
+  }
+}
