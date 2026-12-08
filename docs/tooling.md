@@ -11,7 +11,7 @@ so it can later be replaced.
 | Language / build | Rust (stable, pinned), Cargo workspace | ✅ | Preferred; strong for binary parsing and deterministic pipelines. |
 | Read source ISO | **Write our own** ISO 9660 + Joliet reader (`ld-source`) | ✅ | `cdfs` needs libfuse3 to build and cannot open the source disc; `iso9660` has no Joliet. See [decision 0001](decisions/0001-iso-reader.md). |
 | Mohawk archives | **Write our own** (`ld-mohawk`) | ✅ | No Rust crate exists; format is simple and well documented by ScummVM. Container layout: [formats/mohawk.md](formats/mohawk.md). |
-| Image decode/scale | `image` crate; `fast_image_resize` for scaling | ✅ | Fully deterministic, no need for ffmpeg here. |
+| Image decode/scale | Own PICT, LZ and BMP decoders (`ld-mohawk`); `zune-jpeg` for the JPEGs, with its SIMD paths off; `image` for pixel buffers and PNG; `fast_image_resize` for scaling | ✅ | Fully deterministic, no need for ffmpeg here. The scalar JPEG code gives the same pixels on every CPU. |
 | Colour conversion (RGB→YCbCr, BT.601) | Own code / `yuv` crate | ✅ | Must be exact and reproducible. |
 | QuickTime movie decode | **ffmpeg** (CLI, pinned version) | ❌ | Legacy codecs (Cinepak/Sorenson etc.) only realistically supported by libavcodec. |
 | MPEG-2 video encode | **ffmpeg** `mpeg2video` | ❌ | No usable Rust MPEG-2 encoder. A still-only I-frame encoder in Rust is possible later. |

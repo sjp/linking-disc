@@ -93,8 +93,8 @@ Observations that hold on every archive:
 | Kind | Count | Notes |
 |---|---:|---|
 | `PICT` holding a JPEG, 544×333 or 544×332 | 1,635 | Full-frame card images (1,614 at 544×333, 21 at 544×332) |
-| `PICT` holding a JPEG, smaller | 1,358 | Overlays for state changes and animations; sizes vary |
-| `PICT` with uncompressed pixels | 20 | Mac pixel map, no JPEG; 5 of them full frame |
+| `PICT` holding a JPEG, other sizes | 1,358 | Overlays for state changes and animations; sizes vary. Includes one 545×334 card image |
+| `PICT` with uncompressed pixels | 20 | Mac pixel maps, no JPEG: 19 direct-colour (6 of them full frame at their native resolution) and 1 indexed |
 | `PICT` that is really a compressed BMP | 3 | Stoneship; 8-bit 544×333 |
 | `WDIB`, 8-bit | 95 | Cursors (mostly 16×16), small images, 7 full-frame credit screens |
 | `WDIB`, 24-bit | 67 | Cursors, small images, 6 full frames (5 in help) |
