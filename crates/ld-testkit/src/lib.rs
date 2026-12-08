@@ -4,5 +4,7 @@
 //! crate collects those builders. It is only ever a `[dev-dependencies]` entry.
 
 pub mod iso;
+pub mod mohawk;
 
 pub use iso::{IsoBuilder, JolietLevel};
+pub use mohawk::MohawkBuilder;
