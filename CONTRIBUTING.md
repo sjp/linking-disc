@@ -81,7 +81,8 @@ Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.
 
 Synthetic fixtures are built in code by `ld-testkit` (for example `IsoBuilder`, which
-writes an ISO 9660 image with a Joliet tree and optional CD-ROM XA fields). It is
+writes an ISO 9660 image with a Joliet tree and optional CD-ROM XA fields, and
+`MohawkBuilder`, which writes a Mohawk archive laid out like those on the disc). It is
 test-only: add it under `[dev-dependencies]`, never `[dependencies]`.
 
 `scripts/check-no-game-data.sh` checks every tracked file and fails if one has a
