@@ -25,7 +25,7 @@ impl Limits {
         buttons_per_menu: 36,
         commands_per_pgc: 128,
         menus_per_titleset: 98,
-        titlesets: 40,
+        titlesets: 39,
     };
 }
 

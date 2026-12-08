@@ -330,11 +330,11 @@ fn too_many_scenes_for_the_titlesets_is_an_error() {
         err.to_string(),
         "3 scenes do not fit in 2 titlesets of at most 1 menus each"
     );
-    // 40 titlesets of 98 menus.
-    assert!(compile_with(&ring(3920), &Limits::DVDAUTHOR).is_ok());
+    // 39 titlesets of 98 menus.
+    assert!(compile_with(&ring(3822), &Limits::DVDAUTHOR).is_ok());
     assert!(matches!(
-        compile_with(&ring(3921), &Limits::DVDAUTHOR),
-        Err(CompileError::TooManyMenus { scenes: 3921, .. })
+        compile_with(&ring(3823), &Limits::DVDAUTHOR),
+        Err(CompileError::TooManyMenus { scenes: 3823, .. })
     ));
 }
 
