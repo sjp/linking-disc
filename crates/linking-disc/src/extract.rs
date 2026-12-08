@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use ld_cache::{Cache, Digest, StageRun};
+use ld_cache::{Cache, Digest, Entry, StageRun};
 use ld_source::SourceIso;
 
 use crate::source::Source;
@@ -20,13 +20,40 @@ fn stage_run(source: &Source) -> StageRun {
     StageRun::new(STAGE, STAGE_VERSION).input("source", Digest(source.identity.sha256().0))
 }
 
-/// Extracts `source` into the cache under `work`, unless it is already there.
+/// Extracts `source` into the cache under `work` and prints where it is.
 pub fn run(source: &Source, work: &Path) -> Result<()> {
+    let extracted = ensure(source, work)?;
+    println!("{}", extracted.describe());
+    Ok(())
+}
+
+/// The extract stage's entry, and whether it was already in the cache.
+pub struct Extracted {
+    pub entry: Entry,
+    /// The number of files extracted by this run, or `None` if the entry was already in
+    /// the cache.
+    pub extracted: Option<usize>,
+}
+
+impl Extracted {
+    /// A one-line report of what happened.
+    pub fn describe(&self) -> String {
+        match self.extracted {
+            None => format!("extract: up to date in {}", self.entry.dir().display()),
+            Some(n) => format!("extract: {n} files in {}", self.entry.dir().display()),
+        }
+    }
+}
+
+/// Extracts `source` into the cache under `work`, unless it is already there.
+pub fn ensure(source: &Source, work: &Path) -> Result<Extracted> {
     let cache = Cache::new(work);
     let run = stage_run(source);
     if let Some(entry) = cache.lookup(&run)? {
-        println!("extract: up to date in {}", entry.dir().display());
-        return Ok(());
+        return Ok(Extracted {
+            entry,
+            extracted: None,
+        });
     }
 
     let mut iso = SourceIso::open(&source.path)
@@ -49,11 +76,8 @@ pub fn run(source: &Source, work: &Path) -> Result<()> {
             file.source_path.as_str(),
         );
     }
-    let entry = pending.commit()?;
-    println!(
-        "extract: {} files in {}",
-        selection.files.len(),
-        entry.dir().display()
-    );
-    Ok(())
+    Ok(Extracted {
+        entry: pending.commit()?,
+        extracted: Some(selection.files.len()),
+    })
 }
