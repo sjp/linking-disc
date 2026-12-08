@@ -16,6 +16,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+ld-mohawk = { path = "../ld-mohawk" }
+ld-myst = { path = "../ld-myst" }
 serde_json.workspace = true
 
 [lints]
