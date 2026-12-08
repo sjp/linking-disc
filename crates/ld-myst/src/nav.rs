@@ -27,9 +27,10 @@ const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
 ///
 /// Myst Island 198: run by every hotspot that leaves the dock card 4143 before it goes
 /// on. It shuts the small vault under the dock's marker switch if that switch's handlers
-/// (113 and 114, with the same sound and rectangle in their arguments) left it open. The
-/// vault only opens once every marker switch is on, which a walk with every variable at
-/// 0 never does, so the handler does nothing there.
+/// (113 and 114, with the same sound and rectangle in their arguments) left it open.
+/// *Guess:* the vault only opens once every marker switch is on, which a walk with every
+/// variable at 0 never does, so the handler does nothing there. `docs/navigation.md`
+/// gives the evidence.
 const NO_STATE_HANDLERS: [(&str, u16); 1] = [("myst", 198)];
 
 /// The card play starts on in the stack, if known.

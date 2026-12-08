@@ -73,7 +73,9 @@ Opcodes from 100 up call code that the engine has for each age (`Opcode::Handler
 `EXIT` scripts, and those in the 100s in hotspot scripts and three `EXIT` entries. Numbers
 are reused between ages with different arguments, so a handler is identified by the age
 and the number. They make up 470 of the 2,442 entries, including 157 of the 194 `INIT` and
-36 of the 48 `EXIT` entries; what each does is a Phase 3 question.
+36 of the 48 `EXIT` entries; what each does is a Phase 3 question. The few known to
+change no state the walkthrough needs are listed in
+[navigation.md](../navigation.md#handlers-that-change-no-state).
 
 *Guess:* below 100 the opcodes mean the same in every age. The meanings come from the arguments
 (which resource type the IDs name), the cursor `HINT` gives the hotspot and the records
