@@ -407,6 +407,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-dvd"
+version = "0.1.0"
+dependencies = [
+ "ld-compile",
+ "ld-ir",
+ "thiserror",
+]
+
+[[package]]
 name = "ld-ir"
 version = "0.1.0"
 dependencies = [

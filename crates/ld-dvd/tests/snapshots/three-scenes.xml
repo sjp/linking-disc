@@ -1,0 +1,59 @@
+<dvdauthor jumppad="yes">
+  <vmgm>
+    <fpc>jump titleset 1 menu 2;</fpc>
+    <menus>
+      <video format="pal" aspect="4:3" />
+      <pgc entry="title">
+        <pre>jump titleset 1 menu 2;</pre>
+      </pgc>
+    </menus>
+  </vmgm>
+  <titleset>
+    <menus>
+      <video format="pal" aspect="4:3" />
+      <pgc>
+        <pre>button = 2048;</pre>
+        <vob file="vob/ts01-menu001.mpg" pause="inf" />
+        <button name="1">jump titleset 2 menu 1;</button>
+        <button name="2">jump menu 2;</button>
+        <button name="3">jump menu 2;</button>
+      </pgc>
+      <pgc>
+        <pre>button = 1024;</pre>
+        <vob file="vob/ts01-menu002.mpg" pause="inf" />
+        <button name="1">jump titleset 2 menu 1;</button>
+      </pgc>
+      <pgc entry="root">
+        <pre>jump menu 2;</pre>
+      </pgc>
+    </menus>
+    <titles>
+      <video format="pal" aspect="4:3" />
+      <pgc>
+        <vob file="vob/ts01-title.mpg" />
+        <post>call menu entry root;</post>
+      </pgc>
+    </titles>
+  </titleset>
+  <titleset>
+    <menus>
+      <video format="pal" aspect="4:3" />
+      <pgc>
+        <pre>button = 1024;</pre>
+        <vob file="vob/ts02-menu001.mpg" pause="inf" />
+        <button name="1">jump titleset 1 menu 1;</button>
+        <button name="2">jump titleset 1 menu 2;</button>
+      </pgc>
+      <pgc entry="root">
+        <pre>jump titleset 1 menu 2;</pre>
+      </pgc>
+    </menus>
+    <titles>
+      <video format="pal" aspect="4:3" />
+      <pgc>
+        <vob file="vob/ts02-title.mpg" />
+        <post>call menu entry root;</post>
+      </pgc>
+    </titles>
+  </titleset>
+</dvdauthor>

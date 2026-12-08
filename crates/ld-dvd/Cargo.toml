@@ -1,0 +1,18 @@
+[package]
+name = "ld-dvd"
+version = "0.1.0"
+description = "Authors the compiled menu program as a DVD-Video VIDEO_TS directory"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ld-compile = { path = "../ld-compile" }
+thiserror.workspace = true
+
+[dev-dependencies]
+ld-ir = { path = "../ld-ir" }
+
+[lints]
+workspace = true
