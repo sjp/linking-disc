@@ -1,0 +1,18 @@
+# Determinism guard rails: see docs/design.md › Determinism and CONTRIBUTING.md ›
+# Determinism lints for the rules and the `#[allow]` escape hatch.
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is unspecified; use BTreeMap (docs/design.md › Determinism)" },
+    { path = "std::collections::HashSet", reason = "iteration order is unspecified; use BTreeSet (docs/design.md › Determinism)" },
+]
+
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "no wall-clock inputs; use a fixed epoch or SOURCE_DATE_EPOCH passed in from the CLI (docs/design.md › Determinism)" },
+    { path = "std::time::Instant::now", reason = "only for timing and logging, never for output (docs/design.md › Determinism)" },
+    { path = "std::fs::read_dir", reason = "directory order is unspecified; use a helper that returns sorted entries (docs/design.md › Determinism)" },
+    { path = "std::path::Path::read_dir", reason = "directory order is unspecified; use a helper that returns sorted entries (docs/design.md › Determinism)" },
+    { path = "std::env::var", reason = "no ambient environment; read it only in the CLI crate and pass values down (docs/design.md › Determinism)" },
+    { path = "std::env::var_os", reason = "no ambient environment; read it only in the CLI crate and pass values down (docs/design.md › Determinism)" },
+    { path = "std::env::vars", reason = "no ambient environment; read it only in the CLI crate and pass values down (docs/design.md › Determinism)" },
+    { path = "std::env::vars_os", reason = "no ambient environment; read it only in the CLI crate and pass values down (docs/design.md › Determinism)" },
+]
