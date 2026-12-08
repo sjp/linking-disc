@@ -66,7 +66,7 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   error.
 - **Titlesets.** Scenes are placed in ID order. They fill as few titlesets as the
   limits allow, split as evenly as possible, larger titlesets first: 239 scenes with 98
-  per titleset make three titlesets of 80, 80 and 79 menus. The video manager's menu
+  per titleset would make three titlesets of 80, 80 and 79 menus. The video manager's menu
   domain holds no scenes.
 - **Commands.** A button's command is a jump to the menu of its target scene. There
   are no pre or post commands yet.
@@ -158,8 +158,8 @@ shortest key sequence to each menu, as JSON or as one line per menu
 
 ## Myst Island
 
-The 239 scenes and 799 buttons of Myst Island compile into three titlesets of 80, 80
-and 79 menus for both standards; 107 buttons jump to another titleset. The button
+The 240 scenes and 809 buttons of Myst Island compile into three titlesets of 80 menus
+for both standards; 102 buttons jump to another titleset. The button
 rectangles change 34 buttons for PAL and 38 for NTSC. In both, 30 are buttons that
 reach past column 36 or 684 and grow inwards, by up to 40 columns; among them are the
 9 that had less than 16 columns inside the action-safe area. The others are small

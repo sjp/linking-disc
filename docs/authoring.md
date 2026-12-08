@@ -62,8 +62,8 @@ and the ignored `ld-dvd/tests/real_author.rs`). Nothing had to be fixed:
 
 ## Myst Island
 
-The 239 menus of Myst Island in three titlesets give a `VIDEO_TS` of 17,958,912 bytes
-for PAL and 16,162,816 bytes for NTSC, almost all of it the menu VOBs
+The 240 menus of Myst Island in three titlesets give a `VIDEO_TS` of 18,087,936 bytes
+for PAL and 16,357,376 bytes for NTSC, almost all of it the menu VOBs
 (`VTS_0n_0.VOB`).
 
 ## The build command
@@ -112,10 +112,10 @@ the extract, about 1 s):
 
 | Standard | Cold build | Second build | Menus | Image |
 |---|---|---|---|---|
-| PAL | 31 s | 1.4 s | 239 in 3 titlesets | 18,890,752 bytes |
-| NTSC | 27 s | 1.3 s | 239 in 3 titlesets | 17,094,656 bytes |
+| PAL | 31 s | 1.4 s | 240 in 3 titlesets | 19,019,776 bytes |
+| NTSC | 27 s | 1.3 s | 240 in 3 titlesets | 17,289,216 bytes |
 
-Almost all of a cold build is encoding the 236 stills (about 12 s) and muxing the
+Almost all of a cold build is encoding the 237 stills (about 12 s) and muxing the
 menu VOBs (about 15 s). The images are the same from work caches on different file
 systems.
 
