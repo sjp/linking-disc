@@ -15,7 +15,7 @@ jobs:
     name: fmt, clippy, test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Installs the toolchain and components pinned in rust-toolchain.toml.
       - name: Install Rust toolchain
@@ -37,7 +37,7 @@ jobs:
     name: no game data
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Check tracked files
         run: scripts/check-no-game-data.sh
@@ -48,7 +48,7 @@ jobs:
     name: double build and verify
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Build twice and verify in the devcontainer
         uses: devcontainers/ci@v0.3
