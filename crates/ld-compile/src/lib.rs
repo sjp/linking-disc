@@ -3,10 +3,22 @@
 //! [`layout`] chooses, for each scene, the button selected on entry and where each arrow
 //! key moves from each button, so that every button can be reached from every other.
 //! [`AdjacencyOverrides`] adjusts the result by hand, scene by scene.
+//!
+//! [`compile`] turns a whole disc into a [`CompiledDisc`]: one still menu per scene,
+//! spread over the menu domains of as few titlesets as [`Limits`] allow, with button
+//! rectangles in the output frame, arrow-key links, and the command of every button.
+//! It is the input of every authoring backend.
 
 mod adjacency;
+mod limits;
+mod program;
 
 pub use adjacency::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,
     layout_disc, layout_with,
+};
+pub use limits::Limits;
+pub use program::{
+    Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Titleset,
+    compile,
 };

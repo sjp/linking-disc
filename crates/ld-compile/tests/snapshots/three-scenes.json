@@ -1,0 +1,193 @@
+{
+  "first_play": [
+    {
+      "jump_menu": {
+        "menu": 2,
+        "titleset": 1
+      }
+    }
+  ],
+  "gprms_used": [],
+  "remote": {
+    "menu": {
+      "jump_menu": {
+        "menu": 2,
+        "titleset": 1
+      }
+    },
+    "return": null,
+    "title": {
+      "jump_menu": {
+        "menu": 2,
+        "titleset": 1
+      }
+    }
+  },
+  "standard": "pal",
+  "titlesets": [
+    {
+      "menus": [
+        {
+          "buttons": [
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 1,
+                  "titleset": 2
+                }
+              },
+              "down": 1,
+              "left": 1,
+              "number": 1,
+              "rect": {
+                "bottom": 528,
+                "left": 0,
+                "right": 134,
+                "top": 48
+              },
+              "right": 2,
+              "source": 0,
+              "up": 1
+            },
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 2,
+                  "titleset": 1
+                }
+              },
+              "down": 2,
+              "left": 1,
+              "number": 2,
+              "rect": {
+                "bottom": 384,
+                "left": 264,
+                "right": 456,
+                "top": 192
+              },
+              "right": 3,
+              "source": 2,
+              "up": 2
+            },
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 2,
+                  "titleset": 1
+                }
+              },
+              "down": 3,
+              "left": 2,
+              "number": 3,
+              "rect": {
+                "bottom": 528,
+                "left": 586,
+                "right": 720,
+                "top": 48
+              },
+              "right": 3,
+              "source": 5,
+              "up": 3
+            }
+          ],
+          "default_button": 2,
+          "post": [],
+          "pre": [],
+          "scene": 10,
+          "still": {
+            "hash": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+            "kind": "still"
+          }
+        },
+        {
+          "buttons": [
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 1,
+                  "titleset": 2
+                }
+              },
+              "down": 1,
+              "left": 1,
+              "number": 1,
+              "rect": {
+                "bottom": 528,
+                "left": 0,
+                "right": 720,
+                "top": 48
+              },
+              "right": 1,
+              "source": 1,
+              "up": 1
+            }
+          ],
+          "default_button": 1,
+          "post": [],
+          "pre": [],
+          "scene": 20,
+          "still": {
+            "hash": "1414141414141414141414141414141414141414141414141414141414141414",
+            "kind": "still"
+          }
+        }
+      ]
+    },
+    {
+      "menus": [
+        {
+          "buttons": [
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 1,
+                  "titleset": 1
+                }
+              },
+              "down": 1,
+              "left": 1,
+              "number": 1,
+              "rect": {
+                "bottom": 528,
+                "left": 0,
+                "right": 360,
+                "top": 48
+              },
+              "right": 2,
+              "source": 0,
+              "up": 1
+            },
+            {
+              "command": {
+                "jump_menu": {
+                  "menu": 2,
+                  "titleset": 1
+                }
+              },
+              "down": 2,
+              "left": 1,
+              "number": 2,
+              "rect": {
+                "bottom": 528,
+                "left": 360,
+                "right": 720,
+                "top": 48
+              },
+              "right": 2,
+              "source": 1,
+              "up": 2
+            }
+          ],
+          "default_button": 1,
+          "post": [],
+          "pre": [],
+          "scene": 30,
+          "still": {
+            "hash": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
+            "kind": "still"
+          }
+        }
+      ]
+    }
+  ]
+}

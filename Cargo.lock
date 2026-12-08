@@ -397,6 +397,7 @@ version = "0.1.0"
 dependencies = [
  "ld-cache",
  "ld-ir",
+ "ld-media",
  "ld-mohawk",
  "ld-myst",
  "proptest",
