@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
+mod debug;
 mod extract;
 mod inventory;
 mod source;
@@ -58,6 +59,19 @@ enum Command {
         /// The tools to check [default: all of them].
         names: Vec<String>,
     },
+    /// Write decoded data to work/debug/ for checking by eye.
+    #[command(hide = true, subcommand)]
+    Debug(DebugCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum DebugCommand {
+    /// Decode every image of an archive to PNG files in work/debug/images/<stack>/.
+    DumpImages {
+        /// The archive, by file name without `.dat` (`myst`, `channel`, `stone`, …).
+        #[arg(long)]
+        stack: String,
+    },
 }
 
 impl Command {
@@ -68,6 +82,7 @@ impl Command {
             Command::Build => "build",
             Command::Verify => "verify",
             Command::Tools { .. } => "tools",
+            Command::Debug(_) => "debug",
         }
     }
 }
@@ -81,6 +96,9 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Extract => extract::run(&source, Path::new(WORK_DIR)),
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
+        Command::Debug(DebugCommand::DumpImages { stack }) => {
+            debug::dump_images(&source, Path::new(WORK_DIR), &stack)
+        }
         other => bail!("`{}` is not implemented yet", other.name()),
     }
 }
