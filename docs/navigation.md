@@ -55,26 +55,32 @@ give no edge; none occur on the known disc.
 
 ### Handlers that change no state
 
-A few age handlers are known to change nothing the walkthrough needs, and calling one
-does not make a hotspot an `Action`. The list is a table in `ld_myst` keyed by stack and
-handler number; each entry is checked against the game data, and handlers are not
-assumed harmless in general.
+A few age handlers called from hotspot scripts are known to change nothing the
+walkthrough needs, and calling one does not make a hotspot an `Action`. The list is a
+table in `ld_myst` keyed by stack and handler number; each entry is checked against the
+game data and [handlers.md](handlers.md), and handlers are not assumed harmless in
+general. Myst Island 104 and 119 (the fireplace's turning movie and the library
+elevator's) change nothing either, but are left out for now: listing them adds four
+buttons to the Myst Island disc, a change left to the lowering of action hotspots.
 
-| Stack | Handler | Where | What it does |
-|---|---:|---|---|
-| `myst` | 198 | the four hotspots that leave card 4143, the end of the dock by the marker switch, before they go to their card | Shuts the small vault under the dock's marker switch, if it is open |
+| Stack | Handlers | What they do |
+|---|---|---|
+| `myst` | 198 | Run by the four hotspots that leave card 4143, the end of the dock by the marker switch, before they go to their card: if the small vault under the switch is open, turn the switch back on and shut the vault |
+| `channel` | 100, 101, 109, 119, 123, 127, 129 | Play the bridges', stair door's, hologram's and elevators' movies, release a lever, play a dry lever's sound |
+| `mechan` | 104, 105, 121, 123, 125 | Play the snake box's, staircases' and elevator's movies |
+| `selen` | 101 | Play the maze runner's hint sound again |
+| `stone` | 100, 102, 103, 111, 112, 117, 119, 120 | Draw the pump buttons; play the book's, drawers', hologram's, valve's, trapdoor's and side doors' movies |
 
-Handler 198 on Myst Island, from the game data (*likely*): card 4143 is the only card
-that calls it, always with the same arguments, a sound and a rectangle among them. The
-card's marker switch hotspot toggles variable 4 and calls handler 114 or 113, with the
-same sound and rectangle, and the rectangle is that of the card's image switch over the
-two pictures of the open vault, around a hotspot that takes a page (variable 41).
-Flipping the switch thus opens or shuts the vault, and leaving the card shuts it behind
-the player, so that it is never found open on coming back. *Guess*, from how the game
-plays: the vault only opens when every marker switch on the island is on, so with every
-variable at 0 it stays shut and the handler does nothing. No script entry names a
-variable for the vault, so (*guess*) whether it is open is kept by the engine; modelling
-it, and the marker switches that open it, is Phase 3 work.
+Handler 198 on Myst Island, from the game data and ScummVM (*likely*,
+[handlers.md](handlers.md#the-marker-switches-and-the-dock-vault)): card 4143 is the
+only card that calls it, always with the same arguments, a sound and a rectangle among
+them. The card's marker switch hotspot toggles variable 4 and calls handler 114 or 113,
+with the same sound and rectangle, around the image switch over the open vault and a
+hotspot that takes a page (variable 41). The vault opens when the dock's switch is
+turned off while the seven other marker switches are on; leaving the card turns the
+switch back on and shuts the vault, so that it is never found open on coming back. With
+every variable at 0 the vault stays shut and the handler does nothing. Whether the vault
+is open is kept by the engine; modelling it is Phase 3 work.
 
 ## Start card
 

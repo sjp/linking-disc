@@ -23,15 +23,47 @@ const HANDLER_KINDS: [u16; 4] = [10, 11, 12, 13];
 const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
 
 /// Age handlers, by stack name and number, that change no state the walkthrough reads,
-/// so that a hotspot calling one is not an `Action` for that alone.
+/// so that a hotspot calling one is not an `Action` for that alone. Only handlers called
+/// from hotspot scripts matter here; `docs/handlers.md` describes each one.
 ///
 /// Myst Island 198: run by every hotspot that leaves the dock card 4143 before it goes
-/// on. It shuts the small vault under the dock's marker switch if that switch's handlers
-/// (113 and 114, with the same sound and rectangle in their arguments) left it open.
-/// *Guess:* the vault only opens once every marker switch is on, which a walk with every
-/// variable at 0 never does, so the handler does nothing there. `docs/navigation.md`
-/// gives the evidence.
-const NO_STATE_HANDLERS: [(&str, u16); 1] = [("myst", 198)];
+/// on. If the small vault under the dock's marker switch is open, it turns that switch
+/// back on and shuts the vault. The vault opens only when the seven other marker
+/// switches are on, which a walk with every variable at 0 never has, so the handler does
+/// nothing there. `docs/navigation.md` gives the evidence.
+///
+/// The others play a movie or a sound, or draw, and change no state at all (*likely*):
+/// Channelwood
+/// 100, 101 and 109 (bridges and the stair door), 119 (a hologram), 123 (releases the
+/// lever), 127 (an elevator ride) and 129 (the sound of a dry lever); Mechanical 104,
+/// 105, 121, 123 and 125 (the snake box, the staircases and the elevator); Selenitic
+/// 101 (the maze runner's hint sound again); Stoneship 100 (draws the pump buttons),
+/// 102, 103, 111, 112, 117, 119 and 120 (the book, drawers, hologram, valve, trapdoor
+/// and side doors).
+const NO_STATE_HANDLERS: [(&str, u16); 22] = [
+    ("myst", 198),
+    ("channel", 100),
+    ("channel", 101),
+    ("channel", 109),
+    ("channel", 119),
+    ("channel", 123),
+    ("channel", 127),
+    ("channel", 129),
+    ("mechan", 104),
+    ("mechan", 105),
+    ("mechan", 121),
+    ("mechan", 123),
+    ("mechan", 125),
+    ("selen", 101),
+    ("stone", 100),
+    ("stone", 102),
+    ("stone", 103),
+    ("stone", 111),
+    ("stone", 112),
+    ("stone", 117),
+    ("stone", 119),
+    ("stone", 120),
+];
 
 /// The card play starts on in the stack, if known.
 pub fn start_card(stack: &str) -> Option<u16> {

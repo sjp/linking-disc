@@ -255,8 +255,8 @@ fn handler_stack(name: &str, handlers: &[u16]) -> Stack {
 
 #[test]
 fn only_listed_handlers_of_their_own_stack_are_navigation() {
-    let classes = |name| {
-        NavGraph::build(&handler_stack(name, &[198, 114]), 1)
+    let classes = |name, handlers: &[u16]| {
+        NavGraph::build(&handler_stack(name, handlers), 1)
             .unwrap()
             .hotspots
             .iter()
@@ -265,8 +265,10 @@ fn only_listed_handlers_of_their_own_stack_are_navigation() {
             .collect::<Vec<_>>()
     };
     use HotspotClass::{Action, Navigation};
-    assert_eq!(classes("myst"), [Navigation, Action]);
-    assert_eq!(classes("stone"), [Action, Action]);
+    assert_eq!(classes("myst", &[198, 114]), [Navigation, Action]);
+    assert_eq!(classes("stone", &[198, 114]), [Action, Action]);
+    assert_eq!(classes("stone", &[102, 101]), [Navigation, Action]);
+    assert_eq!(classes("myst", &[102]), [Action]);
 
     let graph = NavGraph::build(&handler_stack("myst", &[198]), 1).unwrap();
     assert_eq!(graph.edges[0], edge(1, 0, None, 2));
