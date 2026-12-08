@@ -53,6 +53,18 @@ Typical valid reasons: a hash map that is only used for lookups and never iterat
 straight away, and environment reads in the CLI. Never allow these lints for a whole
 crate or module.
 
+## Machine-readable output and the work cache
+
+All machine-readable output (manifests, reports, inventories) is JSON written with
+`ld_cache::Json`: object keys in sorted order, no floating-point numbers, and a
+trailing newline. Don't hand-format JSON or add another serialiser for output.
+
+A stage that writes to `work/` goes through `ld_cache::Cache`, which takes the work root
+from the caller; library code never looks for it. A run is described by a `StageRun`:
+stage name, stage version, input hashes, settings that affect the output and external
+tool versions. Bump the stage version by hand whenever the stage's output changes for the
+same inputs, or stale cache entries will be reused.
+
 ## Game data
 
 No copyrighted game data, or anything derived from it, is ever committed: not the
