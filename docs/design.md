@@ -166,6 +166,7 @@ crates/
   ld-dvd        IFO/BUP/VOB writer (initially a dvdauthor backend; see tooling.md)
   ld-udf        UDF 1.02 + ISO 9660 bridge image writer
   ld-vm         DVD VM interpreter used to test the compiled disc (reachability, puzzles)
+  ld-testkit    test-only fixture builders (synthetic ISO images, Mohawk archives)
   linking-disc  CLI: `inventory`, `extract`, `build`, `verify`
 ```
 
