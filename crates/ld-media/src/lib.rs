@@ -23,7 +23,7 @@ mod still;
 mod yuv;
 
 pub use error::{Error, ParseError, Result};
-pub use geometry::{EmptySource, FrameGeometry, OutputRect};
+pub use geometry::{EmptySource, FrameGeometry, MIN_BUTTON_SIDE, OutputRect, action_safe};
 pub use overlay::{
     BAND, COMPRESSION, FILTER, GLYPH_HALO, GLYPH_SCALE, GLYPH_SIZE, HIGHLIGHT_PALETTE,
     IMAGE_PALETTE, Ink, OUTLINE, Overlay, OverlayButton, OverlayError, OverlayFiles, OverlayPngs,

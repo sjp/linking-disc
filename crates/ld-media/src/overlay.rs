@@ -53,7 +53,11 @@
 //! clears its whole rectangle. A smaller button lying inside a larger one thus shows
 //! exactly its own outline and glyph, while the larger one loses whatever of its marks
 //! (typically its glyph) falls inside the smaller one. Where buttons overlap only in
-//! part, the button drawn later still wins the shared area.
+//! part, the button drawn later still wins the shared area. This also covers buttons
+//! grown to keep enough of them inside the action-safe area
+//! ([`FrameGeometry::button_rect`]), which can come to overlap their neighbours.
+//!
+//! [`FrameGeometry::button_rect`]: crate::FrameGeometry::button_rect
 //!
 //! # PNG encoding
 //!
@@ -812,7 +816,9 @@ mod tests {
 
     #[test]
     fn a_small_button_has_no_glyph() {
-        // 2 × 6 outline pixels plus the 20-pixel glyph need 32 pixels; 30 is too few.
+        // 2 × 6 outline pixels plus the 20-pixel glyph need 32 pixels, the least a
+        // button is given inside the action-safe area; 30 is too few.
+        assert_eq!(crate::MIN_BUTTON_SIDE, 32);
         let overlay = Overlay::new(
             VideoStandard::Ntsc,
             vec![button(1, out(0, 0, 30, 40), ButtonHint::Use, [1; 4])],
@@ -821,7 +827,12 @@ mod tests {
         assert!(!overlay.pixels().contains(&Ink::Glyph));
         let overlay = Overlay::new(
             VideoStandard::Ntsc,
-            vec![button(1, out(0, 0, 32, 32), ButtonHint::Use, [1; 4])],
+            vec![button(
+                1,
+                out(0, 0, crate::MIN_BUTTON_SIDE, crate::MIN_BUTTON_SIDE),
+                ButtonHint::Use,
+                [1; 4],
+            )],
         )
         .unwrap();
         assert!(overlay.pixels().contains(&Ink::Glyph));
