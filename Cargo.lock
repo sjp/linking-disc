@@ -187,6 +187,7 @@ dependencies = [
 name = "ld-mohawk"
 version = "0.1.0"
 dependencies = [
+ "ld-cache",
  "ld-testkit",
  "thiserror",
 ]
