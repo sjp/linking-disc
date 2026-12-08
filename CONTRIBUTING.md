@@ -77,6 +77,13 @@ stages read the files of the `extract` stage, not the source image: the Mohawk a
 and QuickTime movies, at their image paths in lower case, with each original path
 recorded as `original_path` in the manifest.
 
+`linking-disc inventory` runs `extract`, then writes `inventory.json` to the `files/`
+directory of its own `inventory` stage entry: every file on the disc and whether
+`extract` uses it, each archive's resource types (count, names, sizes and the first bytes
+of the resources as hex), `ffprobe`'s description of each movie, and byte totals per age.
+It prints a summary, or the JSON with `--json`. It holds no resource contents, but it is
+derived from the disc, so it stays in `work/` and is never committed.
+
 ## Game data
 
 No copyrighted game data, or anything derived from it, is ever committed: not the
