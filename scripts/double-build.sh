@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Build the synthetic test disc twice for each video standard, in separate work caches,
-# check that the images and manifests are byte-identical, then run `linking-disc verify`
-# against the committed expected hashes. Needs the pinned tools (the devcontainer has
-# them). Runs in CI and locally from anywhere inside the repository:
+# check that the images, manifests and key-sequence files are byte-identical, then run
+# `linking-disc verify` against the committed expected hashes. Needs the pinned tools
+# (the devcontainer has them). Runs in CI and locally from anywhere inside the
+# repository:
 #
 #     scripts/double-build.sh [scratch directory]
 #
@@ -28,7 +29,7 @@ done
 
 failures=0
 for standard in pal ntsc; do
-    for ext in iso manifest.json; do
+    for ext in iso manifest.json paths.txt; do
         name=linking-disc-myst-$standard.$ext
         if cmp "$scratch/run1/out/$name" "$scratch/run2/out/$name"; then
             echo "identical: $name ($(sha256sum < "$scratch/run1/out/$name" | cut -d' ' -f1))"
