@@ -7,6 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use ld_mohawk::{Archive, Tag, decode_image};
+use ld_myst::{NavGraph, Stack, start_card};
 
 use crate::extract;
 use crate::source::Source;
@@ -18,18 +19,8 @@ const IMAGE_TYPES: [Tag; 2] = [Tag(*b"PICT"), Tag(*b"WDIB")];
 /// `work/debug/images/<stack>/<type>-<id>.png`. Images that do not decode are listed on
 /// stderr and skipped.
 pub fn dump_images(source: &Source, work: &Path, stack: &str) -> Result<()> {
-    let extracted = extract::ensure(source, work)?;
-    eprintln!("{}", extracted.describe());
-
     let stack = stack.to_ascii_lowercase();
-    let archive_path = extracted.entry.files_dir().join(format!("{stack}.dat"));
-    if !archive_path.is_file() {
-        bail!("no archive {stack}.dat was extracted from the source image");
-    }
-    let file = File::open(&archive_path)
-        .with_context(|| format!("cannot open {}", archive_path.display()))?;
-    let mut archive = Archive::open(BufReader::new(file))
-        .with_context(|| format!("cannot read {}", archive_path.display()))?;
+    let mut archive = open_archive(source, work, &stack)?;
 
     let out_dir = work.join("debug/images").join(&stack);
     fs::create_dir_all(&out_dir).with_context(|| format!("cannot create {}", out_dir.display()))?;
@@ -60,4 +51,57 @@ pub fn dump_images(source: &Source, work: &Path, stack: &str) -> Result<()> {
         out_dir.display()
     );
     Ok(())
+}
+
+/// Builds the navigation graph of the archive `<stack>.dat` from the card `start`, or
+/// from the stack's known start card, and writes it as
+/// `work/debug/nav-graph/<stack>.json` and `<stack>.dot`.
+pub fn nav_graph(source: &Source, work: &Path, stack: &str, start: Option<u16>) -> Result<()> {
+    let name = stack.to_ascii_lowercase();
+    let Some(start) = start.or_else(|| start_card(&name)) else {
+        bail!("the start card of {name} is not known; give one with --start");
+    };
+    let mut archive = open_archive(source, work, &name)?;
+    let stack =
+        Stack::read(&name, &mut archive).with_context(|| format!("cannot read {name}.dat"))?;
+    let graph = NavGraph::build(&stack, start)?;
+
+    let out_dir = work.join("debug/nav-graph");
+    fs::create_dir_all(&out_dir).with_context(|| format!("cannot create {}", out_dir.display()))?;
+    let json = out_dir.join(format!("{name}.json"));
+    fs::write(&json, graph.to_json().to_pretty_string())
+        .with_context(|| format!("cannot write {}", json.display()))?;
+    let dot = out_dir.join(format!("{name}.dot"));
+    fs::write(&dot, graph.to_dot()).with_context(|| format!("cannot write {}", dot.display()))?;
+
+    let classes: Vec<String> = graph
+        .class_counts()
+        .into_iter()
+        .map(|(class, count)| format!("{count} {}", class.name()))
+        .collect();
+    println!(
+        "{} cards, {} edges, {} reachable from {start}; hotspots: {}",
+        graph.cards.len(),
+        graph.edges.len(),
+        graph.reachable.len(),
+        classes.join(", ")
+    );
+    println!("written to {} and {}", json.display(), dot.display());
+    Ok(())
+}
+
+/// Opens the archive `<stack>.dat` of the extract stage output, running the stage first
+/// if needed.
+fn open_archive(source: &Source, work: &Path, stack: &str) -> Result<Archive<BufReader<File>>> {
+    let extracted = extract::ensure(source, work)?;
+    eprintln!("{}", extracted.describe());
+
+    let archive_path = extracted.entry.files_dir().join(format!("{stack}.dat"));
+    if !archive_path.is_file() {
+        bail!("no archive {stack}.dat was extracted from the source image");
+    }
+    let file = File::open(&archive_path)
+        .with_context(|| format!("cannot open {}", archive_path.display()))?;
+    Archive::open(BufReader::new(file))
+        .with_context(|| format!("cannot read {}", archive_path.display()))
 }

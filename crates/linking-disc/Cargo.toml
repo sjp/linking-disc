@@ -14,6 +14,7 @@ image = { workspace = true, features = ["png"] }
 ld-cache = { path = "../ld-cache" }
 ld-media = { path = "../ld-media" }
 ld-mohawk = { path = "../ld-mohawk" }
+ld-myst = { path = "../ld-myst" }
 ld-source = { path = "../ld-source" }
 serde_json.workspace = true
 

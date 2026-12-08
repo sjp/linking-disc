@@ -326,6 +326,7 @@ dependencies = [
  "ld-cache",
  "ld-media",
  "ld-mohawk",
+ "ld-myst",
  "ld-source",
  "ld-testkit",
  "serde_json",

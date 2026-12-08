@@ -72,6 +72,15 @@ enum DebugCommand {
         #[arg(long)]
         stack: String,
     },
+    /// Write a stack's navigation graph to work/debug/nav-graph/<stack>.json and .dot.
+    NavGraph {
+        /// The archive, by file name without `.dat` (`myst`, `channel`, `stone`, …).
+        #[arg(long)]
+        stack: String,
+        /// The card to start from [default: the stack's known start card].
+        #[arg(long, value_name = "CARD")]
+        start: Option<u16>,
+    },
 }
 
 impl Command {
@@ -98,6 +107,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         Command::Debug(DebugCommand::DumpImages { stack }) => {
             debug::dump_images(&source, Path::new(WORK_DIR), &stack)
+        }
+        Command::Debug(DebugCommand::NavGraph { stack, start }) => {
+            debug::nav_graph(&source, Path::new(WORK_DIR), &stack, start)
         }
         other => bail!("`{}` is not implemented yet", other.name()),
     }

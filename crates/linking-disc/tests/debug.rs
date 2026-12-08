@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ld_testkit::picture::{bmp24, jpeg_pict, lz_bmp};
-use ld_testkit::{IsoBuilder, MohawkBuilder};
+use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder};
 
 fn linking_disc(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_linking-disc"))
@@ -90,6 +90,75 @@ fn dump_images_writes_a_png_per_decodable_image() {
     );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("no archive stone.dat"));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A disc whose `myst.dat` has cards 1 → 2 → 1 and an unreachable card 3.
+fn nav_disc(dir: &Path) {
+    let rect = [0, 0, 10, 10];
+    let mut archive = MohawkBuilder::new();
+    for (id, to) in [(1, 2), (2, 1), (3, 1)] {
+        archive = archive
+            .resource(
+                *b"VIEW",
+                id,
+                None,
+                &CardBuilder::new().image(id).references(id, 0, 0, 0).build(),
+            )
+            .resource(
+                *b"RLST",
+                id,
+                None,
+                &HotspotListBuilder::new().go_to(4, rect, to).build(),
+            );
+    }
+    let mut iso = IsoBuilder::new();
+    iso.add_file("MYST.DAT", archive.build());
+    fs::write(dir.join("disc.iso"), iso.build()).unwrap();
+}
+
+#[test]
+fn nav_graph_writes_json_and_dot() {
+    let dir = work_dir("nav-graph");
+    nav_disc(&dir);
+    let args = |extra: &[&'static str]| {
+        let mut args = vec![
+            "--source",
+            "disc.iso",
+            "--allow-unknown-input",
+            "debug",
+            "nav-graph",
+        ];
+        args.extend_from_slice(extra);
+        args
+    };
+
+    let output = linking_disc(&dir, &args(&["--stack", "myst", "--start", "1"]));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains("3 cards, 3 edges, 2 reachable from 1"),
+        "{stdout}"
+    );
+    let out = dir.join("work/debug/nav-graph");
+    let json = fs::read_to_string(out.join("myst.json")).unwrap();
+    assert!(json.contains("\"unreachable\": [\n    3\n  ]"), "{json}");
+    let dot = fs::read_to_string(out.join("myst.dot")).unwrap();
+    assert!(dot.contains("  1 -> 2 [label=\"0\"];"), "{dot}");
+
+    // Without --start, the known start card of Myst Island is used, which this disc
+    // does not have.
+    let output = linking_disc(&dir, &args(&["--stack", "myst"]));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("start card 4134"));
+
+    let output = linking_disc(&dir, &args(&["--stack", "stone"]));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--start"));
     fs::remove_dir_all(&dir).unwrap();
 }
 
