@@ -73,11 +73,12 @@
 //!    source rectangle was clamped to the source, it already lies within the picture.
 
 use ld_ir::{FrameSize, SourceRect, SourceSize, VideoStandard};
+use serde::Serialize;
 use thiserror::Error;
 
 /// A rectangle in output pixels. `left` and `top` are inside it; `right` and `bottom`
 /// are just outside. Every edge is even.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct OutputRect {
     /// The left edge.
     pub left: u32,
