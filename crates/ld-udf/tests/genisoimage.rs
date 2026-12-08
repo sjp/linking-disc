@@ -158,6 +158,17 @@ fn a_synthetic_video_ts_writes_the_same_image_twice_that_isoinfo_and_udfinfo_rea
 
     // The files are in DVD-Video order, VIDEO_TS.IFO first, with the same content.
     let mut iso = SourceIso::open(&path).unwrap();
+    // The directories are VIDEO_TS then AUDIO_TS, whatever order the file system lists
+    // them in.
+    let mut dirs: Vec<_> = iso
+        .entries()
+        .iter()
+        .filter(|e| e.kind == EntryKind::Dir)
+        .map(|e| (e.extent.lba, e.path.as_str()))
+        .collect();
+    dirs.sort();
+    let dirs: Vec<_> = dirs.iter().map(|(_, p)| *p).collect();
+    assert_eq!(dirs, ["VIDEO_TS", "AUDIO_TS"]);
     let mut files: Vec<_> = iso
         .entries()
         .iter()

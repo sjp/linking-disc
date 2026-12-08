@@ -32,7 +32,7 @@ pub const STAGE: &str = "genisoimage";
 
 /// Bumped whenever the image changes for the same inputs and settings for a reason the
 /// cache key does not otherwise see, such as a change of arguments or of the fix-ups.
-const STAGE_VERSION: u32 = 1;
+const STAGE_VERSION: u32 = 2;
 
 /// The image in the genisoimage stage's entry.
 pub const DISC_ISO: &str = "disc.iso";
@@ -45,8 +45,13 @@ pub const VOLUME_ID: &str = "LINKING_DISC";
 /// second an ISO 9660 directory record can hold.
 pub const MAX_EPOCH: u64 = 5_869_583_999;
 
-/// The directory genisoimage reads, in the entry being built.
+/// The directory genisoimage reads as the root, in the entry being built. It holds only
+/// `VIDEO_TS`.
 const ROOT: &str = "disc";
+
+/// The empty directory genisoimage adds to the root as `AUDIO_TS`, in the entry being
+/// built.
+const AUDIO_TS: &str = "AUDIO_TS";
 
 /// How much of a failed tool's standard error goes into the error.
 const STDERR_TAIL: usize = 2000;
@@ -56,6 +61,11 @@ const STDERR_TAIL: usize = 2000;
 /// Every identifier the primary volume descriptor holds is given, so that neither the
 /// defaults (the system identifier comes from the build host) nor a `.genisoimagerc`
 /// can change it. `-creation-date` sets the volume descriptor dates.
+///
+/// genisoimage places directories in the order it reads them from the file system,
+/// which differs between file systems. So the root it reads holds only `VIDEO_TS`, and
+/// `AUDIO_TS` is grafted on after it, which fixes the order whatever the file system.
+/// The order of the files within `VIDEO_TS` does not matter: genisoimage sorts them.
 pub fn genisoimage_args(epoch: u64) -> Vec<String> {
     let mut args: Vec<String> = ["-dvd-video", "-udf", "-quiet"]
         .into_iter()
@@ -80,7 +90,9 @@ pub fn genisoimage_args(epoch: u64) -> Vec<String> {
         epoch.to_string(),
         "-o".to_owned(),
         DISC_ISO.to_owned(),
+        "-graft-points".to_owned(),
         ROOT.to_owned(),
+        format!("{AUDIO_TS}/={AUDIO_TS}"),
     ]);
     args
 }
@@ -88,9 +100,9 @@ pub fn genisoimage_args(epoch: u64) -> Vec<String> {
 /// Writes images with the pinned `genisoimage`, as UDF 1.02 with an ISO 9660 bridge
 /// and `VIDEO_TS` laid out for DVD-Video, through the work cache.
 ///
-/// 1. `VIDEO_TS` is copied into the entry being built, next to an empty `AUDIO_TS`,
-///    and every file and directory is given the epoch as its access and modification
-///    time.
+/// 1. `VIDEO_TS` is copied into the entry being built, and an empty `AUDIO_TS` made
+///    beside the directory holding it, and every file and directory is given the epoch
+///    as its access and modification time.
 /// 2. genisoimage runs there with [`genisoimage_args`] and `SOURCE_DATE_EPOCH` set.
 /// 3. The copy is removed, and the bytes genisoimage leaves dependent on when and how
 ///    it ran are rewritten: the UDF recording times and volume set identifier, and the
@@ -142,7 +154,7 @@ impl ImageWriter for GenisoimageWriter {
         let dir = pending.files_dir();
         let root = dir.join(ROOT);
         let copy = root.join("VIDEO_TS");
-        let audio = root.join("AUDIO_TS");
+        let audio = dir.join(AUDIO_TS);
         fs::create_dir_all(&copy).at(&copy)?;
         fs::create_dir(&audio).at(&audio)?;
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(self.source_date_epoch);
@@ -166,6 +178,7 @@ impl ImageWriter for GenisoimageWriter {
             .output();
         check(&self.genisoimage, &dir, output)?;
         fs::remove_dir_all(&root).at(&root)?;
+        fs::remove_dir(&audio).at(&audio)?;
         normalise(&dir.join(DISC_ISO), self.source_date_epoch)?;
         let entry = pending.commit()?;
         Ok(DiscImage {

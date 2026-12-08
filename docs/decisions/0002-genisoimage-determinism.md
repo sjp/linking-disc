@@ -39,6 +39,13 @@ patches) was read to explain every difference.
   when the video manager has no menu VOB (18 sectors for Myst Island, 20 for the
   synthetic test disc), so those sectors hold pointers and other stack contents that
   change with every run (address-space randomisation alone is enough).
+- **Directories are placed in the order the file system lists them.** genisoimage
+  sorts the files of a directory, but gives directories their extents (and UDF file
+  entries) in the order `readdir` returns them, which differs between file systems:
+  the same `VIDEO_TS` written in a work cache on a virtiofs mount and on an overlay
+  file system put `AUDIO_TS` and `VIDEO_TS` in opposite order. Two writes on the same
+  file system agree, so this only shows when comparing builds from different machines
+  or directories.
 - Nothing else differs. The version descriptor that genisoimage writes after the
   volume descriptors would hold the start time and the command line, but it is all
   zeros unless `ISODEBUG` is set, and tools run with an empty environment. The system
@@ -50,8 +57,12 @@ patches) was read to explain every difference.
 
 `GenisoimageWriter`:
 
-- copies `VIDEO_TS` next to an empty `AUDIO_TS` and sets the access and modification
-  time of every file and directory to the epoch;
+- copies `VIDEO_TS` into a directory of its own, makes an empty `AUDIO_TS` beside
+  that directory, and sets the access and modification time of every file and
+  directory to the epoch;
+- gives genisoimage the directory holding only `VIDEO_TS` as the root and grafts
+  `AUDIO_TS` on after it (`-graft-points disc AUDIO_TS/=AUDIO_TS`), so the root
+  listing has a single entry and `VIDEO_TS` always comes before `AUDIO_TS`;
 - runs genisoimage with `-creation-date EPOCH` (and `SOURCE_DATE_EPOCH`, as for every
   tool), and with every identifier of the primary volume descriptor given: volume,
   volume set and application `LINKING_DISC`; system, publisher, preparer, copyright,
@@ -79,7 +90,7 @@ date an ISO 9660 directory record holds).
   `ld-udf/tests/genisoimage.rs` (two separate work caches; it fails without the
   rewrite), and Myst Island authored by dvdauthor for both standards (images of
   18,890,752 bytes for PAL and 17,094,656 bytes for NTSC, each written from two
-  separate builds). `isoinfo -d` and `udfinfo` read the images, and `VIDEO_TS.IFO`
+  separate builds, one of them in a work cache on another file system). `isoinfo -d` and `udfinfo` read the images, and `VIDEO_TS.IFO`
   is the first file.
 - The rewrite depends on genisoimage's layout and on the fields above being the only
   varying ones. A new genisoimage version must be checked again: the stage version
