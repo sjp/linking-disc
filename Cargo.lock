@@ -277,6 +277,7 @@ name = "ld-media"
 version = "0.1.0"
 dependencies = [
  "ld-cache",
+ "ld-ir",
  "serde",
  "serde_json",
  "thiserror",
