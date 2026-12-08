@@ -1,0 +1,17 @@
+[package]
+name = "ld-source"
+version = "0.1.0"
+description = "Read-only access to the source disc image (ISO 9660 + Joliet)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+ld-testkit = { path = "../ld-testkit" }
+
+[lints]
+workspace = true
