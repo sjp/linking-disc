@@ -415,6 +415,7 @@ dependencies = [
  "ld-compile",
  "ld-ir",
  "ld-media",
+ "serde_json",
  "thiserror",
 ]
 

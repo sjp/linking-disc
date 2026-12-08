@@ -46,14 +46,17 @@ pub enum Unsupported {
     NoTitleset,
 }
 
+/// The directory, relative to the one dvdauthor runs in, that holds the VOBs.
+pub(crate) const VOB_DIR: &str = "vob";
+
 /// The VOB of menu `at`, relative to the directory dvdauthor runs in.
 pub fn menu_vob_file(at: MenuRef) -> String {
-    format!("vob/ts{:02}-menu{:03}.mpg", at.titleset, at.menu)
+    format!("{VOB_DIR}/ts{:02}-menu{:03}.mpg", at.titleset, at.menu)
 }
 
 /// The VOB of the title of `titleset`, relative to the directory dvdauthor runs in.
 pub fn title_vob_file(titleset: u32) -> String {
-    format!("vob/ts{titleset:02}-title.mpg")
+    format!("{VOB_DIR}/ts{titleset:02}-title.mpg")
 }
 
 /// The dvdauthor control file of `program`.

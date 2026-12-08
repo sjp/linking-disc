@@ -7,11 +7,20 @@
 //! [`CompiledDisc`](ld_compile::CompiledDisc). [`menu_vob`] muxes the still and the
 //! highlight overlay of one menu into a menu VOB with `ffmpeg` and `spumux`, through
 //! the work cache.
+//!
+//! [`Backend`] is what the build uses: it takes a compiled disc and its media
+//! ([`DiscMedia`]) and produces a `VIDEO_TS` directory. [`DvdauthorBackend`] is the one
+//! implementation, with the pinned `ffmpeg`, `spumux` and `dvdauthor`.
 
+mod backend;
 mod error;
 mod menu;
 mod xml;
 
+pub use backend::{
+    Backend, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, STAGE as DVDAUTHOR_STAGE,
+    VIDEO_TS, VideoTs,
+};
 pub use error::{Error, Result};
 pub use menu::{
     MENU_VOB, MenuVob, OVERLAY_FILES, SPUMUX_ARGS, SPUMUX_XML, STAGE as MENU_STAGE, STILL_VOB,

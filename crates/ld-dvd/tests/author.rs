@@ -1,0 +1,173 @@
+//! Authors the three-scene synthetic disc with the pinned ffmpeg, spumux and dvdauthor,
+//! reads the result back with `lsdvd` and from the IFO files, and checks that two
+//! builds in separate work caches give the same bytes. Skipped, with a message, where
+//! the tools are not installed.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use common::{encode_stills, scratch, three_scene_program, three_scenes, tool};
+use ld_cache::Cache;
+use ld_cache::fs::sorted_dir_entries;
+use ld_cache::tools::find_in_path;
+use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
+use ld_ir::VideoStandard;
+
+/// The epoch the tests author with.
+const EPOCH: u64 = 1_000_000_000;
+
+fn be16(bytes: &[u8], at: usize) -> usize {
+    usize::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]))
+}
+
+fn be32(bytes: &[u8], at: usize) -> usize {
+    usize::try_from(u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())).unwrap()
+}
+
+/// The program chains of the first language unit of the menu PGCI unit table that
+/// starts at sector `sector` of `ifo`: for each, whether it is an entry PGC and its
+/// menu type (2 title, 3 root, 0 none).
+fn menu_pgcs(ifo: &[u8], sector: usize) -> Vec<(bool, u8)> {
+    let table = sector * 2048;
+    assert_eq!(be16(ifo, table), 1, "one language unit");
+    let unit = table + be32(ifo, table + 8 + 4);
+    (0..be16(ifo, unit))
+        .map(|i| {
+            let flags = ifo[unit + 8 + i * 8];
+            (flags & 0x80 != 0, flags & 0x0f)
+        })
+        .collect()
+}
+
+/// The number of buttons in the highlight information of every NAV pack of `vob`, in
+/// order.
+fn nav_buttons(vob: &[u8]) -> Vec<u8> {
+    vob.chunks(2048)
+        .filter(|pack| pack[38..42] == [0, 0, 1, 0xbf] && pack[44] == 0)
+        // The PCI packet starts at byte 45; its highlight information at 0x60 in it,
+        // with the number of buttons at 17 in that.
+        .map(|pack| pack[45 + 0x60 + 17])
+        .collect()
+}
+
+/// Every file under `dir` with its bytes, by path relative to `dir`.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in sorted_dir_entries(dir).unwrap() {
+        let name = entry.file_name().into_string().unwrap();
+        files.insert(name, fs::read(entry.path()).unwrap());
+    }
+    files
+}
+
+#[test]
+fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_twice() {
+    let (Some(ffmpeg), Some(spumux), Some(dvdauthor)) =
+        (tool("ffmpeg"), tool("spumux"), tool("dvdauthor"))
+    else {
+        return;
+    };
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test looks lsdvd up like the CLI looks up tools; nothing reaches an output"
+    )]
+    let search_path = std::env::var_os("PATH").unwrap_or_default();
+    let lsdvd: Option<PathBuf> = find_in_path("lsdvd", &search_path);
+    if lsdvd.is_none() {
+        eprintln!("lsdvd is not installed; the VIDEO_TS is not read back with it");
+    }
+    let tools = DvdauthorTools {
+        ffmpeg: ffmpeg.clone(),
+        spumux,
+        dvdauthor,
+    };
+
+    for standard in VideoStandard::ALL {
+        let program = three_scene_program(standard);
+        let mut built = Vec::new();
+        for run in ["a", "b"] {
+            let cache = Cache::new(scratch(&format!("author-{standard}-{run}")));
+            let stills = encode_stills(&cache, &ffmpeg, standard);
+            let media = DiscMedia::new(&three_scenes(), stills);
+            let backend = DvdauthorBackend::new(cache, tools.clone(), EPOCH);
+            let video_ts = backend.author(&program, &media).unwrap();
+            let again = backend.author(&program, &media).unwrap();
+            assert_eq!(video_ts, again, "the second build is a cache hit");
+            built.push((video_ts.key, tree(&video_ts.dir), video_ts.dir));
+        }
+        let (key, files, dir) = &built[0];
+        assert_eq!(
+            (key, files),
+            (&built[1].0, &built[1].1),
+            "{standard}: two caches, the same VIDEO_TS"
+        );
+        let names: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "VIDEO_TS.BUP",
+                "VIDEO_TS.IFO",
+                "VTS_01_0.BUP",
+                "VTS_01_0.IFO",
+                "VTS_01_0.VOB",
+                "VTS_01_1.VOB",
+                "VTS_02_0.BUP",
+                "VTS_02_0.IFO",
+                "VTS_02_0.VOB",
+                "VTS_02_1.VOB",
+            ],
+            "{standard}"
+        );
+
+        // The video manager: two titlesets and one menu, the title menu.
+        let vmg = &files["VIDEO_TS.IFO"];
+        assert_eq!(&vmg[..12], b"DVDVIDEO-VMG");
+        assert_eq!(be16(vmg, 0x3e), 2, "{standard}: titlesets");
+        assert_eq!(menu_pgcs(vmg, be32(vmg, 0xc8)), [(true, 2)], "{standard}");
+
+        // Each titleset: its scene menus, then the root menu.
+        for (titleset, buttons) in [("01", vec![3, 1]), ("02", vec![2])] {
+            let vts = &files[&format!("VTS_{titleset}_0.IFO")];
+            assert_eq!(&vts[..12], b"DVDVIDEO-VTS");
+            // dvdauthor also makes the first menu the chapter menu's entry (type 7),
+            // which only a key pressed during a title would show.
+            let pgcs = menu_pgcs(vts, be32(vts, 0xd0));
+            assert_eq!(
+                pgcs.len(),
+                buttons.len() + 1,
+                "{standard}: menus of titleset {titleset}: {pgcs:?}"
+            );
+            assert_eq!(pgcs.last(), Some(&(true, 3)), "{standard}: root last");
+            assert_eq!(
+                nav_buttons(&files[&format!("VTS_{titleset}_0.VOB")]),
+                buttons,
+                "{standard}: buttons of titleset {titleset}"
+            );
+        }
+        let menus: usize = program.titlesets.iter().map(|t| t.menus.len()).sum();
+        assert_eq!(menus, 3);
+
+        let Some(lsdvd) = &lsdvd else {
+            continue;
+        };
+        let output = Command::new(lsdvd)
+            .arg("-Oj")
+            .arg(dir.parent().unwrap())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{standard}: lsdvd: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(info["provider_id"], "DVDAuthor 0.7.2", "{standard}");
+        let tracks = info["track"].as_array().unwrap();
+        assert_eq!(tracks.len(), 2, "{standard}: one title per titleset");
+    }
+}
