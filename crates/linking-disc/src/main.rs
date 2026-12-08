@@ -1,14 +1,26 @@
 //! `linking-disc` command-line interface.
 
+use std::path::PathBuf;
+
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
+mod source;
 mod util;
 
 /// Convert a Myst Masterpiece Edition disc image into a DVD-Video ISO.
 #[derive(Debug, Parser)]
 #[command(name = "linking-disc", version, about)]
 struct Cli {
+    /// The source disc image [default: the single .iso file in source/].
+    #[arg(long, global = true, value_name = "PATH")]
+    source: Option<PathBuf>,
+
+    /// Use a disc image that is not a known input, with a warning. Outputs are then
+    /// marked unverified, since reproducibility is only promised for known inputs.
+    #[arg(long, global = true)]
+    allow_unknown_input: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -37,6 +49,7 @@ impl Command {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    let _source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
     bail!("`{}` is not implemented yet", cli.command.name())
 }
 

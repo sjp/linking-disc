@@ -9,10 +9,6 @@ use std::path::Path;
 /// The operating system returns directory entries in an unspecified order, so every
 /// directory listing goes through this function to keep output deterministic. File
 /// names are compared as raw OS strings, which is byte order on Unix.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no command lists directories yet")
-)]
 pub fn sorted_dir_entries(path: &Path) -> io::Result<Vec<DirEntry>> {
     #[allow(
         clippy::disallowed_methods,
