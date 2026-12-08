@@ -84,7 +84,7 @@ Rules:
 - **Cache keys include the standard**, so building both from one `work/` directory
   doesn't mix their outputs.
 - **Determinism is per standard.** `verify` records an expected hash for each
-  standard, and CI builds both.
+  standard (and, for now, each CPU architecture; see tooling.md), and CI builds both.
 
 ## Save codes
 

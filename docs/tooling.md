@@ -18,10 +18,10 @@ so it can later be replaced.
 | Audio encode | ffmpeg `ac3` (or LPCM written in Rust) | partial | LPCM is trivial in Rust but large; AC-3 needs ffmpeg. |
 | Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
 | DVD authoring (IFO/VOB/nav commands) | Phase 1: **dvdauthor**; Phase 2: native Rust writer | ❌ → ✅ | See below. |
-| UDF/ISO image | Phase 1: `mkisofs -dvd-video -udf` (cdrtools); Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| UDF/ISO image | Phase 1: `genisoimage -dvd-video -udf` (cdrkit); Phase 2: native Rust writer | ❌ → ✅ | See below. |
 | Testing | Own DVD VM (`ld-vm`); libdvdnav via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
 | Reference implementation | ScummVM `engines/mohawk` (behavioural reference only) | — | GPL-3.0 and this project is MIT: consult for understanding, never copy or port code (see design.md › Licensing). |
-| Environment | Devcontainer (Debian trixie) with pinned packages; optionally Nix later | — | Reproducible toolchain is a prerequisite for determinism. |
+| Environment | Devcontainer (Debian trixie) with pinned packages; optionally Nix later | — | Reproducible toolchain is a prerequisite for determinism. See *Development environment*. |
 
 Calling ffmpeg as a **pinned CLI subprocess** is recommended over `ffmpeg-next`/FFI
 bindings: simpler builds, the exact binary is easy to pin and record, and the
@@ -48,8 +48,9 @@ replace it once the game translation is proven.
 
 DVD players expect UDF 1.02 with an ISO 9660 bridge and `VIDEO_TS` files laid out
 contiguously in a specific order. **xorriso does not write UDF**, so it is not suitable.
-`mkisofs` from cdrtools (or the older `genisoimage`) supports `-dvd-video -udf`, but
-timestamp control for reproducibility needs verifying. A minimal UDF 1.02 + ISO 9660
+`genisoimage` (cdrkit, packaged in Debian) supports `-dvd-video -udf`, but timestamp
+control for reproducibility needs verifying. (cdrtools' `mkisofs` is not packaged in
+Debian.) A minimal UDF 1.02 + ISO 9660
 writer in Rust (single directory, few files, fixed timestamps) is a small, contained
 task and is the long-term recommendation.
 
@@ -57,8 +58,30 @@ task and is the long-term recommendation.
 
 1. **Inventory:** ISO reader + Mohawk parser; dump a manifest of all resources.
 2. **Walkthrough prototype:** one age (e.g. Myst Island) as a navigable stills-only DVD,
-   via dvdauthor + mkisofs. Validates resolution, button layout and size budget.
+   via dvdauthor + genisoimage. Validates resolution, button layout and size budget.
 3. **State & puzzles:** variable catalogue, GPRM allocation, `ld-vm` completability tests.
 4. **Media:** movies, linking sequences, ambient audio.
-5. **Native backends:** replace dvdauthor and mkisofs with Rust implementations.
+5. **Native backends:** replace dvdauthor and genisoimage with Rust implementations.
 6. **Hardening:** double-build determinism checks, testing on real hardware players.
+
+## Development environment
+
+The devcontainer in `.devcontainer/` is the reference build environment.
+
+| What | How it is pinned |
+|---|---|
+| Base image | `mcr.microsoft.com/devcontainers/base:trixie`, by digest |
+| Devcontainer features (node, rust, claude-code) | `devcontainer-lock.json` |
+| Rust | `rust-toolchain.toml` (the rust feature installs the same version) |
+| ffmpeg, dvdauthor, genisoimage and inspection tools | `post-create.sh` installs them from a fixed `snapshot.debian.org` date |
+| Locale / timezone | `LC_ALL=C.UTF-8`, `TZ=UTC` |
+
+Upgrading any of these is a deliberate change: bump the pin, rebuild, and update the
+expected output hashes.
+
+Put the source ISO in `source/` (git-ignored) inside the workspace.
+
+**CPU architecture is part of the environment.** ffmpeg selects different SIMD code
+on x86-64 and arm64, so encoder output is not guaranteed to match across them, even with
+`bitexact`. Until that is shown to be safe, expected hashes are recorded per standard
+*and* per architecture.

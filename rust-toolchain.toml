@@ -1,0 +1,6 @@
+# The single source of truth for the Rust version (see docs/design.md › Determinism).
+# The devcontainer's rust feature installs the same version.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
