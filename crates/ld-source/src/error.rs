@@ -1,4 +1,5 @@
 use std::io;
+use std::path::PathBuf;
 
 use thiserror::Error;
 
@@ -43,6 +44,15 @@ pub enum Error {
     /// The path names a directory where a file is needed.
     #[error("not a file: {0:?}")]
     NotAFile(String),
+
+    /// A file could not be copied out of the image.
+    #[error("cannot extract to {path}: {source}")]
+    Extract {
+        /// The file being written.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

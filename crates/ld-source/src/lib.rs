@@ -10,9 +10,11 @@
 //! Paths use `/` separators and have no leading `/` (`QTW/Myst FlyBy.mov`).
 //!
 //! Before an image is used it is identified by its SHA-256 with [`identify`], against
-//! the table of [`KNOWN_INPUTS`].
+//! the table of [`KNOWN_INPUTS`]. The files later stages need are chosen with
+//! [`SourceIso::extraction`] and copied out with [`SourceIso::extract_to`].
 
 mod error;
+mod extract;
 mod identify;
 mod iso9660;
 
@@ -22,6 +24,7 @@ use std::io::{Read, Seek, Take};
 use std::path::Path;
 
 pub use error::{Error, Result};
+pub use extract::{ARCHIVES, Extraction, MOVIE_DIR, MOVIE_EXTENSION, Selection};
 pub use identify::{InputIdentity, KNOWN_INPUTS, KnownInput, Sha256Digest, identify, identify_in};
 pub use iso9660::BLOCK_SIZE;
 
