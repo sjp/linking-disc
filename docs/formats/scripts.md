@@ -1,54 +1,158 @@
 # Scripts: `INIT`, `EXIT` and actions inside hotspots
 
-Behaviour beyond "go to card N" is expressed as short lists of actions. Where they are
-stored is known; their encoding is mostly not. This page records what has been seen so
-far, so that the decoder starts from facts.
+Behaviour beyond "go to card N" is expressed as short lists of entries, each an opcode
+with a variable and arguments. `ld_mohawk::Script` decodes them: `Script::parse_init` and
+`Script::parse_exit` the card scripts, and `Hotspot::action` the scripts and switches
+inside hotspot records. Every word is kept, so opcodes not yet understood lose nothing.
 
 Written from our own inspection of the archives on the known disc. *Observed* means it
-holds for every resource on that disc; *guess* means it is not yet confirmed. All values
-are little-endian 16-bit words.
+holds for every resource on that disc; *likely* means the evidence is strong but the
+behaviour has not been seen; *guess* means it is not yet confirmed. All values are
+little-endian 16-bit words.
 
 ## Where scripts live
 
-| Place | Count | Run when (*guess*) |
-|---|---:|---|
-| `INIT` | 166 cards | the card is entered |
-| `EXIT` | 36 cards | the card is left |
-| `RLST` records with a payload | in 504 cards' hotspot lists | the hotspot is clicked |
+| Place | Count | Entries | Run when (*guess*) |
+|---|---:|---:|---|
+| `INIT` | 166 cards | 194 | the card is entered |
+| `EXIT` | 36 cards | 48 | the card is left |
+| hotspot records | 953 scripts | 2,200 | the hotspot is clicked |
 
 *Observed:* `INIT` and `EXIT` resources have the card's own ID and are named by the
 last two words of the card's `VIEW` ([cards.md](cards.md)). Most cards have neither.
 Plain go-to-card hotspots (kinds 0–4 and 14) need no script at all
 ([hotspots.md](hotspots.md)).
 
-## Scripts inside hotspot records
+## Layout
 
-Hotspot records of kinds 5 and 6, and the sub-records of switches, hold a script
-([hotspots.md](hotspots.md#record-header)): a count, then per entry an opcode, a
-variable, an argument count and the arguments. *Observed:* this layout fits every
-script inside a hotspot record, so it gives the length of each record exactly. What the
-opcodes do is not yet known.
+A script is a count *n*, then *n* entries. The entries of the three places differ only
+in a word before and after the common part:
 
-## `INIT` and `EXIT`
+| Words | Hotspot | `INIT` | `EXIT` |
+|---|:-:|:-:|:-:|
+| target | — | 1 | 1 |
+| opcode | 1 | 1 | 1 |
+| variable | 1 | 1 | 1 |
+| argument count *c* | 1 | 1 | 1 |
+| arguments | *c* | *c* | *c* |
+| tail | — | — | 1 |
 
-| Field | Words |
+*Observed:* this layout consumes every `INIT`, `EXIT` and hotspot script exactly, except
+that two `INIT` and one `EXIT` resource end with one further zero word, which the
+decoder keeps as `trailing`. The *n* of card scripts is 1 to 5.
+
+- **Target:** 0 on 188 of 242 card script entries. The others are small numbers that
+  name a hotspot of the card, mostly a switch (*guess*: the hotspot the entry sets up
+  or acts on).
+- **Variable:** 0 for most opcodes; the game variable for those that read or write one.
+- **Tail:** 1 on 46 of 48 `EXIT` entries, 2 on the other two. Meaning unknown.
+
+### Scripts inside hotspot records
+
+A record's script follows its header ([hotspots.md](hotspots.md#record-header)).
+`Hotspot::action` decodes the payload by kind:
+
+| Kind | `ld_mohawk::Action` |
 |---|---|
-| count *n* | 1 |
-| entries | variable |
+| 0–4, 14 | `None` |
+| 5 | `Script`: one script |
+| 6 | `Movie`: one script, the movie path, seven words kept raw |
+| 7, 8, 10–12 | `Switch`: the variable, one branch per sub-record, the rest kept raw |
+| 13 | `Words`: the two words, raw |
 
-*Observed:* *n* is 1 for most (142 of 166 `INIT`, 26 of 36 `EXIT`) and at most 5.
-Resources are 10 to 66 bytes. Entries are variable-length: a fixed-size
-"opcode, variable, argument count, arguments" layout does **not** fit them. Values in
-the low hundreds recur in the position where a variable or handler number would be
-expected, and the same short entry appears on many cards of an age (*guess*: calls to
-an age-specific handler with a variable number).
+A **switch** is how a script depends on a variable: *guess*, the variable's value picks
+the branch, the first branch for 0. Each branch is a kind 5 or 6 sub-record, so a
+script or a script with a movie; branches are never switches themselves. Switches on
+`0xFFFF` (*guess*: no variable) have no branch (490) or one (80). No opcode holds a nested script:
+the arguments of every entry are plain words.
+
+## Opcodes
+
+Opcodes from 100 up call code that the engine has for each age (`Opcode::Handler`):
+*observed*, those in the 200s appear only in `INIT` scripts, those in the 300s only in
+`EXIT` scripts, and those in the 100s in hotspot scripts and three `EXIT` entries. Numbers
+are reused between ages with different arguments, so a handler is identified by the age
+and the number. They make up 470 of the 2,442 entries, including 157 of the 194 `INIT` and
+36 of the 48 `EXIT` entries; what each does is a Phase 3 question.
+
+*Guess:* below 100 the opcodes mean the same in every age. The meanings come from the arguments
+(which resource type the IDs name), the cursor `HINT` gives the hotspot and the records
+around them. Counts are entries on the disc: hotspot / `INIT` / `EXIT`.
+
+| Code | `Opcode` | Variable, arguments | Count | Meaning | Confidence |
+|---:|---|---|---|---|---|
+| 0 | `ToggleVariable` | variable; none | 67 / 0 / 0 | Flip the variable | guess |
+| 1 | `SetVariable` | variable; a value | 118 / 32 / 4 | Set the variable to the value | likely |
+| 2 | `ChooseCard` | variable; a card | 2 / 0 / 0 | Go to the record's destination or to the card, by the variable | guess |
+| 3 | `TakePage` | 102 or 103; 801 or 802 | 14 / 0 / 0 | Take a page: the arguments are the red and blue page cursors | guess |
+| 4 | `Redraw` | none | 8 / 0 / 1 | Redraw the card | guess |
+| 6 | `GoToDestination` | none | 76 / 0 / 0 | Go to the record's destination | likely |
+| 7 | `GoToDestinationRight` | none | 23 / 0 / 0 | As 6, turning right: 21 of the 22 entries on hotspots with a cursor show turn-right | likely |
+| 8 | `GoToDestinationLeft` | none | 22 / 0 / 0 | As 6, turning left: every entry on a hotspot with a cursor shows turn-left | likely |
+| 9 | — | none, or `0xFFFF` | 9 / 0 / 0 | In movie records and switches | unknown |
+| 12, 13 | `ChooseCardRight`, `ChooseCardLeft` | variable; a card | 2, 2 | As 2, on turn-right and turn-left hotspots | guess |
+| 14 | — | variable or 0; 0, 1 or 2 | 46 / 0 / 0 | In image switches (*guess*: redraw the image for a state) | unknown |
+| 15 | — | variable; none or one | 3 / 0 / 0 | | unknown |
+| 16 | `ChangeCardDirect` | a card, 0 | 6 / 0 / 0 | Go to the card | guess |
+| 17 | `ZoomIn` | a card, a transition | 29 / 0 / 0 | Go to the card, remembering this one: *observed*, every card it leads to has a hotspot with 18 | guess |
+| 18 | `ZoomOut` | a transition | 13 / 0 / 0 | Go back to the remembered card | guess |
+| 19, 20 | `EnableHotspots`, `DisableHotspots` | a count, hotspot indexes | 68, 69 | Turn hotspots on or off; `0xFFFF` (*guess*) is the record itself | likely |
+| 21 | — | a rectangle, two small numbers | 6 / 0 / 0 | | unknown |
+| 22 | — | none | 1 / 0 / 0 | | unknown |
+| 23 | `ToggleHotspots` | a count, hotspot indexes | 3 / 0 / 0 | Flip hotspots on or off | guess |
+| 24 | `PlaySound` | a sound | 396 / 0 / 1 | Play the sound: 395 of the 396 in hotspots name an `MSND` or `MJMP` | likely |
+| 26 | `StopSound` | none | 9 / 2 / 0 | Stop the sound | guess |
+| 27 | `PlaySoundAndWait` | a sound | 72 / 0 / 1 | Play the sound and wait: used for sequences of sounds | guess |
+| 28 | `CopyToScreen` | a rectangle, or `0xFFFF` | 108 / 0 / 0 | Show what was drawn: follows 29 and 33 | guess |
+| 29 | `DrawImage` | an image, a rectangle, a position | 139 / 0 / 1 | Draw part of a `PICT` | likely |
+| 30 | `ChangeBackgroundSound` | a sound and a volume, or a marker | 27 / 0 / 0 | As a card's sound action ([cards.md](cards.md#sound)), with the same markers | guess |
+| 31 | `PlaySoundForVariable` | variable; a sound per value | 8 / 0 / 0 | Play the sound for the variable's value | guess |
+| 32 | — | none | 9 / 2 / 1 | | unknown |
+| 33 | — | an image, six words | 38 / 0 / 0 | Draws a `PICT` | unknown |
+| 34 | `ChangeCard` | a card, a transition | 153 / 0 / 0 | Go to the card | likely |
+| 35 | `DrawImageAndChangeCard` | an image, a card, a transition | 10 / 0 / 0 | Draw the image, then go to the card | guess |
+| 36 | `SetCursor` | a cursor | 3 / 0 / 0 | Change the cursor: the arguments are cursor IDs 900 and 903 | likely |
+| 37, 38 | `HideCursor`, `ShowCursor` | none | 93, 93 | Hide and show the cursor: they bracket animations | guess |
+| 39 | `Pause` | a number | 19 / 0 / 0 | Wait, *guess*: milliseconds (200, 500) | guess |
+| 40 | `ChangeStack` | an age, a card, a sound | 10 / 0 / 0 | Link to another age, from linking-book hotspots | guess |
+| 41 | `ChangeCardWithSound` | a card, a sound, eight or fourteen words | 36 / 0 / 0 | Go to the card with a sound and an animation over a rectangle | guess |
+| 42 | — | a sound, eight or fourteen words | 63 / 0 / 1 | As 41 without the card | unknown |
+| 43, 44 | `SaveCursor`, `RestoreCursor` | none | 3, 3 | Remember and restore the cursor, around 36 | guess |
+| 46 | `WaitForSound` | none | 37 / 0 / 0 | Wait for the sound | guess |
+| 51 | — | none | 10 / 0 / 0 | Only in `help` | unknown |
+
+Opcodes 5, 10, 11, 25, 45, 47–50 and 52–99 do not appear.
+
+### Card changes
+
+`ScriptEntry::card_change` gives the card an entry goes to, for navigation: the
+record's destination (6–8), a card (16, 17, 34, 35, 41), the destination or a card by a
+variable (2, 12, 13), or the remembered card (18). *Observed:* every card these entries
+name exists in the same archive. The transition word of 16–18, 34 and 35 is kept as a
+number: 0, 4, 5 and 6 are the most common, and 34 has 4 on most zip-mode hotspots,
+including all seven with the fixed zip cursor (*guess*: no animation). Links to other ages (40) are not card changes.
+
+## Myst Island
+
+`myst.dat` has 691 hotspot, 66 `INIT` and 35 `EXIT` entries. The most common opcodes:
+
+| Opcodes | Entries |
+|---|---:|
+| `PlaySound` (24) | 169 |
+| Card changes: 34 (70), 6–8 (25), 17 and 18 (24), 41 (15), 35 (6) | 140 |
+| Drawing: 29 (39), 33 (19), 28 (32) | 90 |
+| Handlers: 100s (108), 200s (45), 300s (28) | 181 |
+| `SetVariable` (44) and `ToggleVariable` (21) | 65 |
+| Hotspots on and off (19, 20) | 24 |
+| Cursor (36–38, 43) | 34 |
+| Other named opcodes (3, 27, 30, 39, 40, 46) | 44 |
+| Not yet understood: 9, 14, 15, 32, 42 | 45 |
 
 ## Not yet known
 
-- The entry layout, and so the opcode set.
-- Which opcode means "go to card", "play movie", "set variable" or "call age-specific
-  handler", and how conditionals are expressed.
-- How the scripts inside `RLST` records relate to the `INIT`/`EXIT` entry format.
-
-Much of the game's puzzle behaviour is expected to live in the engine rather than in
-these lists, behind handler numbers; that is a Phase 3 concern.
+- What the opcodes marked unknown do, and the guesses above.
+- The meaning of the target and tail words of card scripts.
+- The transition codes, and the words after the sound of 41 and 42 (the first eight
+  look like two numbers, a rectangle, a direction and a speed).
+- What each age-specific handler does. Much of the game's puzzle behaviour lives in the
+  engine behind them; that is a Phase 3 concern.
