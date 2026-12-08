@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 ld-cache = { path = "../ld-cache" }
 ld-ir = { path = "../ld-ir" }
+image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

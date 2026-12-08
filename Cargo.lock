@@ -276,6 +276,7 @@ dependencies = [
 name = "ld-media"
 version = "0.1.0"
 dependencies = [
+ "image",
  "ld-cache",
  "ld-ir",
  "serde",
