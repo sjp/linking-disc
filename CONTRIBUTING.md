@@ -99,7 +99,9 @@ navigation graph ([docs/navigation.md](docs/navigation.md)) to
 Graphviz (`dot -Tsvg`). `linking-disc debug lower --stack <archive> [--start <card>]`
 lowers the archive to the IR ([docs/lowering.md](docs/lowering.md)) and writes the disc
 to `work/debug/lower/<archive>.ir.json` and the lowering report to
-`<archive>.report.json`.
+`<archive>.report.json`. `linking-disc debug variables --stack <archive>` writes every
+read and write of a game variable ([docs/variables.md](docs/variables.md)) to
+`work/debug/variables/<archive>.json`.
 
 Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.

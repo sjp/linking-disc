@@ -114,6 +114,13 @@ enum DebugCommand {
         #[arg(long, value_name = "CARD")]
         start: Option<u16>,
     },
+    /// Index every read and write of a game variable in an archive, writing it to
+    /// work/debug/variables/<stack>.json.
+    Variables {
+        /// The archive, by file name without `.dat` (`myst`, `channel`, `stone`, …).
+        #[arg(long)]
+        stack: String,
+    },
 }
 
 impl Command {
@@ -173,6 +180,9 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Debug(DebugCommand::Lower { stack, start }) => {
             debug::lower(&source, Path::new(WORK_DIR), &stack, start)
+        }
+        Command::Debug(DebugCommand::Variables { stack }) => {
+            debug::variables(&source, Path::new(WORK_DIR), &stack)
         }
         other => bail!("`{}` is not implemented yet", other.name()),
     }

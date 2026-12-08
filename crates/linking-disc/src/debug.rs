@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use ld_mohawk::{Archive, Tag, decode_image};
-use ld_myst::{NavGraph, Stack, lower_stack, start_card};
+use ld_myst::{NavGraph, Stack, VariableIndex, lower_stack, start_card};
 
 use crate::extract;
 use crate::source::Source;
@@ -126,6 +126,35 @@ pub fn lower(source: &Source, work: &Path, stack: &str, start: Option<u16>) -> R
     );
     println!("written to {} and {}", ir.display(), report.display());
     lowering.disc.validate()?;
+    Ok(())
+}
+
+/// Indexes every use of a game variable in the archive `<stack>.dat` and writes the
+/// index as `work/debug/variables/<stack>.json`.
+pub fn variables(source: &Source, work: &Path, stack: &str) -> Result<()> {
+    let name = stack.to_ascii_lowercase();
+    let mut archive = open_archive(source, work, &name)?;
+    let stack =
+        Stack::read(&name, &mut archive).with_context(|| format!("cannot read {name}.dat"))?;
+    let index = VariableIndex::build(&stack);
+
+    let out_dir = work.join("debug/variables");
+    fs::create_dir_all(&out_dir).with_context(|| format!("cannot create {}", out_dir.display()))?;
+    let json = out_dir.join(format!("{name}.json"));
+    fs::write(&json, index.to_json().to_pretty_string())
+        .with_context(|| format!("cannot write {}", json.display()))?;
+
+    println!(
+        "{} variables: {} reads, {} writes, {} other; {} read only, {} write only, {} other only",
+        index.uses.len(),
+        index.reads(),
+        index.writes(),
+        index.others(),
+        index.read_only().len(),
+        index.write_only().len(),
+        index.other_only().len()
+    );
+    println!("written to {}", json.display());
     Ok(())
 }
 
