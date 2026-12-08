@@ -129,9 +129,9 @@ build for comparison, and fails; a build that matches is removed.
 
 Only known inputs can be verified. Where the table has no rows for the input, standard
 and architecture, `verify` prints the rows of its build in the table's format and fails;
-once the build is known to be right, they are added to the table. Rows are recorded for
-the synthetic test disc (below) and are hashes of outputs, never outputs, so they hold
-no game data either way. A change that alters a stage's output on purpose (a stage
+once the build is known to be right, they are added to the table. Rows are recorded on
+aarch64 for the synthetic test disc (below) and for Myst Island; they are hashes of
+outputs, never outputs, so they hold no game data. A change that alters a stage's output on purpose (a stage
 version, new tools) needs that stage's rows, and every later stage's, recorded again.
 
 ### The synthetic test disc
