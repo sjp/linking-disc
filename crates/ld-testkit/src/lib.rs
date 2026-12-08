@@ -4,10 +4,12 @@
 //! crate collects those builders. It is only ever a `[dev-dependencies]` entry.
 
 pub mod card;
+pub mod hotspot;
 pub mod iso;
 pub mod mohawk;
 pub mod picture;
 
 pub use card::CardBuilder;
+pub use hotspot::{CursorListBuilder, HotspotListBuilder};
 pub use iso::{IsoBuilder, JolietLevel};
 pub use mohawk::MohawkBuilder;
