@@ -38,6 +38,7 @@ Planning. See:
 
 - [docs/design.md](docs/design.md) — goals, constraints, architecture, open problems
 - [docs/tooling.md](docs/tooling.md) — tool and library recommendations (Rust-first)
+- [CONTRIBUTING.md](CONTRIBUTING.md) — crate layout, error policy and the game-data rule
 
 ## Licence
 
