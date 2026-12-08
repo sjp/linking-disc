@@ -164,7 +164,8 @@ crates/
   ld-myst       Myst game model: stacks, cards, hotspots, variables, scripted puzzles
   ld-ir         DVD-agnostic interactive IR: scenes, buttons, state, transitions, media
   ld-compile    IR → DVD navigation: GPRM allocation, PGC graph, command generation
-  ld-media      still/motion encoding, subpicture generation, audio (orchestrates ffmpeg)
+  ld-media      movie probing, still/motion encoding, subpicture generation, audio
+                (orchestrates ffmpeg)
   ld-dvd        IFO/BUP/VOB writer (initially a dvdauthor backend; see tooling.md)
   ld-udf        UDF 1.02 + ISO 9660 bridge image writer
   ld-vm         DVD VM interpreter used to test the compiled disc (reachability, puzzles)
