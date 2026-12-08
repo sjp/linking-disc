@@ -3,14 +3,16 @@
 Every age (stack) of the game, plus a few support files, is a Mohawk archive: a `.dat`
 file that holds many resources, each identified by a four-byte **type** and a 16-bit
 **ID**, and optionally a **name**. This page describes the container only, as read by
-`ld-mohawk`; the contents of individual resource types are described separately once
-they are decoded.
+`ld-mohawk`. The contents of individual resource types are described separately:
+[images](images.md), [cards](cards.md), [hotspots](hotspots.md) and
+[scripts](scripts.md); [inventory.md](../inventory.md) lists every type found.
 
 It is written from public descriptions of the format and our own inspection of the
 archives on the known disc. Statements marked *observed* hold for every archive on that
 disc but are not known to be required by the format.
 
-All integers are big-endian and unsigned. Offsets are in bytes.
+All integers in the container are big-endian and unsigned; the data inside the
+resources is mostly little-endian. Offsets are in bytes.
 
 ## Overall layout
 
