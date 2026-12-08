@@ -235,3 +235,41 @@ fn myst_island_starts_at_the_dock() {
     assert_eq!(start_card("MYST"), Some(4134));
     assert_eq!(start_card("stone"), None);
 }
+
+#[test]
+fn the_graph_is_written_as_json_and_dot() {
+    let graph = NavGraph::build(&stack(), 1).unwrap();
+    let json = graph.to_json().to_pretty_string();
+    assert_eq!(json, graph.to_json().to_pretty_string());
+    for needle in [
+        "\"stack\": \"test\"",
+        "\"start\": 1",
+        "\"edges\": 10",
+        "\"conditional_edges\": 2",
+        "\"reachable\": 5",
+        "\"navigation\": 8",
+        "\"transition\": 4",
+    ] {
+        assert!(json.contains(needle), "{needle} not in {json}");
+    }
+    let unreachable = json.split("\"unreachable\": [").last().unwrap();
+    assert!(
+        unreachable.starts_with("\n    5,\n    7\n  ]"),
+        "{unreachable}"
+    );
+
+    let dot = graph.to_dot();
+    assert!(dot.starts_with("digraph \"test\" {\n"), "{dot}");
+    assert!(dot.contains("  1 [style=bold];\n"), "{dot}");
+    assert!(
+        dot.contains("  5 [style=filled, fillcolor=lightgrey];\n"),
+        "{dot}"
+    );
+    assert!(dot.contains("  1 -> 2 [label=\"0:400\"];\n"), "{dot}");
+    assert!(
+        dot.contains("  1 -> 4 [label=\"2:100\", style=dashed];\n"),
+        "{dot}"
+    );
+    assert!(dot.contains("  2 -> 1 [label=\"1\"];\n"), "{dot}");
+    assert!(dot.ends_with("}\n"));
+}

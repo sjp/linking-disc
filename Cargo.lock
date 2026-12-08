@@ -288,6 +288,7 @@ dependencies = [
 name = "ld-myst"
 version = "0.1.0"
 dependencies = [
+ "ld-cache",
  "ld-mohawk",
  "ld-testkit",
  "thiserror",
