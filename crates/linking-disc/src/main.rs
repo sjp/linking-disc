@@ -4,10 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use ld_ir::VideoStandard;
 
 mod debug;
 mod extract;
 mod inventory;
+mod pipeline;
 mod source;
 mod tools;
 
@@ -56,7 +58,17 @@ enum Command {
     /// Extract the source disc image into the work cache.
     Extract,
     /// Build the DVD-Video ISO.
-    Build,
+    Build {
+        /// The video standard.
+        #[arg(long, default_value_t = VideoStandard::Pal)]
+        standard: VideoStandard,
+        /// The stack to build; only `myst` (Myst Island) for now.
+        #[arg(long, default_value = "myst")]
+        stack: String,
+        /// The directory the image and its manifest are written to.
+        #[arg(long, value_name = "DIR", default_value = "out")]
+        out: PathBuf,
+    },
     /// Rebuild and check that the output is byte-identical.
     Verify,
     /// Check the external tools against the pinned versions.
@@ -103,7 +115,7 @@ impl Command {
         match self {
             Command::Inventory { .. } => "inventory",
             Command::Extract => "extract",
-            Command::Build => "build",
+            Command::Build { .. } => "build",
             Command::Verify => "verify",
             Command::Tools { .. } => "tools",
             Command::Debug(_) => "debug",
@@ -119,6 +131,20 @@ fn run(cli: Cli) -> Result<()> {
     let source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
     match cli.command {
         Command::Extract => extract::run(&source, Path::new(WORK_DIR)),
+        Command::Build {
+            standard,
+            stack,
+            out,
+        } => pipeline::run(
+            &source,
+            &tools,
+            Path::new(WORK_DIR),
+            &pipeline::Options {
+                stack,
+                standard,
+                out,
+            },
+        ),
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         Command::Debug(DebugCommand::DumpImages { stack }) => {
             debug::dump_images(&source, Path::new(WORK_DIR), &stack)

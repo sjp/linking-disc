@@ -134,13 +134,5 @@ pub fn lower(source: &Source, work: &Path, stack: &str, start: Option<u16>) -> R
 fn open_archive(source: &Source, work: &Path, stack: &str) -> Result<Archive<BufReader<File>>> {
     let extracted = extract::ensure(source, work)?;
     eprintln!("{}", extracted.describe());
-
-    let archive_path = extracted.entry.files_dir().join(format!("{stack}.dat"));
-    if !archive_path.is_file() {
-        bail!("no archive {stack}.dat was extracted from the source image");
-    }
-    let file = File::open(&archive_path)
-        .with_context(|| format!("cannot open {}", archive_path.display()))?;
-    Archive::open(BufReader::new(file))
-        .with_context(|| format!("cannot read {}", archive_path.display()))
+    extract::open_archive(&extracted.entry, stack)
 }

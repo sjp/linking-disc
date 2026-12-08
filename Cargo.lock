@@ -522,11 +522,16 @@ dependencies = [
  "clap",
  "image",
  "ld-cache",
+ "ld-compile",
+ "ld-dvd",
+ "ld-ir",
  "ld-media",
  "ld-mohawk",
  "ld-myst",
  "ld-source",
  "ld-testkit",
+ "ld-udf",
+ "ld-vm",
  "serde_json",
 ]
 

@@ -251,7 +251,7 @@ fn type_json(summary: &TypeSummary) -> Json {
         .with("distinct_prefixes", summary.distinct_prefixes as u64)
 }
 
-fn identity_json(identity: &InputIdentity) -> Json {
+pub fn identity_json(identity: &InputIdentity) -> Json {
     match identity {
         InputIdentity::Known(known) => Json::object()
             .with("known", true)

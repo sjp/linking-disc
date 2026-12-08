@@ -1,0 +1,244 @@
+//! End-to-end checks of the `build` command on a synthetic disc image. The builds need
+//! the pinned external tools and are skipped, with a message, where one is missing.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use ld_cache::tools::find_in_path;
+use ld_source::SourceIso;
+use ld_testkit::picture::direct_pict;
+use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder};
+use serde_json::Value;
+
+/// The start card of Myst Island, which the build starts from.
+const START: u16 = 4134;
+
+fn linking_disc(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .expect("failed to run linking-disc")
+}
+
+/// A fresh, empty working directory for one test.
+fn work_dir(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("linking-disc-build-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+/// Whether every tool the build runs is installed; prints which is not.
+fn tools_installed() -> bool {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test looks the tools up like the CLI does; nothing reaches an output"
+    )]
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for tool in ["ffmpeg", "spumux", "dvdauthor", "genisoimage"] {
+        if find_in_path(tool, &path).is_none() {
+            eprintln!("skipped: {tool} is not installed");
+            return false;
+        }
+    }
+    true
+}
+
+/// A full-size card picture: stripes whose phase depends on `seed`.
+fn picture(seed: u8) -> Vec<u8> {
+    let (width, height) = (544, 333);
+    let rgb: Vec<u8> = (0..width * height)
+        .flat_map(|i| {
+            let stripe = ((i % width) / 34) as u8;
+            [stripe.wrapping_mul(16).wrapping_add(seed), seed, 255 - seed]
+        })
+        .collect();
+    direct_pict(width, height, &rgb)
+}
+
+/// A disc whose `myst.dat` has three cards: the start card goes forward to the next,
+/// which turns left to the third, and both of those turn right back to the start.
+fn write_disc(dir: &Path) {
+    let cards = [
+        (START, vec![(4, [200, 100, 344, 233], START + 1)]),
+        (
+            START + 1,
+            vec![
+                (1, [0, 0, 100, 333], START + 2),
+                (2, [444, 0, 544, 333], START),
+            ],
+        ),
+        (START + 2, vec![(2, [444, 0, 544, 333], START)]),
+    ];
+    let mut archive = MohawkBuilder::new();
+    for (n, (id, hotspots)) in cards.into_iter().enumerate() {
+        let mut list = HotspotListBuilder::new();
+        for (kind, rect, to) in hotspots {
+            list = list.go_to(kind, rect, to);
+        }
+        archive = archive
+            .resource(*b"PICT", id, None, &picture(40 * n as u8))
+            .resource(
+                *b"VIEW",
+                id,
+                None,
+                &CardBuilder::new().image(id).references(id, 0, 0, 0).build(),
+            )
+            .resource(*b"RLST", id, None, &list.build());
+    }
+    let mut iso = IsoBuilder::new();
+    iso.add_file("MYST.DAT", archive.build());
+    fs::write(dir.join("disc.iso"), iso.build()).unwrap();
+}
+
+fn build(dir: &Path, extra: &[&str]) -> Output {
+    let mut args = vec!["--source", "disc.iso", "--allow-unknown-input", "build"];
+    args.extend_from_slice(extra);
+    linking_disc(dir, &args)
+}
+
+fn manifest(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
+    if !tools_installed() {
+        return;
+    }
+    let dir = work_dir("both");
+    write_disc(&dir);
+
+    for standard in ["pal", "ntsc"] {
+        let output = build(&dir, &["--standard", standard]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(stderr.contains("3 scenes, 4 buttons, 3 stills"), "{stderr}");
+        assert!(stderr.contains("3 menus in 1 titlesets"), "{stderr}");
+        assert!(stderr.contains("output is unverified"), "{stderr}");
+
+        let iso = dir.join(format!("out/linking-disc-myst-{standard}.iso"));
+        let manifest_path = dir.join(format!("out/linking-disc-myst-{standard}.manifest.json"));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains(&iso.file_name().unwrap().to_string_lossy().into_owned()));
+
+        let m = manifest(&manifest_path);
+        assert_eq!(m["standard"], standard);
+        assert_eq!(m["stack"], "myst");
+        assert_eq!(m["verified"], false);
+        assert_eq!(m["input"]["known"], false);
+        assert_eq!(m["source_date_epoch"], 946_684_800);
+        assert_eq!(m["disc"]["menus"], 3);
+        let stages: Vec<&str> = m["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["stage"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                "extract",
+                "lower",
+                "compile",
+                "stills",
+                "dvdauthor",
+                "genisoimage"
+            ]
+        );
+        let bytes = fs::read(&iso).unwrap();
+        assert_eq!(m["output"]["size"], bytes.len() as u64);
+        assert_eq!(
+            m["output"]["sha256"],
+            ld_cache::Digest::of_bytes(&bytes).to_string()
+        );
+
+        // The image is a DVD-Video disc: VIDEO_TS with the video manager's IFO.
+        let mut image = SourceIso::open(&iso).unwrap();
+        let mut ifo = Vec::new();
+        image
+            .open_file("VIDEO_TS/VIDEO_TS.IFO")
+            .unwrap()
+            .read_to_end(&mut ifo)
+            .unwrap();
+        assert_eq!(&ifo[..12], b"DVDVIDEO-VMG");
+
+        // The second build is all cache hits and gives the same files.
+        let manifest_text = fs::read_to_string(&manifest_path).unwrap();
+        let output = build(&dir, &["--standard", standard]);
+        assert!(output.status.success());
+        assert_eq!(fs::read(&iso).unwrap(), bytes);
+        assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_text);
+    }
+    let pal = manifest(&dir.join("out/linking-disc-myst-pal.manifest.json"));
+    let ntsc = manifest(&dir.join("out/linking-disc-myst-ntsc.manifest.json"));
+    assert_ne!(pal["output"]["sha256"], ntsc["output"]["sha256"]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn out_names_the_output_directory() {
+    if !tools_installed() {
+        return;
+    }
+    let dir = work_dir("out");
+    write_disc(&dir);
+    let output = build(&dir, &["--out", "elsewhere"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(dir.join("elsewhere/linking-disc-myst-pal.iso").is_file());
+    assert!(
+        dir.join("elsewhere/linking-disc-myst-pal.manifest.json")
+            .is_file()
+    );
+    assert!(!dir.join("out").exists());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_myst_island_can_be_built() {
+    let dir = work_dir("stack");
+    write_disc(&dir);
+    let output = build(&dir, &["--stack", "stone"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("only myst can be built"), "{stderr}");
+}
+
+#[test]
+fn unknown_standard_is_rejected() {
+    let dir = work_dir("standard");
+    let output = build(&dir, &["--standard", "secam"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("expected pal or ntsc"), "{stderr}");
+}
+
+#[test]
+fn adjacency_overrides_are_read_from_the_overrides_directory() {
+    if !tools_installed() {
+        return;
+    }
+    let dir = work_dir("overrides");
+    write_disc(&dir);
+    fs::create_dir_all(dir.join("overrides/adjacency")).unwrap();
+    fs::write(
+        dir.join("overrides/adjacency/myst.json"),
+        r#"{ "scenes": { "9999": { "default": 0 } } }"#,
+    )
+    .unwrap();
+    let output = build(&dir, &[]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not on the disc"), "{stderr}");
+}

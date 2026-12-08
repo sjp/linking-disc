@@ -1,10 +1,13 @@
 //! The `extract` command: copy the files later stages need out of the source image
 //! into the work cache.
 
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use ld_cache::{Cache, Digest, Entry, StageRun};
+use ld_mohawk::Archive;
 use ld_source::SourceIso;
 
 use crate::source::Source;
@@ -16,7 +19,7 @@ const STAGE: &str = "extract";
 const STAGE_VERSION: u32 = 1;
 
 /// The cache run that extracts `source`.
-fn stage_run(source: &Source) -> StageRun {
+pub fn stage_run(source: &Source) -> StageRun {
     StageRun::new(STAGE, STAGE_VERSION).input("source", Digest(source.identity.sha256().0))
 }
 
@@ -38,9 +41,14 @@ pub struct Extracted {
 impl Extracted {
     /// A one-line report of what happened.
     pub fn describe(&self) -> String {
+        format!("extract: {}", self.summary())
+    }
+
+    /// What happened, without the stage name.
+    pub fn summary(&self) -> String {
         match self.extracted {
-            None => format!("extract: up to date in {}", self.entry.dir().display()),
-            Some(n) => format!("extract: {n} files in {}", self.entry.dir().display()),
+            None => format!("up to date in {}", self.entry.dir().display()),
+            Some(n) => format!("{n} files in {}", self.entry.dir().display()),
         }
     }
 }
@@ -80,4 +88,14 @@ pub fn ensure(source: &Source, work: &Path) -> Result<Extracted> {
         entry: pending.commit()?,
         extracted: Some(selection.files.len()),
     })
+}
+
+/// Opens the archive `<stack>.dat` of the extract stage's `entry`.
+pub fn open_archive(entry: &Entry, stack: &str) -> Result<Archive<BufReader<File>>> {
+    let path = entry.files_dir().join(format!("{stack}.dat"));
+    if !path.is_file() {
+        bail!("no archive {stack}.dat was extracted from the source image");
+    }
+    let file = File::open(&path).with_context(|| format!("cannot open {}", path.display()))?;
+    Archive::open(BufReader::new(file)).with_context(|| format!("cannot read {}", path.display()))
 }
