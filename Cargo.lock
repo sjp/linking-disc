@@ -184,6 +184,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-mohawk"
+version = "0.1.0"
+dependencies = [
+ "ld-testkit",
+ "thiserror",
+]
+
+[[package]]
 name = "ld-source"
 version = "0.1.0"
 dependencies = [
