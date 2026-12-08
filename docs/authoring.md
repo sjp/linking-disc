@@ -61,3 +61,53 @@ and the ignored `ld-dvd/tests/real_author.rs`). Nothing had to be fixed:
 The 239 menus of Myst Island in three titlesets give a `VIDEO_TS` of 17,958,912 bytes
 for PAL and 16,162,816 bytes for NTSC, almost all of it the menu VOBs
 (`VTS_0n_0.VOB`).
+
+## The build command
+
+`linking-disc build [--standard pal|ntsc] [--stack myst] [--out out]` runs every stage
+from the source image to the disc image, printing one line per stage with the time it
+took:
+
+1. **extract** (cached): the archives, from the source image;
+2. **lower**: read the stack, build its navigation graph from the start card and lower
+   it to the IR;
+3. **compile**: lay out the arrow keys, with the stack's overrides from
+   `overrides/adjacency/<stack>.json` if that file exists, and compile the menu
+   program for the standard, checked against the dvdauthor limits;
+4. **check**: run the program in `ld-vm`; any finding fails the build;
+5. **stills** (cached): encode every still the program shows;
+6. **author** (cached): `VIDEO_TS`, as above;
+7. **image** (cached): the disc image, written by `ld-udf`.
+
+The PAL standard is the default, and only `myst` (Myst Island) can be built for now.
+The work cache is always `work/`; its path is made absolute, since the tools run
+inside cache entries. dvdauthor and genisoimage both get the fixed
+`SOURCE_DATE_EPOCH` ([design.md › Determinism](design.md#determinism)).
+
+The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
+`linking-disc-<stack>-<standard>.manifest.json` is written beside it, holding:
+
+- `input`: the source image's identity, and `verified`, false for an unknown image
+  (allowed with `--allow-unknown-input`);
+- `pipeline_version`, `source_date_epoch`, `stack` and `standard`;
+- `tools`: the version line of each tool, and whether it is the pinned one;
+- `adjacency_overrides_sha256`: the override file's SHA-256, or null;
+- `stages`, in pipeline order: the cache key of each cached stage (for `stills`, the
+  SHA-256 of the stills' cache keys, one per line, in still order), and the SHA-256 of
+  what `lower` (the IR as JSON) and `compile` (the program as JSON) produced, so two
+  builds can be compared stage by stage;
+- `disc`: the number of scenes, menus and titlesets;
+- `output`: the image's file name, size and SHA-256.
+
+A second build of the same input is all cache hits. For Myst Island in the
+devcontainer, starting from an empty work cache (PAL first, so only its time includes
+the extract, about 1 s):
+
+| Standard | Cold build | Second build | Menus | Image |
+|---|---|---|---|---|
+| PAL | 31 s | 1.4 s | 239 in 3 titlesets | 18,890,752 bytes |
+| NTSC | 27 s | 1.3 s | 239 in 3 titlesets | 17,094,656 bytes |
+
+Almost all of a cold build is encoding the 236 stills (about 12 s) and muxing the
+menu VOBs (about 15 s). The images are the same from work caches on different file
+systems.
