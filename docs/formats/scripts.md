@@ -73,8 +73,8 @@ Opcodes from 100 up call code that the engine has for each age (`Opcode::Handler
 `EXIT` scripts, and those in the 100s in hotspot scripts and three `EXIT` entries. Numbers
 are reused between ages with different arguments, so a handler is identified by the age
 and the number. They make up 470 of the 2,442 entries, including 157 of the 194 `INIT` and
-36 of the 48 `EXIT` entries; what each does is a Phase 3 question. The few known to
-change no state the walkthrough needs are listed in
+36 of the 48 `EXIT` entries. What each does is in [handlers.md](../handlers.md); those
+known to change no state the walkthrough needs are listed in
 [navigation.md](../navigation.md#handlers-that-change-no-state).
 
 *Guess:* below 100 the opcodes mean the same in every age. The meanings come from the arguments
@@ -86,15 +86,15 @@ around them. Counts are entries on the disc: hotspot / `INIT` / `EXIT`.
 | 0 | `ToggleVariable` | variable; none | 67 / 0 / 0 | Flip the variable | guess |
 | 1 | `SetVariable` | variable; a value | 118 / 32 / 4 | Set the variable to the value | likely |
 | 2 | `ChooseCard` | variable; a card | 2 / 0 / 0 | Go to the record's destination or to the card, by the variable | guess |
-| 3 | `TakePage` | 102 or 103; 801 or 802 | 14 / 0 / 0 | Take a page: the arguments are the red and blue page cursors | guess |
+| 3 | `TakePage` | the page's variable; its cursor | 14 / 0 / 0 | Take or put back a page: toggles the variable that says the page is in its place and changes the held page and cursor. *Observed:* variables 102 (red) and 103 (blue) with cursors 801 and 802, and on Myst Island also 24 and 25 (the fireplace's blue and red pages) and 41 (the white page in the dock vault). The engine holds one page at a time | likely |
 | 4 | `Redraw` | none | 8 / 0 / 1 | Redraw the card | guess |
 | 6 | `GoToDestination` | none | 76 / 0 / 0 | Go to the record's destination | likely |
 | 7 | `GoToDestinationRight` | none | 23 / 0 / 0 | As 6, turning right: 21 of the 22 entries on hotspots with a cursor show turn-right | likely |
 | 8 | `GoToDestinationLeft` | none | 22 / 0 / 0 | As 6, turning left: every entry on a hotspot with a cursor shows turn-left | likely |
 | 9 | — | none, or `0xFFFF` | 9 / 0 / 0 | In movie records and switches | unknown |
 | 12, 13 | `ChooseCardRight`, `ChooseCardLeft` | variable; a card | 2, 2 | As 2, on turn-right and turn-left hotspots | guess |
-| 14 | — | variable or 0; 0, 1 or 2 | 46 / 0 / 0 | In image switches (*guess*: redraw the image for a state) | unknown |
-| 15 | — | variable; none or one | 3 / 0 / 0 | | unknown |
+| 14 | — | variable or 0; a value | 46 / 0 / 0 | Inside a branch of an image switch: draw the switch's image for the value given, whatever the variable holds. Writes nothing | likely |
+| 15 | — | variable; none or one | 3 / 0 / 0 | Redraw every part of the card that shows the variable. Writes nothing | likely |
 | 16 | `ChangeCardDirect` | a card, 0 | 6 / 0 / 0 | Go to the card | guess |
 | 17 | `ZoomIn` | a card, a transition | 29 / 0 / 0 | Go to the card, remembering this one: *observed*, every card it leads to has a hotspot with 18 | guess |
 | 18 | `ZoomOut` | a transition | 13 / 0 / 0 | Go back to the remembered card | guess |
@@ -156,5 +156,5 @@ including all seven with the fixed zip cursor (*guess*: no animation). Links to 
 - The meaning of the target and tail words of card scripts.
 - The transition codes, and the words after the sound of 41 and 42 (the first eight
   look like two numbers, a rectangle, a direction and a speed).
-- What each age-specific handler does. Much of the game's puzzle behaviour lives in the
-  engine behind them; that is a Phase 3 concern.
+- Some age handlers, listed under *Not understood* per age in
+  [handlers.md](../handlers.md).

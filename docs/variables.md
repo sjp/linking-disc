@@ -38,8 +38,12 @@ Variable 0 is a real variable: card images and switches use it. So the variable 
 the opcodes above that name a variable is always taken as a variable, even when it is
 0; for every other opcode most entries have 0 there, and 0 is taken as none.
 
-*Other* means the entry names the variable but what it does with it is not known
-from the data: what age handlers do, and opcodes 3, 14 and 15, are open questions.
+*Other* means the entry names the variable but what it does with it is not plain
+from the data. For opcodes 3, 14 and 15 it is now known (*likely*, [formats/scripts.md](formats/scripts.md#opcodes)):
+`TakePage` toggles its variable, the page being in its place, and changes the page the
+player holds, state the engine keeps; 14 and 15 only redraw and write nothing. What age
+handlers do with their variable word is in [handlers.md](handlers.md); some use it as a
+plain parameter (a button or a direction), not as a variable.
 
 ## Summaries and lists
 

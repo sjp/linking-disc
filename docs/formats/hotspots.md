@@ -65,11 +65,14 @@ The parts:
   has no rectangle.
 - **Counted list:** a count and that many words.
 
-The ten fixed words of kinds 10–12 look like a bounding rectangle, step counts and
-three handler numbers (*guess*: mouse down, drag and mouse up); together with the image
-list they describe draggable controls (sliders, levers, dials). The two words of kind
-13 look like a pair of handler numbers (*guess*: pointer enters and leaves), and its
-destination word holds small numbers (26–33), not card IDs.
+The ten fixed words of kinds 10–12 are a direction word, the range the control moves
+over (four words), step counts (two words) and three handler numbers, called when the
+button is pressed on the control, while it is dragged and when it is released
+(*likely*, from ScummVM and the handlers they name, [handlers.md](../handlers.md)); 0
+calls nothing. Together with the image list they describe draggable controls (sliders,
+levers, dials). The two words of kind 13 are a pair of handler numbers, called when the
+pointer enters and leaves the area (*likely*), and its destination word holds small
+numbers (26–33), not card IDs.
 
 ### Kinds and destinations
 
