@@ -125,7 +125,7 @@ fn missing_source_is_an_error() {
 #[test]
 fn unimplemented_subcommands_fail_as_such() {
     let dir = work_dir_with_unknown_source("subcommands");
-    for name in ["inventory", "build", "verify"] {
+    for name in ["build", "verify"] {
         let output = linking_disc(&dir, &[name, "--allow-unknown-input"]);
         assert!(!output.status.success(), "`{name}` exited successfully");
         let stderr = stderr(&output);

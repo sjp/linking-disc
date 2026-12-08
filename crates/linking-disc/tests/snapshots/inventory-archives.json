@@ -1,0 +1,118 @@
+{
+  "archives": {
+    "myst.dat": {
+      "age": "myst",
+      "original_path": "MYST.DAT",
+      "resource_count": 6,
+      "size": 1225,
+      "types": [
+        {
+          "count": 3,
+          "distinct_prefixes": 2,
+          "max_size": 10,
+          "min_size": 0,
+          "named": 2,
+          "prefixes": [
+            {
+              "bytes": "52494646",
+              "count": 2
+            },
+            {
+              "bytes": "",
+              "count": 1
+            }
+          ],
+          "sample": "5249464663726561",
+          "tag": "MSND",
+          "total_size": 19
+        },
+        {
+          "count": 1,
+          "distinct_prefixes": 1,
+          "max_size": 1000,
+          "min_size": 1000,
+          "named": 0,
+          "prefixes": [
+            {
+              "bytes": "aaaaaaaa",
+              "count": 1
+            }
+          ],
+          "sample": "aaaaaaaaaaaaaaaa",
+          "tag": "PICT",
+          "total_size": 1000
+        },
+        {
+          "count": 2,
+          "distinct_prefixes": 2,
+          "max_size": 12,
+          "min_size": 12,
+          "named": 0,
+          "prefixes": [
+            {
+              "bytes": "00000100",
+              "count": 1
+            },
+            {
+              "bytes": "00000200",
+              "count": 1
+            }
+          ],
+          "sample": "0000010063617264",
+          "tag": "VIEW",
+          "total_size": 24
+        }
+      ]
+    }
+  },
+  "files": [
+    {
+      "path": "DATA/README.TXT",
+      "size": 7,
+      "used": false
+    },
+    {
+      "path": "MYST.DAT",
+      "size": 1225,
+      "used": true
+    },
+    {
+      "path": "Setup.exe",
+      "size": 9,
+      "used": false
+    }
+  ],
+  "format": 1,
+  "input": {
+    "known": false,
+    "sha256": "@SOURCE_SHA256@",
+    "size": @SOURCE_SIZE@
+  },
+  "missing_archives": [
+    "CHANNEL.DAT",
+    "MECHAN.DAT",
+    "SELEN.DAT",
+    "STONE.DAT",
+    "DUNNY.DAT",
+    "CREDITS.DAT",
+    "INTRO.DAT",
+    "SYSTEM.DAT",
+    "Help.dat"
+  ],
+  "movies": {},
+  "totals": {
+    "ages": {
+      "myst": {
+        "archive_bytes": 1225,
+        "archives": 1,
+        "bytes": 1225,
+        "movie_bytes": 0,
+        "movies": 0
+      }
+    },
+    "disc_bytes": 1241,
+    "disc_files": 3,
+    "used_bytes": 1225,
+    "used_files": 1
+  }
+}

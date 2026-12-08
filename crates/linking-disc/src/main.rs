@@ -6,6 +6,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
 mod extract;
+mod inventory;
 mod source;
 mod tools;
 
@@ -41,7 +42,11 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// List every file and resource in the source disc image.
-    Inventory,
+    Inventory {
+        /// Print the inventory as JSON instead of a summary.
+        #[arg(long)]
+        json: bool,
+    },
     /// Extract the source disc image into the work cache.
     Extract,
     /// Build the DVD-Video ISO.
@@ -58,7 +63,7 @@ enum Command {
 impl Command {
     fn name(&self) -> &'static str {
         match self {
-            Command::Inventory => "inventory",
+            Command::Inventory { .. } => "inventory",
             Command::Extract => "extract",
             Command::Build => "build",
             Command::Verify => "verify",
@@ -75,6 +80,7 @@ fn run(cli: Cli) -> Result<()> {
     let source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
     match cli.command {
         Command::Extract => extract::run(&source, Path::new(WORK_DIR)),
+        Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         other => bail!("`{}` is not implemented yet", other.name()),
     }
 }

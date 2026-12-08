@@ -234,8 +234,11 @@ dependencies = [
  "anyhow",
  "clap",
  "ld-cache",
+ "ld-media",
+ "ld-mohawk",
  "ld-source",
  "ld-testkit",
+ "serde_json",
 ]
 
 [[package]]
