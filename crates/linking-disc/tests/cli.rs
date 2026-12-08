@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use ld_source::{InputIdentity, identify_in};
 
-const SUBCOMMANDS: [&str; 4] = ["inventory", "extract", "build", "verify"];
+const SUBCOMMANDS: [&str; 5] = ["inventory", "extract", "build", "verify", "tools"];
 
 /// Bytes that are not a known input.
 const UNKNOWN_IMAGE: &[u8] = b"not a known disc image";
@@ -55,10 +55,12 @@ fn help_lists_all_subcommands_and_source_flags() {
     fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    for name in SUBCOMMANDS
-        .iter()
-        .chain(&["--source", "--allow-unknown-input"])
-    {
+    for name in SUBCOMMANDS.iter().chain(&[
+        "--source",
+        "--allow-unknown-input",
+        "--tool",
+        "--allow-tool-mismatch",
+    ]) {
         assert!(
             stdout.contains(name),
             "`{name}` missing from --help:\n{stdout}"
@@ -133,4 +135,105 @@ fn unimplemented_subcommands_fail_as_such() {
         );
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Writes an executable fake `genisoimage` that prints `version` when asked.
+#[cfg(unix)]
+fn fake_genisoimage(dir: &Path, version: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("genisoimage");
+    fs::write(&path, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+/// Runs `linking-disc`, retrying while a fake tool written by this test is still held
+/// open by a process forked concurrently by another test ("text file busy").
+fn linking_disc_with_fake_tool(dir: &Path, args: &[&str]) -> Output {
+    for _ in 0..50 {
+        let output = linking_disc(dir, args);
+        if !stderr(&output).contains("busy") {
+            return output;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the fake tool stayed busy");
+}
+
+#[cfg(unix)]
+#[test]
+fn tools_checks_the_pinned_version() {
+    let pinned = ld_cache::ToolPin::pinned("genisoimage").unwrap().version;
+    let dir = work_dir("tools-match");
+    let fake = fake_genisoimage(&dir, &pinned);
+    let tool_arg = format!("genisoimage={}", fake.display());
+    let output = linking_disc_with_fake_tool(&dir, &["--tool", &tool_arg, "tools", "genisoimage"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains(&pinned), "{stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn tool_version_mismatch_is_an_error_unless_allowed() {
+    let dir = work_dir("tools-mismatch");
+    let fake = fake_genisoimage(&dir, "genisoimage 0.0");
+    let tool_arg = format!("genisoimage={}", fake.display());
+
+    let rejected =
+        linking_disc_with_fake_tool(&dir, &["--tool", &tool_arg, "tools", "genisoimage"]);
+    let allowed = linking_disc_with_fake_tool(
+        &dir,
+        &[
+            "--tool",
+            &tool_arg,
+            "--allow-tool-mismatch",
+            "tools",
+            "genisoimage",
+        ],
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(!rejected.status.success());
+    let rejected = stderr(&rejected);
+    assert!(rejected.contains("not the pinned version"), "{rejected}");
+    assert!(rejected.contains("genisoimage 0.0"), "{rejected}");
+    assert!(rejected.contains("--allow-tool-mismatch"), "{rejected}");
+
+    assert!(allowed.status.success(), "{}", stderr(&allowed));
+    assert!(
+        stderr(&allowed).contains("warning:"),
+        "{}",
+        stderr(&allowed)
+    );
+}
+
+#[test]
+fn missing_tool_is_an_error() {
+    let dir = work_dir("tools-missing");
+    let output = linking_disc(
+        &dir,
+        &[
+            "--tool",
+            "genisoimage=no/such/genisoimage",
+            "tools",
+            "genisoimage",
+        ],
+    );
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("genisoimage not found"), "{stderr}");
+}
+
+#[test]
+fn unpinned_tool_is_rejected() {
+    let dir = work_dir("tools-unpinned");
+    let output = linking_disc(&dir, &["--tool", "mkisofs=/bin/true", "tools"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("not one of the pinned tools"), "{stderr}");
 }

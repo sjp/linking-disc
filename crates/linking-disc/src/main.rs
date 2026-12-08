@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 
 mod extract;
 mod source;
+mod tools;
 
 /// The work cache, relative to the current directory. Nothing is written outside it.
 const WORK_DIR: &str = "work";
@@ -24,6 +25,15 @@ struct Cli {
     #[arg(long, global = true)]
     allow_unknown_input: bool,
 
+    /// Use NAME's binary at PATH instead of looking it up in PATH. Repeatable.
+    #[arg(long = "tool", global = true, value_name = "NAME=PATH", value_parser = tools::parse_tool_arg)]
+    tools: Vec<(String, PathBuf)>,
+
+    /// Use external tools whose versions differ from the pinned ones, with a warning.
+    /// The mismatch is recorded in the manifest of every stage that uses them.
+    #[arg(long, global = true)]
+    allow_tool_mismatch: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -38,6 +48,11 @@ enum Command {
     Build,
     /// Rebuild and check that the output is byte-identical.
     Verify,
+    /// Check the external tools against the pinned versions.
+    Tools {
+        /// The tools to check [default: all of them].
+        names: Vec<String>,
+    },
 }
 
 impl Command {
@@ -47,11 +62,16 @@ impl Command {
             Command::Extract => "extract",
             Command::Build => "build",
             Command::Verify => "verify",
+            Command::Tools { .. } => "tools",
         }
     }
 }
 
 fn run(cli: Cli) -> Result<()> {
+    let tools = tools::Tools::new(&cli.tools, cli.allow_tool_mismatch)?;
+    if let Command::Tools { names } = &cli.command {
+        return tools.check(names);
+    }
     let source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
     match cli.command {
         Command::Extract => extract::run(&source, Path::new(WORK_DIR)),
