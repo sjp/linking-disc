@@ -62,6 +62,12 @@ ISOs. They live in the git-ignored `source/`, `work/` and `out/` directories.
 Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.
 
+`scripts/check-no-game-data.sh` checks every tracked file and fails if one has a
+game-data extension (those in the game-data block of `.gitignore`), starts with a known
+container signature (Mohawk, ISO 9660, QuickTime, MPEG program stream), or is larger than
+1 MiB without being on the allowlist in the script. CI runs it on every push and pull
+request; run it locally before committing new files.
+
 ## Checks
 
 These must pass before a change is merged:
@@ -70,4 +76,8 @@ These must pass before a change is merged:
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+scripts/check-no-game-data.sh
 ```
+
+CI (`.github/workflows/ci.yml`) runs the same checks on x86-64 Linux, with the toolchain
+from `rust-toolchain.toml`.
