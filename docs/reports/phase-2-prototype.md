@@ -5,9 +5,9 @@ the button layout and the size budget before state, puzzles and media are added.
 report records what was measured on the PAL and NTSC images, what could be played
 automatically, the defects found, and what it means for the later phases.
 
-The checks that need a person in front of a screen (VLC, a hardware player, and every
-judgement of how the disc looks and feels) have not been done yet. Their sections are
-marked **TO DO (manual)** and hold empty tables to fill in.
+The PAL image has been played by hand in VLC; overall playback looked good. The other
+checks that need a person in front of a screen (NTSC in VLC and a hardware player) have
+not been done yet. Their sections are marked **TO DO (manual)**.
 
 Only numbers and descriptions are recorded here: no screenshots, frames or dumps of the
 disc, which would be derived from the game.
@@ -84,20 +84,20 @@ applied and every button rectangle outlined:
 - Thin "turn" buttons along the left or right edge of the frame have no room for a
   glyph, and their outline falls at the very edge of the picture (see Defects).
 
-### VLC: TO DO (manual)
+### VLC: PAL played, NTSC TO DO (manual)
 
 Play both images in VLC (which uses libdvdnav with menus). Use the shortest key
 sequences as the script.
 
 | | PAL | NTSC |
 |---|---|---|
-| VLC version, OS | | |
-| Disc opens on the entry scene | | |
-| Arrow keys and Enter behave as the key sequences expect | | |
-| Highlight visible and on the right button | | |
-| Time from Enter to the next still (same titleset / other titleset) | | |
-| Title, Menu and Return keys | | |
-| Anything else | | |
+| VLC version, OS | Not recorded | |
+| Disc opens on the entry scene | Yes | |
+| Arrow keys and Enter behave as the key sequences expect | Yes | |
+| Highlight visible and on the right button | Yes | |
+| Time from Enter to the next still (same titleset / other titleset) | Not measured; no delay noted | |
+| Title, Menu and Return keys | Not checked | |
+| Anything else | A switch near the start cannot be flipped: selecting it turns left instead (see below) | |
 
 ### Hardware player: TO DO (manual)
 
@@ -161,6 +161,13 @@ A few to start a manual session with (PAL and NTSC):
 
 No defect was found in navigation: libdvdnav and `ld-vm` agree on every menu, button,
 link and jump.
+
+Seen in playback, and expected in a prototype without state: **switches cannot be
+flipped.** On a scene near the start, a switch that the player would expect to select
+and flip has no button, because hotspots that run an action (rather than go to a card)
+are left out of the lowering. The nearest button there is the turn-left strip at the
+left of the picture, so pressing towards the switch turns left instead. Switches need
+buttons, and the state they change, before the island plays as the game does.
 
 ## Sizes
 
@@ -239,28 +246,37 @@ The layout uses the button centres only, not what a button does, so in about a f
 of the menus a turn is not one press of the matching arrow away. Most arrow presses
 change nothing, since menus have few buttons (8 at most).
 
-### Cards where arrow navigation feels wrong: TO DO (manual)
+### Cards where arrow navigation feels wrong
 
-To be filled in while playing; each row becomes an entry in
+Filled in while playing; each row becomes an entry in
 `overrides/adjacency/myst.json` ([adjacency.md](../adjacency.md#overrides)).
+
+None were noted in the PAL image in VLC. The one surprise, a switch that turns left
+when selected, is not an arrow-layout problem: the switch has no button at all (see
+Defects).
 
 | Scene | Button | Key | Went to | Expected | Note |
 |---|---|---|---|---|---|
 | | | | | | |
 
-### Highlight visibility and still quality: TO DO (manual)
+### Highlight visibility and still quality: PAL played, NTSC TO DO (manual)
+
+The PAL image in VLC looked good overall; no problem with highlights or stills was
+noted.
 
 | | PAL | NTSC |
 |---|---|---|
-| Highlight outline visible on light stills | | |
-| Highlight outline visible on dark stills | | |
-| Direction glyphs understandable | | |
-| Still quality at quantiser 2 (any visible artefacts) | | |
-| Overlapping buttons confusing | | |
+| Highlight outline visible on light stills | No problem noted | |
+| Highlight outline visible on dark stills | No problem noted | |
+| Direction glyphs understandable | No problem noted | |
+| Still quality at quantiser 2 (any visible artefacts) | No problem noted | |
+| Overlapping buttons confusing | No problem noted | |
 
 ## Recommendations for Phases 3–5
 
-- **Phase 3 (state and puzzles):** the size budget leaves room for many more stills:
+- **Phase 3 (state and puzzles):** give action hotspots such as switches their own
+  buttons; in playback their absence is the most noticeable gap, as the nearest
+  navigation button takes the press instead. The size budget leaves room for many more stills:
   menus could grow tenfold before the disc is at risk. The tighter limit is dvdauthor's
   menu count, 39 titlesets of 98 menus (3,822 menus, less the save-code and keypad
   menus), which the reachable-variant count should be compared against as soon as it
