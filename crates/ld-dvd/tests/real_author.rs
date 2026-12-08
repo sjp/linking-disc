@@ -1,7 +1,8 @@
 //! Authors Myst Island, from the archive extracted from the real source disc, for both
 //! standards, and authors it a second time in another work cache to check that the
-//! `VIDEO_TS` bytes are the same. The archive is not in the repository, so the test is
-//! ignored by default; run it with
+//! `VIDEO_TS` bytes are the same and that the highlight areas in the NAV packs are the
+//! button rectangles. The archive is not in the repository, so the test is ignored by
+//! default; run it with
 //! `cargo test -p ld-dvd --release --test real_author -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
 //!
@@ -15,7 +16,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 
-use common::tool;
+use common::{menu_rects, nav_buttons, tool};
 use ld_cache::Cache;
 use ld_cache::fs::sorted_dir_entries;
 use ld_compile::{AdjacencyOverrides, Limits, compile};
@@ -113,5 +114,16 @@ fn myst_island_authors_the_same_twice_for_both_standards() {
         let total: usize = built[0].values().map(Vec::len).sum();
         println!("{standard}: {total} bytes: {}", sizes.join(", "));
         assert!(built[0] == built[1], "{standard}: the two builds differ");
+
+        // Every highlight area is its button's rectangle exactly, with inclusive ends
+        // inside the frame.
+        let frame = standard.frame_size();
+        for t in 1..=program.titlesets.len() {
+            let nav = nav_buttons(&built[0][&format!("VTS_{t:02}_0.VOB")]);
+            assert_eq!(nav, menu_rects(&program, t), "{standard}: titleset {t}");
+            for [_, x_end, _, y_end] in nav.iter().flatten() {
+                assert!(*x_end < frame.width && *y_end < frame.height, "{standard}");
+            }
+        }
     }
 }

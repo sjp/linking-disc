@@ -10,7 +10,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use common::{encode_stills, scratch, three_scene_program, three_scenes, tool};
+use common::{
+    encode_stills, menu_rects, nav_buttons, scratch, three_scene_program, three_scenes, tool,
+};
 use ld_cache::Cache;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
@@ -40,17 +42,6 @@ fn menu_pgcs(ifo: &[u8], sector: usize) -> Vec<(bool, u8)> {
             let flags = ifo[unit + 8 + i * 8];
             (flags & 0x80 != 0, flags & 0x0f)
         })
-        .collect()
-}
-
-/// The number of buttons in the highlight information of every NAV pack of `vob`, in
-/// order.
-fn nav_buttons(vob: &[u8]) -> Vec<u8> {
-    vob.chunks(2048)
-        .filter(|pack| pack[38..42] == [0, 0, 1, 0xbf] && pack[44] == 0)
-        // The PCI packet starts at byte 45; its highlight information at 0x60 in it,
-        // with the number of buttons at 17 in that.
-        .map(|pack| pack[45 + 0x60 + 17])
         .collect()
 }
 
@@ -142,11 +133,24 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
                 "{standard}: menus of titleset {titleset}: {pgcs:?}"
             );
             assert_eq!(pgcs.last(), Some(&(true, 3)), "{standard}: root last");
+            let nav = nav_buttons(&files[&format!("VTS_{titleset}_0.VOB")]);
             assert_eq!(
-                nav_buttons(&files[&format!("VTS_{titleset}_0.VOB")]),
+                nav.iter().map(Vec::len).collect::<Vec<_>>(),
                 buttons,
                 "{standard}: buttons of titleset {titleset}"
             );
+            // The highlight areas are the button rectangles exactly, with inclusive
+            // ends inside the frame.
+            let t: usize = titleset.parse().unwrap();
+            let expected = menu_rects(&program, t);
+            assert_eq!(
+                nav, expected,
+                "{standard}: rectangles of titleset {titleset}"
+            );
+            let frame = standard.frame_size();
+            for [_, x_end, _, y_end] in nav.iter().flatten() {
+                assert!(*x_end < frame.width && *y_end < frame.height, "{standard}");
+            }
         }
         let menus: usize = program.titlesets.iter().map(|t| t.menus.len()).sum();
         assert_eq!(menus, 3);

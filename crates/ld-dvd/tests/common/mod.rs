@@ -157,3 +157,47 @@ pub fn encode_stills(
         })
         .collect()
 }
+
+/// The button rectangles in the highlight information of every NAV pack of `vob`, in
+/// order: for each button its start and inclusive end column and line,
+/// `[x_start, x_end, y_start, y_end]`.
+pub fn nav_buttons(vob: &[u8]) -> Vec<Vec<[u32; 4]>> {
+    vob.chunks(2048)
+        .filter(|pack| pack[38..42] == [0, 0, 1, 0xbf] && pack[44] == 0)
+        .map(|pack| {
+            // The PCI packet starts at byte 45; its highlight information at 0x60 in
+            // it, with the number of buttons at 17 in that and the button table, 18
+            // bytes per button, at 46. Each entry starts with 6 bytes: 2 bits colour,
+            // 10 bits x start, 2 bits reserved, 10 bits x end, 2 bits auto action,
+            // 10 bits y start, 2 bits reserved, 10 bits y end.
+            let hli = &pack[45 + 0x60..];
+            (0..usize::from(hli[17]))
+                .map(|i| {
+                    let e = &hli[46 + i * 18..];
+                    let bits = |at: usize| {
+                        u32::from(e[at]) << 16 | u32::from(e[at + 1]) << 8 | u32::from(e[at + 2])
+                    };
+                    let (x, y) = (bits(0), bits(3));
+                    [(x >> 12) & 0x3ff, x & 0x3ff, (y >> 12) & 0x3ff, y & 0x3ff]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The button rectangles of every scene menu of titleset `titleset` (counted from 1) of
+/// `program`, as [`nav_buttons`] reads them back: by button number, with inclusive ends.
+pub fn menu_rects(program: &CompiledDisc, titleset: usize) -> Vec<Vec<[u32; 4]>> {
+    program.titlesets[titleset - 1]
+        .menus
+        .iter()
+        .map(|menu| {
+            let mut rects: Vec<_> = menu.buttons.iter().map(|b| (b.number, b.rect)).collect();
+            rects.sort_by_key(|&(number, _)| number);
+            rects
+                .into_iter()
+                .map(|(_, r)| [r.left, r.right - 1, r.top, r.bottom - 1])
+                .collect()
+        })
+        .collect()
+}
