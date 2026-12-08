@@ -63,7 +63,13 @@ A stage that writes to `work/` goes through `ld_cache::Cache`, which takes the w
 from the caller; library code never looks for it. A run is described by a `StageRun`:
 stage name, stage version, input hashes, settings that affect the output and external
 tool versions. Bump the stage version by hand whenever the stage's output changes for the
-same inputs, or stale cache entries will be reused.
+same inputs, or stale cache entries will be reused. Per-file details beyond the SHA-256
+and size (such as where a file came from) are added with `Pending::describe_file`.
+
+The CLI uses `work/` in the current directory and writes nothing outside it. Later
+stages read the files of the `extract` stage, not the source image: the Mohawk archives
+and QuickTime movies, at their image paths in lower case, with each original path
+recorded as `original_path` in the manifest.
 
 ## Game data
 
