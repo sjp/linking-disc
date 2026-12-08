@@ -31,8 +31,9 @@ fi
 
 # --- Pipeline tools -----------------------------------------------------------
 # Debian packages come from a fixed snapshot.debian.org date so every container
-# gets identical versions of ffmpeg, dvdauthor, etc. Bump the date deliberately
-# (and update the expected output hashes) when upgrading tools.
+# gets identical versions of ffmpeg, dvdauthor, etc. Bump the date deliberately,
+# together with tool-versions.tsv (and the expected output hashes), when upgrading
+# tools; see docs/tooling.md › Development environment.
 debian_snapshot=20261201T000000Z
 
 sudo tee /etc/apt/sources.list.d/debian.sources > /dev/null <<SOURCES
@@ -67,7 +68,28 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommend
 # Install the toolchain named in rust-toolchain.toml now rather than on first build.
 rustup show active-toolchain || rustup toolchain install
 
-echo "--- tool versions ---"
-dpkg-query -W -f '${Package} ${Version}\n' ffmpeg dvdauthor genisoimage
+# Print the installed tool versions in the format of tool-versions.tsv, the list the
+# pipeline checks them against, and show any difference. After bumping the snapshot
+# date, copy the printed lines into tool-versions.tsv.
+echo "--- tool versions (tool-versions.tsv format) ---"
+installed=$(
+    grep -v -e '^#' -e '^$' tool-versions.tsv |
+    while IFS=$'\t' read -r tool package _ query _; do
+        read -r stream args <<< "$query"
+        package_version=$(dpkg-query -W -f '${Version}' "$package" 2>/dev/null || echo missing)
+        if [ "$stream" = stderr ]; then
+            # shellcheck disable=SC2086 # the arguments are split on purpose
+            version=$("$tool" $args 2>&1 >/dev/null | head -n 1 || true)
+        else
+            # shellcheck disable=SC2086
+            version=$("$tool" $args 2>/dev/null | head -n 1 || true)
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\n' "$tool" "$package" "$package_version" "$query" "$version"
+    done
+)
+printf '%s\n' "$installed"
+if ! diff <(grep -v -e '^#' -e '^$' tool-versions.tsv) <(printf '%s\n' "$installed"); then
+    echo "warning: the installed tools differ from tool-versions.tsv (< expected, > installed)" >&2
+fi
 rustc --version
 cargo --version
