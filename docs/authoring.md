@@ -92,10 +92,13 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
 - `pipeline_version`, `source_date_epoch`, `stack` and `standard`;
 - `tools`: the version line of each tool, and whether it is the pinned one;
 - `adjacency_overrides_sha256`: the override file's SHA-256, or null;
-- `stages`, in pipeline order: the cache key of each cached stage (for `stills`, the
-  SHA-256 of the stills' cache keys, one per line, in still order), and the SHA-256 of
-  what `lower` (the IR as JSON) and `compile` (the program as JSON) produced, so two
-  builds can be compared stage by stage;
+- `stages`, in pipeline order, so two builds can be compared stage by stage: the
+  `cache_key` of each cached stage (for `stills`, the SHA-256 of the stills' cache keys,
+  one per line, in still order), and the `output_sha256` of what every stage but
+  `extract` produced: the IR as JSON (`lower`), the program as JSON (`compile`), the
+  SHA-256 of the stills' file hashes, one per line, in still order (`stills`), the
+  SHA-256 of one `<path> <sha256>` line per file of `VIDEO_TS`, in path order
+  (`dvdauthor`), and the image (`genisoimage`);
 - `disc`: the number of scenes, menus and titlesets;
 - `output`: the image's file name, size and SHA-256.
 
@@ -111,3 +114,39 @@ the extract, about 1 s):
 Almost all of a cold build is encoding the 236 stills (about 12 s) and muxing the
 menu VOBs (about 15 s). The images are the same from work caches on different file
 systems.
+
+## Verification
+
+`linking-disc verify [--standard pal|ntsc]` builds Myst Island for the standard (both
+if none is given) in a fresh work cache, `work/verify/<standard>/`, and compares every
+hash of the build manifest's `stages` with the rows of `expected-hashes.tsv`, at the
+top of the repository, for the input's ID, the standard and the CPU architecture. It
+names the first stage that differs, in pipeline order, and within a stage the cache key
+before the output: a changed encoder flag changes the `stills` cache key, and an
+encoder that gives different bytes for the same key changes the `stills` output. It
+prints `<standard>\t<stage>` on stdout for each standard that differs, keeps that
+build for comparison, and fails; a build that matches is removed.
+
+Only known inputs can be verified. Where the table has no rows for the input, standard
+and architecture, `verify` prints the rows of its build in the table's format and fails;
+once the build is known to be right, they are added to the table. Rows are recorded for
+the synthetic test disc (below) and are hashes of outputs, never outputs, so they hold
+no game data either way. A change that alters a stage's output on purpose (a stage
+version, new tools) needs that stage's rows, and every later stage's, recorded again.
+
+### The synthetic test disc
+
+`ld-testkit` generates a disc image with the layout of the real one, made entirely in
+code: every archive the pipeline extracts and an empty `QTW` folder, with six Myst
+Island cards in `MYST.DAT` (generated geometric pictures, one of them a compressed
+Windows bitmap, go-to-card hotspots, one navigation script, cursor lists and hot
+points). The image is the same on every machine, so it is a known input,
+`synthetic-test`, and builds without `--allow-unknown-input`. Write it with
+
+```sh
+cargo run -p ld-testkit --bin synthetic-disc -- source/synthetic.iso
+```
+
+`scripts/double-build.sh` builds it twice for each standard, in separate work caches,
+compares the images and manifests byte for byte, and then runs `verify`. CI runs the
+script in the devcontainer, so the tools are the pinned ones; the job runs on x86-64.

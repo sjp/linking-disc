@@ -105,12 +105,14 @@ To upgrade the tools, bump the snapshot date and the expected versions together:
    into `tool-versions.tsv`.
 3. Run `linking-disc tools` (or `cargo test -p ld-cache --test tools -- --ignored`) to
    check that all five tools validate.
-4. Bump the stage version of any stage whose output changes, and update the expected
-   output hashes.
+4. Bump the stage version of any stage whose output changes, and record the expected
+   hashes in `expected-hashes.tsv` again from the rows `linking-disc verify` prints
+   ([authoring.md › Verification](authoring.md#verification)).
 
 Put the source ISO in `source/` (git-ignored) inside the workspace.
 
 **CPU architecture is part of the environment.** ffmpeg selects different SIMD code
 on x86-64 and arm64, so encoder output is not guaranteed to match across them, even with
 `bitexact`. Until that is shown to be safe, expected hashes are recorded per standard
-*and* per architecture.
+*and* per architecture (`expected-hashes.tsv`). CI runs on x86-64, so the x86-64 rows
+are recorded from a CI run.
