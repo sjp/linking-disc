@@ -93,3 +93,8 @@ read, and a scene ID that is not on the disc, or a button ID that is not in its 
 is an error when it is applied. Overridden links are never changed by the fix-up; the
 other links of the scene, and the fix-up, are worked out around them.
 
+## Myst Island
+
+The 239 scenes and 799 buttons of Myst Island lay out with no overrides into 1278
+links, by the ignored test `ld-compile/tests/real_layout.rs`. The default button is a
+`forward` button in 210 scenes.
