@@ -101,7 +101,9 @@ lowers the archive to the IR ([docs/lowering.md](docs/lowering.md)) and writes t
 to `work/debug/lower/<archive>.ir.json` and the lowering report to
 `<archive>.report.json`. `linking-disc debug variables --stack <archive>` writes every
 read and write of a game variable ([docs/variables.md](docs/variables.md)) to
-`work/debug/variables/<archive>.json`.
+`work/debug/variables/<archive>.json`, and `linking-disc debug handlers --stack
+<archive>` every call of an age handler ([docs/handlers.md](docs/handlers.md)) to
+`work/debug/handlers/<archive>.json`.
 
 Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.
