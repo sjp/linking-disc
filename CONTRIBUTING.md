@@ -92,7 +92,11 @@ ISOs. They live in the git-ignored `source/`, `work/` and `out/` directories.
 
 To look at decoded images, `linking-disc debug dump-images --stack <archive>` (a hidden
 command; the archive's file name without `.dat`, such as `myst`) writes every `PICT` and
-`WDIB` of that archive as a PNG to `work/debug/images/<archive>/`.
+`WDIB` of that archive as a PNG to `work/debug/images/<archive>/`. Likewise
+`linking-disc debug nav-graph --stack <archive> [--start <card>]` writes the archive's
+navigation graph ([docs/navigation.md](docs/navigation.md)) to
+`work/debug/nav-graph/<archive>.json` and `<archive>.dot`; render the latter with
+Graphviz (`dot -Tsvg`).
 
 Tests that need the real ISO are marked `#[ignore]` with a reason and are run
 explicitly. CI and all other tests use synthetic fixtures only.
