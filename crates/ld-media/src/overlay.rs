@@ -66,9 +66,18 @@
 //!
 //! [`Overlay::spumux_xml`] writes the control file for one menu: the video standard
 //! (`format`) and one `spu` element shown from the start and forced on, naming the three
-//! images and listing every button with its name (its number), its rectangle (`x0`,
-//! `y0` inclusive; `x1`, `y1` exclusive) and its four neighbours, given explicitly so
-//! that `spumux` does not infer its own.
+//! images and listing every button with its name (its number), its rectangle and its
+//! four neighbours, given explicitly so that `spumux` does not infer its own.
+//!
+//! All four coordinates of the rectangle are **inclusive**: `x0`, `y0` are its first
+//! column and line and `x1`, `y1` its last (an [`OutputRect`]'s `right - 1` and
+//! `bottom - 1`). `spumux` copies them unchanged into the button table of the NAV pack,
+//! whose end coordinates are inclusive, so the highlight area is exactly the button and
+//! a button at the right or bottom edge ends on the frame's last column or line.
+//! Because button edges are even, every `y1` is odd, and `spumux` warns that odd `y`
+//! coordinates "may not display properly". The warning assumes exclusive ends and does
+//! not apply: a button from an even line to an odd inclusive line covers the same lines
+//! in both fields.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -381,7 +390,15 @@ impl Overlay {
             let _ = writeln!(
                 xml,
                 "      <button name=\"{}\" x0=\"{}\" y0=\"{}\" x1=\"{}\" y1=\"{}\" up=\"{}\" down=\"{}\" left=\"{}\" right=\"{}\" />",
-                b.number, r.left, r.top, r.right, r.bottom, b.up, b.down, b.left, b.right,
+                b.number,
+                r.left,
+                r.top,
+                r.right - 1,
+                r.bottom - 1,
+                b.up,
+                b.down,
+                b.left,
+                b.right,
             );
         }
         xml.push_str("    </spu>\n  </stream>\n</subpictures>\n");
@@ -850,8 +867,8 @@ mod tests {
             xml,
             "<subpictures format=\"PAL\">\n  <stream>\n    <spu start=\"00:00:00.00\" force=\"yes\" \
              image=\"a&amp;b.png\" highlight=\"&quot;h&quot;.png\" select=\"&lt;s&gt;&apos;.png\">\n      \
-             <button name=\"1\" x0=\"0\" y0=\"48\" x1=\"360\" y1=\"528\" up=\"1\" down=\"1\" left=\"1\" right=\"2\" />\n      \
-             <button name=\"2\" x0=\"360\" y0=\"48\" x1=\"720\" y1=\"528\" up=\"2\" down=\"2\" left=\"1\" right=\"2\" />\n    \
+             <button name=\"1\" x0=\"0\" y0=\"48\" x1=\"359\" y1=\"527\" up=\"1\" down=\"1\" left=\"1\" right=\"2\" />\n      \
+             <button name=\"2\" x0=\"360\" y0=\"48\" x1=\"719\" y1=\"527\" up=\"2\" down=\"2\" left=\"1\" right=\"2\" />\n    \
              </spu>\n  </stream>\n</subpictures>\n"
         );
         let ntsc = Overlay::new(VideoStandard::Ntsc, Vec::new()).unwrap();

@@ -15,7 +15,11 @@ rebuilt unless its inputs change.
    into a DVD program stream (`-f dvd`, bitexact, one thread), copying the video and
    adding one AC-3 frame (32 ms) of stereo silence: a menu needs no sound, but some
    players handle a VOB without audio badly. spumux then adds the highlight overlay
-   as subpicture stream 0. The entry keeps `still.mpg`, the three PNGs,
+   as subpicture stream 0. `spumux.xml` gives each button's rectangle with inclusive
+   end coordinates (`x1`, `y1` are its last column and line), which spumux copies into
+   the NAV pack's button table unchanged, so each highlight area is exactly its button.
+   spumux warns that the odd `y1` "may not display properly"; the warning assumes
+   exclusive ends and does not apply. The entry keeps `still.mpg`, the three PNGs,
    `spumux.xml` and `menu.mpg`. Button commands are not part of the run, so a change
    of target rebuilds nothing here.
 2. **Control file.** `dvdauthor_xml` writes the whole disc, with jumppad on:

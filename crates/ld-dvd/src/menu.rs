@@ -35,7 +35,7 @@ pub const STAGE: &str = "dvd-menu";
 
 /// Bumped whenever the menu VOB changes for the same inputs and settings for a reason
 /// the cache key does not otherwise see.
-const STAGE_VERSION: u32 = 1;
+const STAGE_VERSION: u32 = 2;
 
 /// The still muxed into a program stream, without the overlay.
 pub const STILL_VOB: &str = "still.mpg";

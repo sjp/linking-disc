@@ -114,10 +114,14 @@ fn spumux_accepts_the_overlay_of_a_synthetic_menu_for_each_standard() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{standard}: spumux: {stderr}");
         eprintln!("{standard}: {stderr}");
-        assert!(
-            !stderr.contains("WARN") && !stderr.contains("ERR"),
-            "{standard}: {stderr}"
-        );
+        // spumux warns about every odd y coordinate, and every button's inclusive last
+        // line is odd; that warning is the only one allowed.
+        let unexpected = stderr.lines().any(|line| {
+            line.contains("ERR")
+                || (line.contains("WARN")
+                    && !line.starts_with("WARN: Button y coordinates are odd"))
+        });
+        assert!(!unexpected, "{standard}: {stderr}");
         assert!(
             !output.stdout.is_empty(),
             "{standard}: no subpicture stream"
