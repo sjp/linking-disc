@@ -21,6 +21,38 @@ responsibilities are listed in [docs/design.md › Architecture](docs/design.md#
 - `anyhow` is used only in the `linking-disc` binary, to add context and report errors.
 - `unsafe` code is forbidden workspace-wide.
 
+## Determinism lints
+
+The same inputs must always give a byte-identical output
+([docs/design.md › Determinism](docs/design.md#determinism)). `clippy.toml` turns the
+standard library APIs that most often break this into lint errors:
+
+| Disallowed | Why | Use instead |
+|---|---|---|
+| `HashMap`, `HashSet` | Iteration order is unspecified and changes between runs. | `BTreeMap`, `BTreeSet`, or sort before iterating. |
+| `SystemTime::now` | The wall clock is an ambient input. | A fixed epoch, or `SOURCE_DATE_EPOCH` read by the CLI and passed down. |
+| `Instant::now` | Only meaningful for measuring durations. | Allowed for timing and logging, never for anything that reaches the output. |
+| `fs::read_dir`, `Path::read_dir` | Directory order depends on the file system. | `util::sorted_dir_entries` in the CLI (moved to a library crate when one needs it), which sorts by file name. |
+| `env::var`, `var_os`, `vars`, `vars_os` | The environment is an ambient input. | Read the environment only in the `linking-disc` binary and pass values down explicitly. This includes `SOURCE_DATE_EPOCH`. |
+
+### Escape hatch
+
+When a disallowed item is genuinely needed, allow the lint on the smallest item or
+statement that uses it, and give the reason why the use is deterministic:
+
+```rust
+#[allow(
+    clippy::disallowed_types,
+    reason = "used only for lookups; never iterated"
+)]
+let index: HashMap<u32, usize> = ...;
+```
+
+Typical valid reasons: a hash map that is only used for lookups and never iterated, an
+`Instant` used only to log how long a step took, a directory listing that is sorted
+straight away, and environment reads in the CLI. Never allow these lints for a whole
+crate or module.
+
 ## Game data
 
 No copyrighted game data, or anything derived from it, is ever committed: not the
