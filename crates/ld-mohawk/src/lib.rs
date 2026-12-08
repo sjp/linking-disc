@@ -8,7 +8,9 @@
 //!
 //! [`Card::parse`] parses card (`VIEW`) resources; [`HotspotList::parse`],
 //! [`CursorList::parse`] and [`HotPoint::parse`] parse the hotspot lists (`RLST`), cursor
-//! lists (`HINT`) and cursor hot points (`CLRC`) they refer to.
+//! lists (`HINT`) and cursor hot points (`CLRC`) they refer to. [`Script::parse_init`]
+//! and [`Script::parse_exit`] decode the card scripts (`INIT` and `EXIT`), and
+//! [`Hotspot::action`] the scripts and switches inside hotspot records.
 //!
 //! [`decode_image`] decodes the image resources (`PICT` and `WDIB`) to RGB; the
 //! [`lz`] module holds the decompressor of their compressed BMPs.
@@ -21,6 +23,7 @@ mod hotspot;
 pub mod lz;
 mod pict;
 mod picture;
+mod script;
 mod summary;
 mod tag;
 
@@ -32,5 +35,9 @@ pub use hotspot::{
     Rect,
 };
 pub use picture::{ImageEncoding, ImageError, decode_image};
+pub use script::{
+    Action, CardChange, CardTarget, Opcode, Script, ScriptEntry, ScriptError, ScriptKind,
+    Transition,
+};
 pub use summary::{MAX_PREFIXES, PREFIX_LEN, PrefixCount, SAMPLE_LEN, TypeSummary};
 pub use tag::Tag;

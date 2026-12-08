@@ -8,21 +8,21 @@
 use thiserror::Error;
 
 /// Kinds whose records are only the seven header words.
-const PLAIN_KINDS: [u16; 6] = [0, 1, 2, 3, 4, 14];
+pub(crate) const PLAIN_KINDS: [u16; 6] = [0, 1, 2, 3, 4, 14];
 /// A record with a script.
-const ACTION: u16 = 5;
+pub(crate) const ACTION: u16 = 5;
 /// A record with a script, a movie path and seven more words.
-const MOVIE: u16 = 6;
+pub(crate) const MOVIE: u16 = 6;
 /// Records with a variable and a list of sub-records.
-const SWITCH: u16 = 7;
+pub(crate) const SWITCH: u16 = 7;
 /// A switch followed by a variable and a list of images.
-const IMAGE_SWITCH: u16 = 8;
+pub(crate) const IMAGE_SWITCH: u16 = 8;
 /// Image switches followed by seven words, three words and three counted lists.
-const SLIDER: u16 = 10;
-const DRAG: u16 = 11;
-const DRAG_FRAMES: u16 = 12;
+pub(crate) const SLIDER: u16 = 10;
+pub(crate) const DRAG: u16 = 11;
+pub(crate) const DRAG_FRAMES: u16 = 12;
 /// A record with two more words.
-const HOVER: u16 = 13;
+pub(crate) const HOVER: u16 = 13;
 
 /// The word that marks a sub-image without a rectangle and a conditional cursor.
 const MARKER: u16 = 0xFFFF;
