@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, compile};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
@@ -127,17 +128,67 @@ impl BuildTools {
     }
 }
 
-/// One entry of the manifest's `stages`, in pipeline order: a cached stage by its cache
-/// key, an in-process one by the SHA-256 of what it produced.
-fn stage(name: &str, field: &str, digest: Digest) -> Json {
-    Json::object()
-        .with("stage", name)
-        .with(field, digest.to_string())
+/// What one stage of a build produced, as recorded in the manifest's `stages`: a cached
+/// stage's cache key, and the SHA-256 of what the stage produced (all but `extract`,
+/// whose output is a copy of files of the identified source image).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageHashes {
+    pub stage: String,
+    pub cache_key: Option<Digest>,
+    pub output_sha256: Option<Digest>,
+}
+
+impl StageHashes {
+    fn new(stage: &str, cache_key: Option<Digest>, output_sha256: Option<Digest>) -> Self {
+        StageHashes {
+            stage: stage.to_owned(),
+            cache_key,
+            output_sha256,
+        }
+    }
+
+    /// The hashes by field name (`cache_key`, `output_sha256`), the ones the stage has.
+    pub fn fields(&self) -> impl Iterator<Item = (&'static str, Digest)> {
+        [
+            ("cache_key", self.cache_key),
+            ("output_sha256", self.output_sha256),
+        ]
+        .into_iter()
+        .filter_map(|(name, digest)| Some((name, digest?)))
+    }
+
+    fn to_json(&self) -> Json {
+        self.fields().fold(
+            Json::object().with("stage", self.stage.as_str()),
+            |json, (name, digest)| json.with(name, digest.to_string()),
+        )
+    }
+}
+
+/// A finished build.
+#[derive(Debug)]
+pub struct Built {
+    /// Every stage, in pipeline order.
+    pub stages: Vec<StageHashes>,
+    /// The disc image and its manifest.
+    pub iso: PathBuf,
+    pub manifest: PathBuf,
+    /// The SHA-256 of the image.
+    pub sha256: Digest,
+}
+
+/// The `build` command: builds the disc image described by `options` from `source`,
+/// with the work cache in `work`. Progress goes to stderr; the output paths to stdout.
+pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Result<()> {
+    let built = build(source, tools, work, options)?;
+    println!("{}", built.iso.display());
+    println!("{}", built.manifest.display());
+    Ok(())
 }
 
 /// Builds the disc image described by `options` from `source`, with the work cache in
-/// `work`. Progress goes to stderr; the output paths to stdout.
-pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Result<()> {
+/// `work`, printing progress to stderr.
+pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Result<Built> {
     let name = options.stack.to_ascii_lowercase();
     if !STACKS.contains(&name.as_str()) {
         bail!(
@@ -156,10 +207,10 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     let mut stages = Vec::new();
 
     let extracted = extract::ensure(source, work)?;
-    stages.push(stage(
+    stages.push(StageHashes::new(
         "extract",
-        "cache_key",
-        extract::stage_run(source).key(),
+        Some(extract::stage_run(source).key()),
+        None,
     ));
     progress.done("extract", extracted.summary());
 
@@ -171,10 +222,10 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     let lowering = lower_stack(&stack, &graph, &mut archive)
         .with_context(|| format!("cannot lower {name}"))?;
     let disc = &lowering.disc;
-    stages.push(stage(
+    stages.push(StageHashes::new(
         "lower",
-        "output_sha256",
-        Digest::of_bytes(disc.to_json().as_bytes()),
+        None,
+        Some(Digest::of_bytes(disc.to_json().as_bytes())),
     ));
     let r = &lowering.report;
     progress.done(
@@ -192,10 +243,10 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     let program = compile(disc, &overrides, standard, &Limits::DVDAUTHOR)
         .with_context(|| format!("cannot compile {name} for {standard}"))?;
     let menus = program.menus().count();
-    stages.push(stage(
+    stages.push(StageHashes::new(
         "compile",
-        "output_sha256",
-        Digest::of_bytes(program.to_json().as_bytes()),
+        None,
+        Some(Digest::of_bytes(program.to_json().as_bytes())),
     ));
     progress.done(
         "compile",
@@ -228,6 +279,7 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
 
     let mut stills = BTreeMap::new();
     let mut still_keys = Vec::new();
+    let mut still_hashes = Vec::new();
     let mut still_bytes = 0;
     for (hash, image) in &lowering.stills {
         let data = archive
@@ -242,14 +294,16 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
             kind: MediaKind::Still,
         };
         still_keys.push(encoded.key.to_string());
+        still_hashes.push(file_digest(&encoded.path)?.to_string());
         still_bytes += encoded.bytes;
         stills.insert(still, encoded.path);
     }
-    // One key for all the stills: the SHA-256 of their keys in still order, one per line.
-    stages.push(stage(
+    // One key and one output hash for all the stills: the SHA-256 of their keys, and of
+    // the SHA-256 of their files, in still order, one per line.
+    stages.push(StageHashes::new(
         "stills",
-        "cache_key",
-        Digest::of_bytes(still_keys.join("\n").as_bytes()),
+        Some(Digest::of_bytes(still_keys.join("\n").as_bytes())),
+        Some(Digest::of_bytes(still_hashes.join("\n").as_bytes())),
     ));
     progress.done(
         "stills",
@@ -268,19 +322,27 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     let video_ts = backend
         .author(&program, &DiscMedia::new(disc, stills))
         .context("cannot author VIDEO_TS")?;
-    stages.push(stage(ld_dvd::DVDAUTHOR_STAGE, "cache_key", video_ts.key));
+    stages.push(StageHashes::new(
+        ld_dvd::DVDAUTHOR_STAGE,
+        Some(video_ts.key),
+        Some(tree_digest(&video_ts.dir)?),
+    ));
     progress.done("author", format!("VIDEO_TS in {}", video_ts.dir.display()));
 
     let writer = GenisoimageWriter::new(cache, tools.genisoimage.clone(), SOURCE_DATE_EPOCH)?;
     let image = writer
         .write_image(&video_ts.dir)
         .context("cannot write the disc image")?;
-    stages.push(stage(ld_udf::STAGE, "cache_key", image.key));
     progress.done("image", format!("{}", image.path.display()));
 
     let base = output_name(&name, standard);
     let iso_name = format!("{base}.iso");
     let (size, sha256) = copy_out(&image.path, &options.out, &iso_name)?;
+    stages.push(StageHashes::new(
+        ld_udf::STAGE,
+        Some(image.key),
+        Some(sha256),
+    ));
     let manifest = Json::object()
         .with("input", identity_json(&source.identity))
         .with("verified", source.identity.is_known())
@@ -293,7 +355,10 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
             overrides_digest.map_or(Json::Null, |d| Json::from(d.to_string())),
         )
         .with("tools", tools.to_json())
-        .with("stages", Json::Array(stages))
+        .with(
+            "stages",
+            Json::Array(stages.iter().map(StageHashes::to_json).collect()),
+        )
         .with(
             "disc",
             Json::object()
@@ -317,9 +382,12 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
         eprintln!("warning: built from an unknown source image; the output is unverified");
     }
     eprintln!("built in {:.1} s", progress.total_seconds());
-    println!("{}", options.out.join(&iso_name).display());
-    println!("{}", manifest_path.display());
-    Ok(())
+    Ok(Built {
+        stages,
+        iso: options.out.join(&iso_name),
+        manifest: manifest_path,
+        sha256,
+    })
 }
 
 /// The adjacency overrides of `stack` from [`ADJACENCY_OVERRIDES_DIR`], and the
@@ -334,6 +402,38 @@ fn adjacency_overrides(stack: &str) -> Result<(AdjacencyOverrides, Option<Digest
     let overrides = AdjacencyOverrides::from_json(&text)
         .with_context(|| format!("cannot parse {}", path.display()))?;
     Ok((overrides, Some(Digest::of_bytes(text.as_bytes()))))
+}
+
+/// The SHA-256 of the file at `path`.
+fn file_digest(path: &Path) -> Result<Digest> {
+    let file = File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let (digest, _) =
+        Digest::of_reader(file).with_context(|| format!("cannot read {}", path.display()))?;
+    Ok(digest)
+}
+
+/// The SHA-256 of the files under `dir`: of one line per file, in path order, with the
+/// file's `/`-separated path relative to `dir` and its SHA-256.
+fn tree_digest(dir: &Path) -> Result<Digest> {
+    fn walk(dir: &Path, prefix: &str, lines: &mut Vec<String>) -> Result<()> {
+        let entries =
+            sorted_dir_entries(dir).with_context(|| format!("cannot list {}", dir.display()))?;
+        for entry in entries {
+            let path = entry.path();
+            let name = entry.file_name();
+            let rel = format!("{prefix}{}", name.to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                walk(&path, &format!("{rel}/"), lines)?;
+            } else {
+                lines.push(format!("{rel} {}", file_digest(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut lines = Vec::new();
+    walk(dir, "", &mut lines)?;
+    lines.sort();
+    Ok(Digest::of_bytes(lines.join("\n").as_bytes()))
 }
 
 /// Copies the image at `from` to `<out>/<name>`, through a temporary file renamed into

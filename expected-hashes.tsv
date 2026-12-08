@@ -1,0 +1,27 @@
+# Expected hashes of every build stage, checked by `linking-disc verify`. See
+# docs/authoring.md › Verification.
+#
+# Tab-separated: input ID, video standard, CPU architecture, stage, field (the stage's
+# `cache_key` or `output_sha256`, as in the build manifest) and SHA-256. A stage whose
+# output changes on purpose (a stage version bump, new tool versions) needs its rows,
+# and those of every later stage, recorded again: `verify` prints the rows of a build
+# for which none are recorded.
+
+synthetic-test	pal	aarch64	extract	cache_key	5139166d8b83c62348c1ce31f84d2a0a709217ac667e079914ee3e0932695603
+synthetic-test	pal	aarch64	lower	output_sha256	b27888b2d991746ae87609e9f86e164173030569b64757018f0beacf4704c268
+synthetic-test	pal	aarch64	compile	output_sha256	fc4015f4c0f75b1878d69f7e392791ee7d0cad74854771fe58ae7457dea74372
+synthetic-test	pal	aarch64	stills	cache_key	bcbad17532d9af6d2bd2bea6487a6912d295e383f7c80542da6edc8c2ce26a8f
+synthetic-test	pal	aarch64	stills	output_sha256	ba04e6bed9bc6cfe99f148234630b73c9f9faf9afcbe77928e2cd70e023d2c17
+synthetic-test	pal	aarch64	dvdauthor	cache_key	93dc86f83539e07383f4dc5f02a0be16d35ddb4c411b29b520deb284ff47bb25
+synthetic-test	pal	aarch64	dvdauthor	output_sha256	e23d77a76c080907406a13d18595758627c99b9dc4aa802ca40bf1e56e5ed021
+synthetic-test	pal	aarch64	genisoimage	cache_key	6e3307cf6301167cf67267452ab71d2404103b0160accf1de61c792f1b0a0bbb
+synthetic-test	pal	aarch64	genisoimage	output_sha256	03ca773548b0c57c409693c468e0b89158ed9b0e311ab12c0a4783a1a0ac8b75
+synthetic-test	ntsc	aarch64	extract	cache_key	5139166d8b83c62348c1ce31f84d2a0a709217ac667e079914ee3e0932695603
+synthetic-test	ntsc	aarch64	lower	output_sha256	b27888b2d991746ae87609e9f86e164173030569b64757018f0beacf4704c268
+synthetic-test	ntsc	aarch64	compile	output_sha256	0c36fac7c01b1d7340566d04d7315b25b6d6bdcaa03b1b60357a4b424d621f0f
+synthetic-test	ntsc	aarch64	stills	cache_key	ab8c9df7ae1fa20e5cbe14a13ab8848ccd2b75f2385d65014908fab1b0d24977
+synthetic-test	ntsc	aarch64	stills	output_sha256	e046ff931372ec5c460f1e88e0487750c114dd9b9cda93bc70022f4fe9053704
+synthetic-test	ntsc	aarch64	dvdauthor	cache_key	d7771c8e7e0a46a1d28c6f6e99bf6f79f3a55ab701865546dc8c65509f485801
+synthetic-test	ntsc	aarch64	dvdauthor	output_sha256	05d5baa05952c7da9591f02512eea1a8b685838099137628a237e1063eecf708
+synthetic-test	ntsc	aarch64	genisoimage	cache_key	7bb590cb2204219d87415349cfed12b5f1d1e97a62c2773106f047f3ab5645e8
+synthetic-test	ntsc	aarch64	genisoimage	output_sha256	b4ffc98af82c4e56400e03273cb766d99c0074d520669e071800b7d582e4f7be

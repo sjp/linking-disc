@@ -12,6 +12,7 @@ mod inventory;
 mod pipeline;
 mod source;
 mod tools;
+mod verify;
 
 /// The work cache, relative to the current directory. Nothing is written outside it.
 const WORK_DIR: &str = "work";
@@ -69,8 +70,13 @@ enum Command {
         #[arg(long, value_name = "DIR", default_value = "out")]
         out: PathBuf,
     },
-    /// Rebuild and check that the output is byte-identical.
-    Verify,
+    /// Rebuild in a fresh work cache and check every stage against the expected
+    /// hashes, naming the first stage that differs.
+    Verify {
+        /// The video standard [default: both].
+        #[arg(long)]
+        standard: Option<VideoStandard>,
+    },
     /// Check the external tools against the pinned versions.
     Tools {
         /// The tools to check [default: all of them].
@@ -116,7 +122,7 @@ impl Command {
             Command::Inventory { .. } => "inventory",
             Command::Extract => "extract",
             Command::Build { .. } => "build",
-            Command::Verify => "verify",
+            Command::Verify { .. } => "verify",
             Command::Tools { .. } => "tools",
             Command::Debug(_) => "debug",
         }
@@ -145,6 +151,19 @@ fn run(cli: Cli) -> Result<()> {
                 out,
             },
         ),
+        Command::Verify { standard } => {
+            let standards = match standard {
+                Some(standard) => vec![standard],
+                None => vec![VideoStandard::Pal, VideoStandard::Ntsc],
+            };
+            verify::run(
+                &source,
+                &tools,
+                Path::new(WORK_DIR),
+                pipeline::STACKS[0],
+                &standards,
+            )
+        }
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         Command::Debug(DebugCommand::DumpImages { stack }) => {
             debug::dump_images(&source, Path::new(WORK_DIR), &stack)

@@ -106,7 +106,7 @@ fn unknown_input_is_accepted_with_a_warning_when_allowed() {
     assert!(stderr.contains("warning: unknown source image"), "{stderr}");
     assert!(stderr.contains(&unknown_sha256()), "{stderr}");
     assert!(stderr.contains("unverified"), "{stderr}");
-    assert!(stderr.contains("not implemented"), "{stderr}");
+    assert!(stderr.contains("cannot verify an unknown"), "{stderr}");
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn source_flag_overrides_the_default_directory() {
     fs::remove_dir_all(&dir).unwrap();
     let stderr = stderr(&output);
     assert!(stderr.contains("elsewhere.img"), "{stderr}");
-    assert!(stderr.contains("not implemented"), "{stderr}");
+    assert!(stderr.contains("cannot verify an unknown"), "{stderr}");
 }
 
 #[test]
@@ -136,16 +136,6 @@ fn missing_source_is_an_error() {
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("--source"), "{stderr}");
-}
-
-#[test]
-fn verify_fails_as_not_implemented() {
-    let dir = work_dir_with_unknown_source("subcommands");
-    let output = linking_disc(&dir, &["verify", "--allow-unknown-input"]);
-    fs::remove_dir_all(&dir).unwrap();
-    assert!(!output.status.success(), "`verify` exited successfully");
-    let stderr = stderr(&output);
-    assert!(stderr.contains("not implemented"), "{stderr}");
 }
 
 /// Writes an executable fake `genisoimage` that prints `version` when asked.
