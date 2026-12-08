@@ -264,6 +264,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-compile"
+version = "0.1.0"
+dependencies = [
+ "ld-ir",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "ld-ir"
 version = "0.1.0"
 dependencies = [

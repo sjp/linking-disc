@@ -1,0 +1,17 @@
+[package]
+name = "ld-compile"
+version = "0.1.0"
+description = "Compiles the IR into DVD navigation: arrow-key button adjacency"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ld-ir = { path = "../ld-ir" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
