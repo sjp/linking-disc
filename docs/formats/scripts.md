@@ -14,12 +14,20 @@ are little-endian 16-bit words.
 |---|---:|---|
 | `INIT` | 166 cards | the card is entered |
 | `EXIT` | 36 cards | the card is left |
-| longer `RLST` records | in 504 cards' hotspot lists | the hotspot is clicked |
+| `RLST` records with a payload | in 504 cards' hotspot lists | the hotspot is clicked |
 
 *Observed:* `INIT` and `EXIT` resources have the card's own ID and are named by the
 last two words of the card's `VIEW` ([cards.md](cards.md)). Most cards have neither.
-Hotspots of kinds 2 and 10, the plain go-to-card hotspots, need no script at all
+Plain go-to-card hotspots (kinds 0–4 and 14) need no script at all
 ([hotspots.md](hotspots.md)).
+
+## Scripts inside hotspot records
+
+Hotspot records of kinds 5 and 6, and the sub-records of switches, hold a script
+([hotspots.md](hotspots.md#record-header)): a count, then per entry an opcode, a
+variable, an argument count and the arguments. *Observed:* this layout fits every
+script inside a hotspot record, so it gives the length of each record exactly. What the
+opcodes do is not yet known.
 
 ## `INIT` and `EXIT`
 
@@ -40,8 +48,7 @@ an age-specific handler with a variable number).
 - The entry layout, and so the opcode set.
 - Which opcode means "go to card", "play movie", "set variable" or "call age-specific
   handler", and how conditionals are expressed.
-- How the actions embedded in the longer `RLST` records relate to the `INIT`/`EXIT`
-  entry format.
+- How the scripts inside `RLST` records relate to the `INIT`/`EXIT` entry format.
 
 Much of the game's puzzle behaviour is expected to live in the engine rather than in
 these lists, behind handler numbers; that is a Phase 3 concern.
