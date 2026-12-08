@@ -121,6 +121,13 @@ enum DebugCommand {
         #[arg(long)]
         stack: String,
     },
+    /// Index every call of an age handler in an archive, writing it to
+    /// work/debug/handlers/<stack>.json.
+    Handlers {
+        /// The archive, by file name without `.dat` (`myst`, `channel`, `stone`, …).
+        #[arg(long)]
+        stack: String,
+    },
 }
 
 impl Command {
@@ -183,6 +190,9 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Debug(DebugCommand::Variables { stack }) => {
             debug::variables(&source, Path::new(WORK_DIR), &stack)
+        }
+        Command::Debug(DebugCommand::Handlers { stack }) => {
+            debug::handlers(&source, Path::new(WORK_DIR), &stack)
         }
         other => bail!("`{}` is not implemented yet", other.name()),
     }
