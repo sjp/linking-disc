@@ -264,6 +264,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ld-ir"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "ld-media"
 version = "0.1.0"
 dependencies = [
