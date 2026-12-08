@@ -8,12 +8,14 @@
 //! video standard, the same way for stills and for buttons.
 //!
 //! [`Yuv420`] converts an RGB picture to BT.601 limited-range Y'CbCr 4:2:0 in exact
-//! integer arithmetic.
+//! integer arithmetic, and [`encode_still`] turns a decoded card still into an MPEG-2
+//! I-frame with the pinned `ffmpeg`, through the work cache.
 
 mod error;
 mod geometry;
 mod json;
 mod probe;
+mod still;
 mod yuv;
 
 pub use error::{Error, ParseError, Result};
@@ -21,5 +23,9 @@ pub use geometry::{EmptySource, FrameGeometry, OutputRect};
 pub use probe::{
     AudioInfo, FrameRate, MovieInfo, Rational, StreamInfo, StreamKind, VideoInfo, parse_ffprobe,
     probe,
+};
+pub use still::{
+    EncodedStill, QUANTISER, SCALE_FILTER, STAGE as STILL_STAGE, STILL_FILE, VBV_BUFFER_BITS,
+    encode_still, encoder_args, still_frame, still_run,
 };
 pub use yuv::{OddSize, Yuv420};

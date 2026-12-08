@@ -11,7 +11,7 @@ pub enum Error {
     Spawn {
         /// The tool's name.
         tool: String,
-        /// The movie being processed.
+        /// The file being processed.
         path: PathBuf,
         /// The underlying error.
         source: io::Error,
@@ -22,7 +22,7 @@ pub enum Error {
     Failed {
         /// The tool's name.
         tool: String,
-        /// The movie being processed.
+        /// The file being processed.
         path: PathBuf,
         /// How it exited.
         status: String,
@@ -37,6 +37,32 @@ pub enum Error {
         path: PathBuf,
         /// What is wrong with the output.
         source: ParseError,
+    },
+
+    /// A file could not be read or written.
+    #[error("{path}: {source}")]
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// The work cache failed.
+    #[error(transparent)]
+    Cache(#[from] ld_cache::Error),
+
+    /// A picture has no pixels.
+    #[error(transparent)]
+    EmptySource(#[from] crate::EmptySource),
+
+    /// An encoded still does not fit the decoder's buffer.
+    #[error("the encoded still is {bytes} bytes, more than the {limit}-byte VBV buffer")]
+    StillTooLarge {
+        /// Its size.
+        bytes: u64,
+        /// The VBV buffer size in bytes.
+        limit: u64,
     },
 }
 
