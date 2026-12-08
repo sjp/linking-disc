@@ -3,7 +3,7 @@
 `ld_compile::compile` turns an IR disc into a `CompiledDisc`: the disc's navigation,
 independent of the authoring backend. This page lists the DVD-Video limits that program
 must stay within, the tighter ones of dvdauthor (the current backend), and how the
-program is laid out to fit them.
+program is laid out to fit them and checked for reachability.
 
 ## Limits
 
@@ -101,8 +101,38 @@ titleset needs 148, so it does not fit; within one titleset it needs 40. The roo
 of a titleset of 98 scene menus holds dvdauthor's dispatcher (`m + 7` commands for `m`
 program chains and one title of one chapter) and its own jump, about 110 in all.
 
+## Reachability checks
+
+`ld-vm` runs the menu program as a player would, one remote key at a time, before any
+backend sees it. Entering a menu runs its pre commands, and a jump among them is taken
+before the menu is shown; otherwise the still is shown with the default button
+selected. Stills never end, so post commands never run. On a menu without buttons only
+Title, Menu and Return do anything.
+
+`check` explores every (menu, selected button) state breadth first from first play,
+trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order, and reports:
+
+| Finding | Meaning |
+|---|---|
+| `no_start` | First play shows no menu. |
+| `dangling_command` | A command (first play, a remote key, pre, post or a button) jumps to a menu that does not exist. |
+| `missing_button` | A default button or an arrow key selects a button the menu does not have. |
+| `jump_loop` | The pre commands of menus jump round in a circle, so none is shown. |
+| `unreachable_menu` | No key sequence from first play shows the menu. |
+| `unreachable_button` | The arrow keys cannot select the button starting from the default one. |
+| `no_way_out` | No button the arrow keys can select leads to another menu; only the remote's Title and Menu keys leave. |
+
+Menus of scenes listed as end screens may have no way out. Each kind can be allowed,
+which reports its findings apart without failing the checks. The report also gives the
+shortest key sequence to each menu, as JSON or as one line per menu
+(`titleset 2 menu 2 (scene 40): Right Enter Enter`), for trying the disc on a player.
+
 ## Myst Island
 
 The 239 scenes and 799 buttons of Myst Island compile into three titlesets of 80, 80
 and 79 menus for both standards; 107 buttons jump to another titleset. This is printed
 by the ignored test `ld-compile/tests/real_program.rs`.
+
+Every menu and button is reachable and every menu has a way out, for both standards.
+The shortest key sequence to a menu is 13.4 keys on average and 28 at most. This is
+checked by the ignored test `ld-vm/tests/real_check.rs`.
