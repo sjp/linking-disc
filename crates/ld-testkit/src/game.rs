@@ -1,0 +1,257 @@
+//! A synthetic game disc: an image with the layout of the real one, holding a small
+//! Myst Island stack made entirely in code.
+//!
+//! The image has every Mohawk archive the pipeline extracts, at the top of the volume,
+//! and the `QTW` movie directory (empty). Only `MYST.DAT` has content: six cards with
+//! generated geometric pictures, hotspot lists with plain go-to-card records and one
+//! navigation script, cursor lists and cursor hot points. The other archives each hold
+//! one small resource so that they read as archives.
+//!
+//! The bytes are a pure function of the code: [`game_iso`] gives the same image on
+//! every machine, so the image can be identified by its hash like the real disc.
+
+use crate::hotspot::{HotspotListBuilder, hot_point, script};
+use crate::picture::{bmp24, direct_pict, lz_bmp};
+use crate::{CardBuilder, CursorListBuilder, IsoBuilder, MohawkBuilder};
+
+/// The volume identifier of the synthetic image.
+pub const VOLUME_ID: &str = "LD_SYNTHETIC";
+
+/// The first card of Myst Island, where play starts.
+pub const START_CARD: u16 = 4134;
+
+/// The number of cards in the synthetic `MYST.DAT`, all reachable from the start card.
+pub const CARD_COUNT: usize = 6;
+
+/// The width and height of a card picture.
+const SIZE: (u32, u32) = (544, 333);
+
+/// The script opcode that goes to another card.
+const CHANGE_CARD: u16 = 34;
+
+/// The archives of the real disc other than `MYST.DAT`, by path in the image.
+const OTHER_ARCHIVES: [&str; 9] = [
+    "CHANNEL.DAT",
+    "MECHAN.DAT",
+    "SELEN.DAT",
+    "STONE.DAT",
+    "DUNNY.DAT",
+    "CREDITS.DAT",
+    "INTRO.DAT",
+    "SYSTEM.DAT",
+    "Help.dat",
+];
+
+/// The pattern of a card picture.
+#[derive(Clone, Copy, Debug)]
+enum Pattern {
+    Stripes,
+    Checkerboard,
+    Rings,
+    Diagonal,
+    Grid,
+    Dots,
+}
+
+impl Pattern {
+    /// The RGB pixels of the pattern, tinted by `seed`.
+    fn pixels(self, seed: u8) -> Vec<u8> {
+        let (width, height) = SIZE;
+        let mut rgb = Vec::with_capacity(3 * (width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let on = match self {
+                    Pattern::Stripes => (x / 34) % 2 == 0,
+                    Pattern::Checkerboard => (x / 32 + y / 32) % 2 == 0,
+                    Pattern::Rings => {
+                        let (dx, dy) = (x.abs_diff(width / 2), y.abs_diff(height / 2));
+                        ((dx * dx + dy * dy) / 600) % 2 == 0
+                    }
+                    Pattern::Diagonal => ((x + y) / 24) % 2 == 0,
+                    Pattern::Grid => x % 40 < 4 || y % 40 < 4,
+                    Pattern::Dots => {
+                        let (dx, dy) = (x % 36, y % 36);
+                        dx.abs_diff(18).pow(2) + dy.abs_diff(18).pow(2) < 100
+                    }
+                };
+                let shade = (y * 255 / height) as u8;
+                if on {
+                    rgb.extend([seed, 255 - shade, shade]);
+                } else {
+                    rgb.extend([shade / 4, seed / 2, 64]);
+                }
+            }
+        }
+        rgb
+    }
+}
+
+/// One card: its pattern, whether its picture is a compressed Windows bitmap (`WDIB`)
+/// rather than a `PICT`, and its go-to-card hotspots as (kind, rectangle, card).
+struct Card {
+    id: u16,
+    pattern: Pattern,
+    wdib: bool,
+    hotspots: &'static [(u16, [i16; 4], u16)],
+    /// A hotspot whose script goes to this card, if any.
+    script_to: Option<u16>,
+}
+
+/// Forward (kind 4), turn left (1) and turn right (2), around a ring of four cards with
+/// a side path through the last two.
+const CARDS: [Card; CARD_COUNT] = [
+    Card {
+        id: START_CARD,
+        pattern: Pattern::Stripes,
+        wdib: false,
+        hotspots: &[
+            (4, [180, 80, 364, 253], START_CARD + 1),
+            (1, [0, 0, 90, 333], START_CARD + 3),
+            (2, [454, 0, 544, 333], START_CARD + 2),
+        ],
+        script_to: None,
+    },
+    Card {
+        id: START_CARD + 1,
+        pattern: Pattern::Checkerboard,
+        wdib: false,
+        hotspots: &[
+            (1, [0, 0, 90, 333], START_CARD),
+            (2, [454, 0, 544, 333], START_CARD + 2),
+        ],
+        script_to: Some(START_CARD + 4),
+    },
+    Card {
+        id: START_CARD + 2,
+        pattern: Pattern::Rings,
+        wdib: true,
+        hotspots: &[
+            (1, [0, 0, 90, 333], START_CARD + 1),
+            (2, [454, 0, 544, 333], START_CARD + 3),
+        ],
+        script_to: None,
+    },
+    Card {
+        id: START_CARD + 3,
+        pattern: Pattern::Diagonal,
+        wdib: false,
+        hotspots: &[
+            (1, [0, 0, 90, 333], START_CARD + 2),
+            (2, [454, 0, 544, 333], START_CARD),
+        ],
+        script_to: None,
+    },
+    Card {
+        id: START_CARD + 4,
+        pattern: Pattern::Grid,
+        wdib: false,
+        hotspots: &[
+            (4, [200, 100, 344, 233], START_CARD + 5),
+            (2, [454, 0, 544, 333], START_CARD + 1),
+        ],
+        script_to: None,
+    },
+    Card {
+        id: START_CARD + 5,
+        pattern: Pattern::Dots,
+        wdib: false,
+        hotspots: &[(2, [454, 0, 544, 333], START_CARD)],
+        script_to: None,
+    },
+];
+
+/// The cursor images named by the cursor lists, with their hot points.
+const CURSORS: [(u16, (u16, u16)); 3] = [(100, (7, 0)), (200, (0, 8)), (300, (15, 8))];
+
+/// The cursor image of a hotspot of `kind`.
+fn cursor(kind: u16) -> u16 {
+    match kind {
+        1 => 200,
+        2 => 300,
+        _ => 100,
+    }
+}
+
+/// The bytes of the synthetic `MYST.DAT`.
+pub fn myst_archive() -> Vec<u8> {
+    let (width, height) = SIZE;
+    let mut archive = MohawkBuilder::new();
+    for (id, point) in CURSORS {
+        archive = archive.resource(*b"CLRC", id, None, &hot_point(point.0, point.1));
+    }
+    for (n, card) in CARDS.iter().enumerate() {
+        let rgb = card.pattern.pixels(40 * n as u8 + 20);
+        archive = if card.wdib {
+            archive.resource(
+                *b"WDIB",
+                card.id,
+                None,
+                &lz_bmp(&bmp24(width, height, &rgb)),
+            )
+        } else {
+            archive.resource(*b"PICT", card.id, None, &direct_pict(width, height, &rgb))
+        };
+        let mut hotspots = HotspotListBuilder::new();
+        let mut cursors = CursorListBuilder::new();
+        for (i, &(kind, rect, to)) in card.hotspots.iter().enumerate() {
+            hotspots = hotspots.go_to(kind, rect, to);
+            cursors = cursors.cursor(i as u16, cursor(kind));
+        }
+        if let Some(to) = card.script_to {
+            hotspots = hotspots.hotspot(
+                5,
+                2,
+                [200, 100, 344, 233],
+                0,
+                &script(&[(CHANGE_CARD, 0, &[to, 0])]),
+            );
+            cursors = cursors.cursor(card.hotspots.len() as u16, cursor(4));
+        }
+        let view = CardBuilder::new()
+            .image(card.id)
+            .references(card.id, card.id, 0, 0)
+            .build();
+        archive = archive
+            .resource(*b"VIEW", card.id, None, &view)
+            .resource(*b"RLST", card.id, None, &hotspots.build())
+            .resource(*b"HINT", card.id, None, &cursors.build());
+    }
+    archive.build()
+}
+
+/// The synthetic disc image.
+pub fn game_iso() -> Vec<u8> {
+    let mut iso = IsoBuilder::new();
+    iso.volume_id(VOLUME_ID);
+    iso.add_file("MYST.DAT", myst_archive());
+    for (n, name) in OTHER_ARCHIVES.iter().enumerate() {
+        let placeholder = MohawkBuilder::new()
+            .resource(*b"RSFL", n as u16 + 1, None, &[0, 0])
+            .build();
+        iso.add_file(name, placeholder);
+    }
+    iso.add_dir("QTW");
+    iso.build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_is_the_same_every_time() {
+        assert_eq!(game_iso(), game_iso());
+    }
+
+    #[test]
+    fn every_hotspot_leads_to_a_card_of_the_stack() {
+        for card in &CARDS {
+            for &(_, _, to) in card.hotspots {
+                assert!(CARDS.iter().any(|c| c.id == to), "{} → {to}", card.id);
+            }
+            if let Some(to) = card.script_to {
+                assert!(CARDS.iter().any(|c| c.id == to), "{} → {to}", card.id);
+            }
+        }
+    }
+}

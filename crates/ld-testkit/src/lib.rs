@@ -4,6 +4,7 @@
 //! crate collects those builders. It is only ever a `[dev-dependencies]` entry.
 
 pub mod card;
+pub mod game;
 pub mod hotspot;
 pub mod iso;
 pub mod mohawk;
