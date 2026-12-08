@@ -310,8 +310,8 @@ pub enum Action {
     },
     /// Kinds 7, 8 and 10–12: one branch per value of a variable.
     Switch {
-        /// The variable whose value picks the branch; `0xFFFF` on many records
-        /// (*guess*: none, so the first branch always runs).
+        /// The variable whose value picks the branch (*guess*); `0xFFFF` on many
+        /// records, which have at most one branch (*guess*: no variable).
         variable: u16,
         /// The branches, in the order stored; each is a [`Action::Script`] or an
         /// [`Action::Movie`].
