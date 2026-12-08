@@ -8,9 +8,11 @@
 //! out for checking by eye. [`lower_stack`] lowers the cards reachable from the start
 //! card to an IR [`Disc`](ld_ir::Disc) of stills and buttons, with a [`Report`] of what
 //! it left out. [`VariableIndex`] lists every place the stack's data names a game
-//! variable, and whether it reads or writes it.
+//! variable, and whether it reads or writes it. [`HandlerIndex`] lists every place it calls
+//! one of the engine's age handlers.
 
 mod error;
+mod handlers;
 mod lower;
 mod nav;
 mod output;
@@ -18,6 +20,7 @@ mod stack;
 mod variables;
 
 pub use error::Error;
+pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, lower_stack};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
