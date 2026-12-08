@@ -25,7 +25,9 @@ use std::path::Path;
 
 pub use error::{Error, Result};
 pub use extract::{ARCHIVES, Extraction, MOVIE_DIR, MOVIE_EXTENSION, Selection};
-pub use identify::{InputIdentity, KNOWN_INPUTS, KnownInput, Sha256Digest, identify, identify_in};
+pub use identify::{
+    InputIdentity, KNOWN_INPUTS, KnownInput, SYNTHETIC_INPUT, Sha256Digest, identify, identify_in,
+};
 pub use iso9660::BLOCK_SIZE;
 
 use error::malformed;
