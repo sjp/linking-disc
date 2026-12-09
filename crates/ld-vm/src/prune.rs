@@ -180,6 +180,23 @@ fn drop_scenes(disc: &mut Disc, gone: &BTreeSet<SceneId>) {
             list.retain(|s| !gone.contains(s));
         }
     }
+    // A variable local only to scenes taken out, which nothing left reads or writes.
+    let mut used = BTreeSet::new();
+    for scene in &disc.scenes {
+        for v in &scene.variants {
+            v.when.variables(&mut used);
+        }
+        used.extend(scene.on_enter.iter().map(|e| e.variable()));
+        for b in &scene.buttons {
+            if let Some(c) = &b.when {
+                c.variables(&mut used);
+            }
+            used.extend(b.action.effects.iter().map(|e| e.variable()));
+        }
+    }
+    disc.variables.retain(|v| {
+        used.contains(&v.id) || !matches!(&v.life, Life::Local(list) if list.is_empty())
+    });
     if let Some(checkpoints) = &mut disc.checkpoints {
         for region in &mut checkpoints.regions {
             region.scenes.retain(|s| !gone.contains(s));

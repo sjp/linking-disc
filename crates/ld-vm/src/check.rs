@@ -545,7 +545,16 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
             }
         }
         let way_out = if reached {
+            // A menu the exploration reached but stopped before leaving (at its bound)
+            // is tried from the state it was first shown in.
             explored.way_out.contains(&menu)
+                || explored.shown.get(&menu).is_some_and(|&node| {
+                    let state = explored.nodes[node].0;
+                    selectable.iter().any(|&button| {
+                        vm.press(State { button, ..state }, Key::Enter)
+                            .is_ok_and(|s| s.menu != menu)
+                    })
+                })
         } else if stateless {
             selectable.iter().any(|&button| {
                 let state = State {
