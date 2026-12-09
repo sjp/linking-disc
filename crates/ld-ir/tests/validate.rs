@@ -84,6 +84,23 @@ fn missing_entry() {
 }
 
 #[test]
+fn screen_ids_are_kept_for_the_disc_own_screens() {
+    let mut disc = ring();
+    let id = SceneId::FIRST_SCREEN.0 + 7;
+    disc.scenes.push(scene(id, vec![button(0, 1)]));
+    assert_eq!(problems(&disc), [Problem::ScreenId(SceneId(id))]);
+    assert_eq!(
+        Problem::ScreenId(SceneId(id)).to_string(),
+        format!("scene {id} has an ID kept for the disc's own screens")
+    );
+    assert_eq!(SceneId(id).to_string(), "screen 7");
+    assert_eq!(SceneId::PAUSE_MENU.to_string(), "the pause menu");
+    assert_eq!(SceneId::TITLE_MENU.to_string(), "the title menu");
+    assert_eq!(SceneId::DISPATCHER.to_string(), "the scene dispatcher");
+    assert!(!SceneId(SceneId::FIRST_SCREEN.0 - 1).is_screen());
+}
+
+#[test]
 fn dangling_target() {
     let mut disc = ring();
     disc.scenes[1].buttons[1].action = Action::go_to(SceneId(4));

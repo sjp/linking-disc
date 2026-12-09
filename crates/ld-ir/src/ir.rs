@@ -14,13 +14,41 @@ use crate::{Condition, Effect, Variable, VariableId, Variant};
 
 /// The ID of a scene. IDs are chosen by the lowering stage, are stable from one run to
 /// the next, and order scenes deterministically.
+///
+/// The highest IDs, from [`SceneId::FIRST_SCREEN`] up, are kept for the screens the
+/// disc adds around the game, such as the menus the remote's keys show; no scene of a
+/// disc may have one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SceneId(pub u32);
 
+impl SceneId {
+    /// The first of the IDs kept for the disc's own screens.
+    pub const FIRST_SCREEN: SceneId = SceneId(0xffff_ff00);
+    /// The title menu, which the remote's Title key shows.
+    pub const TITLE_MENU: SceneId = SceneId(0xffff_ff00);
+    /// The pause menu, which the remote's Menu key shows.
+    pub const PAUSE_MENU: SceneId = SceneId(0xffff_ff01);
+    /// The scene dispatcher, which goes back to the scene play was in.
+    pub const DISPATCHER: SceneId = SceneId(0xffff_ff02);
+
+    /// Whether the ID is kept for one of the disc's own screens.
+    pub fn is_screen(self) -> bool {
+        self >= SceneId::FIRST_SCREEN
+    }
+}
+
 impl fmt::Display for SceneId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "scene {}", self.0)
+        match *self {
+            SceneId::TITLE_MENU => f.write_str("the title menu"),
+            SceneId::PAUSE_MENU => f.write_str("the pause menu"),
+            SceneId::DISPATCHER => f.write_str("the scene dispatcher"),
+            SceneId(id) if self.is_screen() => {
+                write!(f, "screen {}", id - SceneId::FIRST_SCREEN.0)
+            }
+            SceneId(id) => write!(f, "scene {id}"),
+        }
     }
 }
 

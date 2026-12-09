@@ -85,6 +85,10 @@ pub enum Problem {
     #[error("{0} comes after {1}; scenes must be in ID order")]
     ScenesOutOfOrder(SceneId, SceneId),
 
+    /// A scene has an ID kept for the disc's own screens ([`SceneId::is_screen`]).
+    #[error("scene {} has an ID kept for the disc's own screens", .0.0)]
+    ScreenId(SceneId),
+
     /// A scene has no buttons, so play would stop there.
     #[error("{0} has no buttons")]
     EmptyScene(SceneId),
@@ -291,6 +295,9 @@ impl Disc {
         let variables = check_variables(&self.variables, &ids, &mut problems);
         let mut seen = BTreeSet::new();
         for (i, scene) in self.scenes.iter().enumerate() {
+            if scene.id.is_screen() {
+                problems.push(Problem::ScreenId(scene.id));
+            }
             if !seen.insert(scene.id) {
                 problems.push(Problem::DuplicateScene(scene.id));
             } else if let Some(prev) = i.checked_sub(1).map(|j| self.scenes[j].id)
