@@ -97,9 +97,14 @@ effects. Hotspots of puzzles that need a redesign get no button yet.
 
 Each stored value of the catalogue ([variables.md](variables.md#catalogue)) that a
 lowered condition reads becomes an IR variable with the catalogue's range and initial
-value, and its number as ID. The card scratch value (var 105), which each card uses for
-its own purpose, is one variable per card: ID card × 65,536 + 105, with as many values
-as the card's longest switch or image list on it has entries (at least 2).
+value, and its number as ID: for state shared by every age and for Myst Island's own;
+another age's own variable has the number plus the age's place in the order of the
+save code's checkpoints (Stoneship 1, Mechanical 2, Selenitic 3, Channelwood 4, D'ni
+5) times 65,536, so that the ages' variables stay apart on a disc that holds them all.
+The card scratch value (var 105), which each card uses for its own purpose, is one
+variable per card: ID card × 65,536 + 105, with as many values as the card's longest
+switch or image list on it has entries (at least 2). Card IDs start at 1,000, so the
+two never meet.
 
 | Catalogue life | IR life |
 |---|---|

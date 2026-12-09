@@ -6,9 +6,28 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariable, VariableId};
 
+use crate::catalogue::GLOBAL;
+use crate::checkpoints::ARRIVAL_CARDS;
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
-use crate::{Card, Kind, Life, Stack, VariableIndex, lookup};
+use crate::{Card, Kind, Life, Stack, VariableIndex, catalogue, lookup};
+
+/// The IR variable of catalogue number `number` of the archive `stack`, for every
+/// stored value but the card scratch value: the number itself for state shared by
+/// every age and for Myst Island's own, and for another age's own the number plus the
+/// age's place in [`ARRIVAL_CARDS`] times 65,536, so that the ages' variables stay
+/// apart on a disc that holds them all. Card IDs start at 1,000, so the card scratch
+/// values (card × 65,536 + 105) never meet these.
+pub(crate) fn variable_id(stack: &str, number: u16) -> VariableId {
+    let own = catalogue(stack).is_some_and(|t| t.iter().any(|v| v.number == number));
+    let shared = !own && GLOBAL.iter().any(|v| v.number == number);
+    let age = ARRIVAL_CARDS
+        .iter()
+        .position(|(name, ..)| *name == stack)
+        .filter(|_| !shared)
+        .unwrap_or(0);
+    VariableId((age as u32) << 16 | u32::from(number))
+}
 
 /// The value of the ending (var 106) once Atrus has come back and the books are gone.
 pub(crate) const BOOKS_GONE: u16 = 4;
@@ -383,7 +402,7 @@ impl<'a> StateModel<'a> {
             )
         } else {
             (
-                VariableId(number.into()),
+                variable_id(&self.stack.name, number),
                 Stored {
                     number,
                     card: None,
@@ -483,7 +502,7 @@ impl<'a> StateModel<'a> {
         let id = if number == SCRATCH {
             VariableId(u32::from(card.expect("the scratch value is a card's")) << 16 | 105)
         } else {
-            VariableId(number.into())
+            variable_id(&self.stack.name, number)
         };
         assert!(self.stored.contains_key(&id), "{id} was made by a read");
         id
@@ -693,6 +712,17 @@ impl StateModel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ages_other_than_myst_island_keep_their_own_variables_apart() {
+        assert_eq!(variable_id("myst", 10), VariableId(10));
+        assert_eq!(variable_id("myst", HELD_PAGE), VariableId(1000));
+        assert_eq!(variable_id("stone", HELD_PAGE), VariableId(1000));
+        assert_eq!(variable_id("selen", ENDING), VariableId(106));
+        assert_eq!(variable_id("stone", 5), VariableId(1 << 16 | 5));
+        assert_eq!(variable_id("dunny", 1100), VariableId(5 << 16 | 1100));
+        assert_eq!(variable_id("mechan", 1100), VariableId(2 << 16 | 1100));
+    }
 
     const V: VariableId = VariableId(7);
     const W: VariableId = VariableId(8);
