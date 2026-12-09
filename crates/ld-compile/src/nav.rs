@@ -18,6 +18,7 @@
 //! | 1 | jumps and calls (byte 0 bit 4 set; byte 1 bits 3–0 the kind) | registers in bytes 6 and 7 |
 //! | 2 | select a button (`SetHL_BTNN`, byte 0 bits 3–0 = 6): constant in bytes 4–5 or register in byte 5 (byte 0 bit 4 set for a constant) | registers in bytes 6 and 7 |
 //! | 3 | register arithmetic (byte 0 bits 3–0 the operation): register in byte 3 bits 3–0, constant in bytes 4–5 or register in byte 5 (byte 0 bit 4 set for a constant) | register in byte 2, constant in bytes 6–7 or register in byte 7 |
+//! | 3 | register arithmetic as above, then a link (byte 1 bits 3–0 the kind, in bytes 6–7 as for type 1) | none: the link takes its bytes |
 //!
 //! Links: `LinkPGCN` (kind 4) with the program chain in bytes 6–7 (15 bits), `LinkPGN`
 //! (6) with the program in byte 7 (7 bits), `LinkCN` (7) with the cell in byte 7, and
@@ -329,6 +330,15 @@ pub enum Instruction {
     SelectButton(Operand),
     /// Register arithmetic.
     Set(Set),
+    /// Register arithmetic, then a link within the domain, in one instruction: for
+    /// example a button that sets a register and links to a chain that reads it. It
+    /// cannot have a condition, whose bytes the link takes.
+    SetLink {
+        /// The arithmetic, done first.
+        set: Set,
+        /// The link.
+        link: Link,
+    },
 }
 
 impl From<Set> for Instruction {
@@ -373,6 +383,9 @@ impl fmt::Display for NavCommand {
         match self.instruction {
             Instruction::Set(s) => write!(f, "g{} {:?} {}", s.gprm, s.op, operand(s.operand)),
             Instruction::SelectButton(o) => write!(f, "SelectButton {}", operand(o)),
+            Instruction::SetLink { set: s, link } => {
+                write!(f, "g{} {:?} {}; {link:?}", s.gprm, s.op, operand(s.operand))
+            }
             other => write!(f, "{other:?}"),
         }
     }
@@ -414,6 +427,12 @@ pub enum EncodeError {
     /// has room to compare two registers.
     #[error("{command}: this instruction can only compare two registers")]
     ConstantCondition {
+        /// The command.
+        command: NavCommand,
+    },
+    /// The instruction has a condition but no room for one.
+    #[error("{command}: this instruction cannot have a condition")]
+    NoCondition {
         /// The command.
         command: NavCommand,
     },
@@ -628,27 +647,7 @@ impl Encoder {
             Instruction::Link(link) => {
                 self.bytes[0] = 0x20;
                 self.condition(ConditionForm::Version1)?;
-                match link {
-                    Link::Pgc(pgc) => {
-                        self.range("program chain", u32::from(pgc), 1, 0x7fff)?;
-                        self.bytes[1] |= 4;
-                        self.put16(6, pgc);
-                    }
-                    Link::Program(program) => {
-                        self.range("program", u32::from(program), 1, 0x7f)?;
-                        self.bytes[1] |= 6;
-                        self.bytes[7] = program;
-                    }
-                    Link::Cell(cell) => {
-                        self.range("cell", u32::from(cell), 1, 255)?;
-                        self.bytes[1] |= 7;
-                        self.bytes[7] = cell;
-                    }
-                    sub => {
-                        self.bytes[1] |= 1;
-                        self.bytes[7] = sub.sub_instruction().expect("a sub-instruction");
-                    }
-                }
+                self.link(link)?;
             }
             Instruction::Exit
             | Instruction::JumpTitle(_)
@@ -705,20 +704,61 @@ impl Encoder {
                 }
             }
             Instruction::Set(set) => {
-                if let (SetOp::Swap, Operand::Constant(_)) = (set.op, set.operand) {
-                    return Err(EncodeError::SwapConstant {
+                self.set(set)?;
+                self.condition(ConditionForm::Version3)?;
+            }
+            Instruction::SetLink { set, link } => {
+                if self.command.condition.is_some() {
+                    return Err(EncodeError::NoCondition {
                         command: self.command,
                     });
                 }
-                self.bytes[0] = 0x60 | set_code(set.op);
-                self.condition(ConditionForm::Version3)?;
-                self.bytes[3] = self.register(set.gprm)?;
-                if self.operand(set.operand, 4)? {
-                    self.bytes[0] |= 0x10;
-                }
+                self.set(set)?;
+                self.link(link)?;
             }
         }
         Ok(self.bytes)
+    }
+
+    /// Byte 1's link kind and the link's bytes, 6 and 7.
+    fn link(&mut self, link: Link) -> Result<(), EncodeError> {
+        match link {
+            Link::Pgc(pgc) => {
+                self.range("program chain", u32::from(pgc), 1, 0x7fff)?;
+                self.bytes[1] |= 4;
+                self.put16(6, pgc);
+            }
+            Link::Program(program) => {
+                self.range("program", u32::from(program), 1, 0x7f)?;
+                self.bytes[1] |= 6;
+                self.bytes[7] = program;
+            }
+            Link::Cell(cell) => {
+                self.range("cell", u32::from(cell), 1, 255)?;
+                self.bytes[1] |= 7;
+                self.bytes[7] = cell;
+            }
+            sub => {
+                self.bytes[1] |= 1;
+                self.bytes[7] = sub.sub_instruction().expect("a sub-instruction");
+            }
+        }
+        Ok(())
+    }
+
+    /// The register arithmetic of a type 3 command: bytes 0 and 3 to 5.
+    fn set(&mut self, set: Set) -> Result<(), EncodeError> {
+        if let (SetOp::Swap, Operand::Constant(_)) = (set.op, set.operand) {
+            return Err(EncodeError::SwapConstant {
+                command: self.command,
+            });
+        }
+        self.bytes[0] = 0x60 | set_code(set.op);
+        self.bytes[3] = self.register(set.gprm)?;
+        if self.operand(set.operand, 4)? {
+            self.bytes[0] |= 0x10;
+        }
+        Ok(())
     }
 }
 
@@ -793,6 +833,15 @@ fn decode(b: [u8; COMMAND_SIZE]) -> Option<NavCommand> {
             _ => Target::ManagerPgc(be16(2)),
         })
     };
+    let link = || -> Option<Link> {
+        Some(match b[1] & 0x0f {
+            1 => Link::from_sub_instruction(b[7])?,
+            4 => Link::Pgc(be16(6)),
+            6 => Link::Program(b[7]),
+            7 => Link::Cell(b[7]),
+            _ => return None,
+        })
+    };
     let call_target = || -> Option<CallTarget> {
         Some(match b[5] >> 6 {
             0 => CallTarget::FirstPlay,
@@ -814,13 +863,7 @@ fn decode(b: [u8; COMMAND_SIZE]) -> Option<NavCommand> {
         ),
         0x2 => (
             condition(ConditionForm::Version1)?,
-            Instruction::Link(match b[1] & 0x0f {
-                1 => Link::from_sub_instruction(b[7])?,
-                4 => Link::Pgc(be16(6)),
-                6 => Link::Program(b[7]),
-                7 => Link::Cell(b[7]),
-                _ => return None,
-            }),
+            Instruction::Link(link()?),
         ),
         0x3 => (
             condition(ConditionForm::Version2)?,
@@ -853,14 +896,18 @@ fn decode(b: [u8; COMMAND_SIZE]) -> Option<NavCommand> {
         }
         0x6 | 0x7 => {
             let op = *SET_OPS.iter().find(|&&op| set_code(op) == b[0] & 0x0f)?;
-            (
-                condition(ConditionForm::Version3)?,
-                Instruction::Set(Set {
-                    gprm: b[3],
-                    op,
-                    operand: operand(b[0] & 0x10 != 0, 4),
-                }),
-            )
+            let set = Set {
+                gprm: b[3],
+                op,
+                operand: operand(b[0] & 0x10 != 0, 4),
+            };
+            if b[1] & 0x0f == 0 {
+                (condition(ConditionForm::Version3)?, Instruction::Set(set))
+            } else if compare == 0 {
+                (None, Instruction::SetLink { set, link: link()? })
+            } else {
+                return None;
+            }
         }
         _ => return None,
     };
@@ -1014,6 +1061,42 @@ mod tests {
     }
 
     #[test]
+    fn set_and_link_is_one_command() {
+        let set_link = |set, link| Instruction::SetLink { set, link };
+        let cases = [
+            (
+                set_link(
+                    set(0, SetOp::Mov, Operand::Constant(0x1234)),
+                    Link::Pgc(300),
+                ),
+                [0x71, 0x04, 0, 0, 0x12, 0x34, 0x01, 0x2c],
+            ),
+            (
+                set_link(set(3, SetOp::Add, Operand::Gprm(1)), Link::TailPgc),
+                [0x63, 0x01, 0, 0x03, 0, 0x01, 0, 13],
+            ),
+            (
+                set_link(set(2, SetOp::Mov, Operand::Constant(1)), Link::Cell(4)),
+                [0x71, 0x07, 0, 0x02, 0, 0x01, 0, 4],
+            ),
+        ];
+        for (instruction, encoded) in cases {
+            assert_eq!(bytes(instruction), encoded);
+            assert_eq!(NavCommand::decode(encoded), Ok(instruction.into()));
+        }
+        assert!(matches!(
+            NavCommand::when(
+                0,
+                Compare::Eq,
+                Operand::Gprm(1),
+                set_link(set(0, SetOp::Mov, Operand::Constant(1)), Link::Pgc(1))
+            )
+            .encode(),
+            Err(EncodeError::NoCondition { .. })
+        ));
+    }
+
+    #[test]
     fn what_does_not_fit_is_refused() {
         let refused = |c: NavCommand| c.encode().unwrap_err();
         assert!(matches!(
@@ -1066,8 +1149,9 @@ mod tests {
             [0x78, 0, 0, 0x01, 0, 0x02, 0, 0],
             // A system register as an operand.
             [0x61, 0, 0, 0x01, 0, 0x88, 0, 0],
-            // Set-and-link.
-            [0x71, 0x04, 0, 0x01, 0, 0x02, 0, 0x05],
+            // Set-and-link with a condition, or a jump.
+            [0x71, 0x14, 0, 0x01, 0, 0x02, 0, 0x05],
+            [0x71, 0x05, 0, 0x01, 0, 0x02, 0, 0x05],
             // A stray bit.
             [0x20, 0x04, 0, 0, 0, 0x01, 0, 0x05],
             // Types 4 to 7.
