@@ -31,6 +31,7 @@ mod registers;
 pub mod remote;
 pub mod savecode;
 mod scene;
+pub mod show_code;
 
 pub use adjacency::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,

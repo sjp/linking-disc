@@ -193,6 +193,31 @@ impl<'a> SceneMenus<'a> {
         Ok(built)
     }
 
+    /// The menus of a scene of the disc's own: `menus`, already built, then chains of
+    /// `commands`, which entering the scene runs and which may jump to `menus` (counted
+    /// from 1). `scene` names the chains.
+    pub fn commands(
+        scene: &'a Scene,
+        disc: &'a Disc,
+        limits: &'a Limits,
+        menus: Vec<Menu>,
+        commands: Vec<Command>,
+    ) -> Result<Self, CompileError> {
+        let mut built = SceneMenus {
+            scene,
+            disc,
+            code: None,
+            limits,
+            menus,
+            entry: 1,
+            resume: 1,
+            looks: Vec::new(),
+        };
+        built.entry = built.chain(commands)?;
+        built.resume = built.entry;
+        Ok(built)
+    }
+
     fn pgc(&self) -> Pgc {
         Pgc::Menu(self.scene.id)
     }

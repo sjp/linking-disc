@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use ld_ir::{
-    ButtonId, Comparison, Disc, Invalid, Life, MediaRef, SceneId, VariableId, VideoStandard,
+    ButtonId, Comparison, Disc, Invalid, Life, MediaRef, Scene, SceneId, VariableId, VideoStandard,
 };
 use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
@@ -19,7 +19,9 @@ use crate::code::Code;
 use crate::limits::{Authoring, Limits, instructions, menu_commands};
 use crate::registers::{GPRMS, ProgramRegister, Set, SetOp, allocate};
 use crate::remote::{NEW_GAME, Resumable, ScreenStill, dispatchers, screens};
+use crate::savecode::SaveCodes;
 use crate::scene::{ENTER, LOCAL, SceneMenus};
+use crate::show_code::{Symbols, chain_scene, screen_pre, symbol_screens};
 
 /// A menu of the compiled disc: the menu `menu` (counted from 1) of the menu domain of
 /// titleset `titleset` (counted from 1).
@@ -348,6 +350,9 @@ pub enum CompileError {
         /// The number of scenes.
         scenes: usize,
     },
+    /// The disc's checkpoints cannot be made into save codes.
+    #[error(transparent)]
+    SaveCodes(#[from] crate::savecode::LayoutError),
     /// A scene's still has no pixels.
     #[error("{scene}: {source}")]
     EmptyStill {
@@ -396,14 +401,27 @@ pub fn compile(
         .map(|allocation| Code { disc, allocation });
     let layouts = layout_disc(disc, overrides)?;
     let none = SceneOverrides::default();
-    // A disc with state has the remote's menus, and its scenes store their number.
-    let (screen_scenes, screen_stills) = match &code {
+    let codes = match &allocation {
+        Some(_) => SaveCodes::new(disc)?,
+        None => None,
+    };
+    // A disc with state has the remote's menus, and its scenes store their number; one
+    // with save codes has a scene for each symbol of a code, which shows it.
+    let (screen_scenes, mut screen_stills) = match &code {
         Some(_) => {
-            let (scenes, stills) = screens(disc);
+            let (scenes, stills) = screens(disc, codes.is_some());
             (scenes.to_vec(), stills)
         }
         None => (Vec::new(), Vec::new()),
     };
+    let mut symbols: Vec<(Scene, Vec<Scene>)> = Vec::new();
+    if let Some(codes) = &codes {
+        for (position, screens) in symbol_screens(codes).into_iter().enumerate() {
+            let (scenes, stills): (Vec<Scene>, Vec<ScreenStill>) = screens.into_iter().unzip();
+            screen_stills.extend(stills);
+            symbols.push((chain_scene(position), scenes));
+        }
+    }
     let mut scenes = Vec::new();
     for (scene, n) in disc.scenes.iter().zip(1usize..) {
         let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
@@ -439,20 +457,7 @@ pub fn compile(
         )?);
     }
     for scene in &screen_scenes {
-        let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
-            CompileError::EmptyStill {
-                scene: scene.id,
-                source,
-            }
-        })?;
-        // The first item is the one selected.
-        let first = SceneOverrides {
-            default: Some(scene.buttons[0].id),
-            ..SceneOverrides::default()
-        };
-        let layout = layout_with(scene, &first)?;
-        let mut menus =
-            SceneMenus::build(scene, disc, code, limits, &layout, &first, &geometry, None)?;
+        let mut menus = screen_menus(scene, disc, code, limits, standard)?;
         if let (SceneId::TITLE_MENU, Some(allocation)) = (scene.id, &allocation) {
             // New game: every register of the game state to its value at the start,
             // then on as the button's move to the entry scene goes.
@@ -471,6 +476,31 @@ pub fn compile(
             button.before.splice(0..0, start);
         }
         scenes.push(menus);
+    }
+    if let (Some(codes), Some(allocation)) = (&codes, &allocation) {
+        let symbols_of = Symbols {
+            disc,
+            checkpoints: disc.checkpoints.as_ref().expect("a disc with save codes"),
+            codes,
+            allocation,
+        };
+        for (position, (chain, screens)) in symbols.iter().enumerate() {
+            let mut menus = Vec::new();
+            for screen in screens {
+                let mut menu = screen_menus(screen, disc, code, limits, standard)?
+                    .menus
+                    .remove(0);
+                menu.pre = screen_pre();
+                menus.push(menu);
+            }
+            scenes.push(SceneMenus::commands(
+                chain,
+                disc,
+                limits,
+                menus,
+                symbols_of.chain(position),
+            )?);
+        }
     }
     let remote = !screen_scenes.is_empty();
     let scene_groups = disc.scenes.len();
@@ -644,6 +674,28 @@ pub fn compile(
         gprms_used,
         screens: screen_stills,
     })
+}
+
+/// The menus of the screen `scene` of `disc`, whose first item is the one selected.
+fn screen_menus<'a>(
+    scene: &'a Scene,
+    disc: &'a Disc,
+    code: Option<Code<'a>>,
+    limits: &'a Limits,
+    standard: VideoStandard,
+) -> Result<SceneMenus<'a>, CompileError> {
+    let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
+        CompileError::EmptyStill {
+            scene: scene.id,
+            source,
+        }
+    })?;
+    let first = SceneOverrides {
+        default: Some(scene.buttons[0].id),
+        ..SceneOverrides::default()
+    };
+    let layout = layout_with(scene, &first)?;
+    SceneMenus::build(scene, disc, code, limits, &layout, &first, &geometry, None)
 }
 
 /// `command` with its provisional jump made real, for a scene whose menus start at
