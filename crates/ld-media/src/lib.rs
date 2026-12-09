@@ -9,11 +9,13 @@
 //!
 //! [`Yuv420`] converts an RGB picture to BT.601 limited-range Y'CbCr 4:2:0 in exact
 //! integer arithmetic, and [`encode_still`] turns a decoded card still into an MPEG-2
-//! I-frame with the pinned `ffmpeg`, through the work cache.
+//! I-frame with the pinned `ffmpeg`, through the work cache. [`composite`] draws parts
+//! of other images over a card image, for the stills of a card's states.
 //!
 //! [`Overlay`] draws the button highlights of a menu as indexed PNGs and writes the
 //! `spumux` control file that describes its buttons.
 
+mod composite;
 mod error;
 mod geometry;
 mod json;
@@ -22,6 +24,7 @@ mod probe;
 mod still;
 mod yuv;
 
+pub use composite::{Layer, composite};
 pub use error::{Error, ParseError, Result};
 pub use geometry::{EmptySource, FrameGeometry, MIN_BUTTON_SIDE, OutputRect, action_safe};
 pub use overlay::{
