@@ -11,9 +11,13 @@
 //! [`Backend`] is what the build uses: it takes a compiled disc and its media
 //! ([`DiscMedia`]) and produces a `VIDEO_TS` directory. [`DvdauthorBackend`] is the one
 //! implementation, with the pinned `ffmpeg`, `spumux` and `dvdauthor`.
+//!
+//! [`ifo`] writes the IFO and BUP files natively, from a layout of program chains and
+//! cell addresses, for menus beyond what dvdauthor can address.
 
 mod backend;
 mod error;
+pub mod ifo;
 mod menu;
 mod xml;
 

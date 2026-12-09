@@ -1,6 +1,7 @@
 //! Authors the three-scene synthetic disc with the pinned ffmpeg, spumux and dvdauthor,
-//! reads the result back with `lsdvd` and from the IFO files, and checks that two
-//! builds in separate work caches give the same bytes. Skipped, with a message, where
+//! reads the result back with `lsdvd` and from the IFO files, checks that two builds
+//! in separate work caches give the same bytes, and that the native IFO writer
+//! reproduces dvdauthor's IFOs from what it reads in them. Skipped, with a message, where
 //! the tools are not installed.
 
 mod common;
@@ -16,7 +17,7 @@ use common::{
 use ld_cache::Cache;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
-use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
+use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, ifo};
 use ld_ir::VideoStandard;
 
 /// The epoch the tests author with.
@@ -119,6 +120,28 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
         assert_eq!(&vmg[..12], b"DVDVIDEO-VMG");
         assert_eq!(be16(vmg, 0x3e), 2, "{standard}: titlesets");
         assert_eq!(menu_pgcs(vmg, be32(vmg, 0xc8)), [(true, 2)], "{standard}");
+
+        // The native writer, given what its reader finds in dvdauthor's IFOs, writes
+        // the titlesets' IFOs byte for byte. In the video manager's, dvdauthor declares
+        // a menu VOB that it does not write, with video attributes of its own, which
+        // moves the last sector of the video manager and the start of every titleset;
+        // everything else is the same.
+        let vts: Vec<Vec<u8>> = ["VTS_01_0.IFO", "VTS_02_0.IFO"]
+            .map(|name| files[name].clone())
+            .to_vec();
+        let native = ifo::write(&ifo::read(vmg, &vts).unwrap()).unwrap();
+        assert!(native.titlesets == vts, "{standard}: titleset IFOs");
+        assert_eq!(native.video_manager.len(), vmg.len(), "{standard}");
+        let tt_srpt = be32(vmg, 0xc4) * 2048;
+        let declared_vob = [0x0c..0x10, 0xc0..0xc4, 0x100..0x102];
+        let titleset_starts = (0..2).map(|i| tt_srpt + 16 + 12 * i..tt_srpt + 20 + 12 * i);
+        let allowed: Vec<_> = declared_vob.into_iter().chain(titleset_starts).collect();
+        for (i, (a, b)) in vmg.iter().zip(&native.video_manager).enumerate() {
+            assert!(
+                a == b || allowed.iter().any(|r| r.contains(&i)),
+                "{standard}: video manager byte {i:#x}: dvdauthor {a:#04x}, native {b:#04x}"
+            );
+        }
 
         // Each titleset: its scene menus, then the root menu.
         for (titleset, buttons) in [("01", vec![3, 1]), ("02", vec![2])] {
