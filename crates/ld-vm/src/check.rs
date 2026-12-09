@@ -344,7 +344,7 @@ impl FromStr for FindingKind {
 }
 
 /// The most states [`check`] visits by default.
-pub const DEFAULT_MAX_STATES: usize = 1_000_000;
+pub const DEFAULT_MAX_STATES: usize = 10_000_000;
 
 /// What the checks let through.
 #[derive(Clone, Debug, PartialEq, Eq)]

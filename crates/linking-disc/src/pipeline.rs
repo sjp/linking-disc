@@ -26,16 +26,16 @@ use anyhow::{Context, Result, bail};
 use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
-use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, allocate};
+use ld_compile::{AdjacencyOverrides, Limits, allocate};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
-use ld_ir::{Disc, MediaKind, MediaRef, SceneId, VideoStandard};
+use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{Layer, Line, composite, draw_lines, encode_still};
 use ld_mohawk::{Archive, decode_image};
 use ld_myst::{
     Age, Game, ImageRef, NavGraph, Stack, Still, lower_game, lower_stack_with_state, start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
-use ld_vm::{FindingKind, Report, compile_pruned};
+use ld_vm::{FindingKind, Pruned, compile_pruned};
 
 use crate::PIPELINE_VERSION;
 use crate::extract;
@@ -432,7 +432,25 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
             check_options.max_states
         );
     }
-    let ages = ages_json(&game, disc, program, report);
+    if !bounded {
+        let mut menus: BTreeMap<SceneId, usize> = BTreeMap::new();
+        for (_, m) in program.menus() {
+            *menus.entry(m.scene).or_default() += 1;
+        }
+        for lowering in &game.ages {
+            let (kept, before) = lowering.disc.scenes.iter().fold((0, 0), |(k, b), s| {
+                (
+                    k + menus.get(&s.id).copied().unwrap_or(0),
+                    b + pruned.menus_before.get(&s.id).copied().unwrap_or(0),
+                )
+            });
+            progress.done(
+                "check",
+                format!("{}: {kept} menus of {before} kept", lowering.report.stack),
+            );
+        }
+    }
+    let ages = ages_json(&game, &pruned);
 
     // The stills the program shows, each made from the archive of the first age that
     // has it, in age and hash order.
@@ -606,7 +624,8 @@ fn adjacency_overrides(stacks: &[&str]) -> Result<(AdjacencyOverrides, Option<Di
 
 /// What each age has on the disc, for the manifest: its scenes, those play reaches
 /// from first play or a checkpoint's code, and its menus.
-fn ages_json(game: &Game, disc: &Disc, program: &CompiledDisc, report: &Report) -> Json {
+fn ages_json(game: &Game, pruned: &Pruned) -> Json {
+    let (disc, program, report) = (&pruned.disc, &pruned.program, &pruned.report);
     let reached: BTreeSet<SceneId> = report.paths.iter().map(|p| p.scene).collect();
     let mut menus: BTreeMap<SceneId, u64> = BTreeMap::new();
     for (_, m) in program.menus() {
@@ -636,6 +655,18 @@ fn ages_json(game: &Game, disc: &Disc, program: &CompiledDisc, report: &Report) 
                         scenes
                             .iter()
                             .map(|s| menus.get(s).copied().unwrap_or(0))
+                            .sum::<u64>(),
+                    )
+                    .with(
+                        "menus_pruned",
+                        lowering
+                            .disc
+                            .scenes
+                            .iter()
+                            .map(|s| {
+                                let before = pruned.menus_before.get(&s.id).copied().unwrap_or(0);
+                                before as u64 - menus.get(&s.id).copied().unwrap_or(0)
+                            })
                             .sum::<u64>(),
                     )
             })

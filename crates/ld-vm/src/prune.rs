@@ -29,7 +29,9 @@ pub struct Pruned {
     /// The menus left out, over every round: those of looks no play shows, and those
     /// of scenes no play reaches.
     pub menus_pruned: usize,
-
+    /// The number of menus of each scene the first time the disc was compiled, before
+    /// any was left out.
+    pub menus_before: BTreeMap<SceneId, usize>,
     /// The scenes no play reaches, left out of the disc, in ID order.
     pub scenes_pruned: Vec<SceneId>,
     /// The number of times the disc was compiled.
@@ -162,7 +164,8 @@ pub fn exploration_options(
 }
 
 /// Compiles `disc` as [`ld_compile::compile`] does and checks the program with
-/// `options`, the codes of [`checkpoint_codes`] added to those it types, then compiles
+/// `options`, the codes of [`checkpoint_codes`] added to those it types and the state
+/// taken apart as [`exploration_options`] says, then compiles
 /// it again without what the check found no play reaches, until nothing is left out:
 ///
 /// - the looks of a scene that no play shows, while other looks of it are shown
@@ -190,12 +193,12 @@ pub fn compile_pruned(
     let mut keep = KeptLooks::default();
     let mut scenes_pruned = BTreeSet::new();
     let mut first_menus = None;
-
+    let mut menus_before = BTreeMap::new();
     let mut rounds = 0;
     loop {
         rounds += 1;
         let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
-        let mut report = check(&program, &options);
+        let mut report = check(&program, &exploration_options(&disc, limits, &options)?);
         // The bound counts whether or not `options` allows stopping at it.
         let bounded = report
             .findings
@@ -222,6 +225,11 @@ pub fn compile_pruned(
         report.allowed.sort();
         let menus = program.menus().count();
         let first = *first_menus.get_or_insert(menus);
+        if menus_before.is_empty() {
+            for (_, m) in program.menus() {
+                *menus_before.entry(m.scene).or_insert(0) += 1;
+            }
+        }
 
         let unused: BTreeSet<SceneId> = report
             .findings
@@ -268,7 +276,7 @@ pub fn compile_pruned(
                 program,
                 report,
                 menus_pruned: first - menus,
-
+                menus_before,
                 scenes_pruned: scenes_pruned.into_iter().collect(),
                 rounds,
             });
