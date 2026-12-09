@@ -12,6 +12,7 @@
 mod ir;
 mod json;
 mod standard;
+mod state;
 mod validate;
 
 pub use ir::{
@@ -19,4 +20,5 @@ pub use ir::{
     SourceRect, SourceSize,
 };
 pub use standard::{FrameSize, ParseStandardError, Rational, VideoStandard};
+pub use state::{AtEnd, Comparison, Condition, Effect, Life, Variable, VariableId, Variant};
 pub use validate::{Invalid, Problem};
