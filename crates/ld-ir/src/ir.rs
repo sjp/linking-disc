@@ -31,10 +31,32 @@ impl SceneId {
     pub const PAUSE_MENU: SceneId = SceneId(0xffff_ff01);
     /// The scene dispatcher, which goes back to the scene play was in.
     pub const DISPATCHER: SceneId = SceneId(0xffff_ff02);
+    /// The ID of the save code's first symbol, [`SceneId::save_code`].
+    const SAVE_CODE: u32 = 0xffff_ff40;
+    /// The most symbols a save code's IDs leave room for.
+    pub const SAVE_CODE_SYMBOLS: usize = 64;
 
     /// Whether the ID is kept for one of the disc's own screens.
     pub fn is_screen(self) -> bool {
         self >= SceneId::FIRST_SCREEN
+    }
+
+    /// The screens that show symbol `position` (counted from 0) of the save code of
+    /// the state play is in, one for each value, and the commands that work the symbol
+    /// out and show its screen.
+    ///
+    /// # Panics
+    ///
+    /// If `position` is not below [`SceneId::SAVE_CODE_SYMBOLS`].
+    pub fn save_code(position: usize) -> SceneId {
+        assert!(position < SceneId::SAVE_CODE_SYMBOLS, "symbol {position}");
+        SceneId(SceneId::SAVE_CODE + position as u32)
+    }
+
+    /// The symbol of a save code the ID is kept for, counted from 0.
+    fn save_code_position(self) -> Option<u32> {
+        let position = self.0.checked_sub(SceneId::SAVE_CODE)?;
+        ((position as usize) < SceneId::SAVE_CODE_SYMBOLS).then_some(position)
     }
 }
 
@@ -44,6 +66,9 @@ impl fmt::Display for SceneId {
             SceneId::TITLE_MENU => f.write_str("the title menu"),
             SceneId::PAUSE_MENU => f.write_str("the pause menu"),
             SceneId::DISPATCHER => f.write_str("the scene dispatcher"),
+            _ if let Some(position) = self.save_code_position() => {
+                write!(f, "the save code's symbol {}", position + 1)
+            }
             SceneId(id) if self.is_screen() => {
                 write!(f, "screen {}", id - SceneId::FIRST_SCREEN.0)
             }

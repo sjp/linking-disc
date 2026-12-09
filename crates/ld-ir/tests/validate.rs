@@ -1,5 +1,7 @@
 //! Validation: a well-formed disc passes and each problem is reported.
 
+use std::collections::BTreeSet;
+
 use ld_ir::{
     Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
     Invalid, Life, MAX_STATES_CHECKED, MediaKind, MediaRef, Place, Problem, Scene, SceneId,
@@ -100,6 +102,23 @@ fn screen_ids_are_kept_for_the_disc_own_screens() {
     assert_eq!(SceneId::TITLE_MENU.to_string(), "the title menu");
     assert_eq!(SceneId::DISPATCHER.to_string(), "the scene dispatcher");
     assert!(!SceneId(SceneId::FIRST_SCREEN.0 - 1).is_screen());
+}
+
+#[test]
+fn the_save_code_s_symbols_have_ids_of_their_own() {
+    let mut ids = BTreeSet::from([
+        SceneId::TITLE_MENU,
+        SceneId::PAUSE_MENU,
+        SceneId::DISPATCHER,
+    ]);
+    for position in 0..SceneId::SAVE_CODE_SYMBOLS {
+        let id = SceneId::save_code(position);
+        assert!(id.is_screen() && ids.insert(id), "{position}");
+    }
+    assert_eq!(
+        SceneId::save_code(1).to_string(),
+        "the save code's symbol 2"
+    );
 }
 
 #[test]
