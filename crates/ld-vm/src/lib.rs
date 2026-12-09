@@ -14,6 +14,7 @@
 
 mod check;
 mod machine;
+mod prune;
 mod run;
 
 pub use check::{
@@ -21,4 +22,5 @@ pub use check::{
     Report, check,
 };
 pub use machine::{Fault, Key, Origin, ParseKeyError, Registers, State, Vm};
+pub use prune::{Pruned, checkpoint_codes, compile_pruned};
 pub use run::{RunError, Step, Trace, parse_keys};

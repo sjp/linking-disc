@@ -42,8 +42,8 @@ pub use adjacency::{
 pub use limits::{Authoring, Limits};
 pub use nav::NavCommand;
 pub use program::{
-    Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Test,
-    Titleset, compile,
+    Command, CompileError, CompiledDisc, KeptLooks, Menu, MenuButton, MenuRef, Pgc, RemoteKeys,
+    ShownLook, Test, Titleset, compile, compile_keeping,
 };
 pub use registers::{
     Allocation, Field, GPRMS, Gprms, Operand, ProgramRegister, Set, SetOp, allocate,

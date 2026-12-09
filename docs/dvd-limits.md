@@ -545,11 +545,16 @@ by default). Registers can be left untracked (`Options::untracked`): a state tha
 differs from one already visited only in them is not visited again. By default these
 are the two registers a save code is typed into, `g2` and `g3`, since the keypad takes
 32 to the power of the code's length codes: the exploration types one code (the first
-symbol at each step, which is the valid code of the first checkpoint with no progress)
-and the loader's other branches are left to `ld-vm/tests/enter_code.rs`, which types
-every code. Chains of the loader only another code enters are reported as
-`unused_menu`, so pruning those (when unused menus are pruned) would break the codes
-that need them. It reports:
+symbol at each step, which is the valid code of the first checkpoint with no progress),
+and the codes of `Options::codes` besides: on a keypad, values of `g2` and `g3` that a
+prefix of one of those leaves tell states apart. The loader's other branches are left
+to `ld-vm/tests/enter_code.rs`, which types every code. The keypads and the "code not
+recognised" screen are explored once, whatever the game state they are entered in
+(`Options::keypad_once`, on by default): typing reads no register of the game, and
+backing out goes back to a state already visited, so only `g2` and `g3` tell states
+apart there. Otherwise the keypads (34 buttons each, one more keypad than the code has
+symbols) are visited again for every state the Title key is pressed in; on the
+synthetic disc with save codes, that is over four times the states. It reports:
 
 | Finding | Meaning |
 |---|---|
@@ -566,7 +571,29 @@ that need them. It reports:
 | `overflow` | Register arithmetic stops at an end of the range or divides by 0; the compiled program never means to. |
 | `state_bound` | The exploration stopped at its bound, so states may be missing. |
 
-Menus of scenes listed as end screens may have no way out. Each kind can be allowed,
+Menus of scenes listed as end screens may have no way out.
+
+### Pruning the menus no play reaches
+
+The compiler makes a menu for every look a scene's conditions can give, whether or
+not play gives it. `ld_vm::compile_pruned` compiles the disc, checks it with the codes
+of every checkpoint (with each progress variable at its initial value) added to those
+the exploration types, and compiles it again (`ld_compile::compile_keeping`) without
+what the check found no play reaches, until nothing more is left out:
+
+- a scene's looks no play shows while it shows others (`unused_menu`): the scene makes
+  menus only for the looks shown, and its chains pick among those;
+- the scenes no play reaches at all (`unreachable_menu`), other than the entry and the
+  checkpoints, with the buttons that lead to them (shown only in looks no play shows).
+
+This leaves the program the same in every state play gives. The disc's own screens
+(the code and pages screens, the keypads and the loader) are kept whole, as their menus
+follow from codes and pages the exploration samples, and so are a scene's chains of
+commands that no play enters (the far ends of tests that never pass, which go with the
+looks): their `unused_menu` findings are reported as allowed. If the exploration stops
+at its bound, nothing is pruned, and the `unused_menu` and `unreachable_menu` findings
+are reported as allowed, since states may be missing. `build` compiles a disc with
+state this way. Each kind can be allowed,
 which reports its findings apart without failing the checks. The report also gives the
 shortest key sequence to each menu, ending with the registers it leaves (for a program
 that uses any), as JSON or as one line per menu

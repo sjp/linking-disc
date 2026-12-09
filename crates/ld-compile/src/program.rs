@@ -394,6 +394,46 @@ pub fn compile(
     standard: VideoStandard,
     limits: &Limits,
 ) -> Result<CompiledDisc, CompileError> {
+    compile_keeping(disc, overrides, standard, limits, &KeptLooks::default())
+}
+
+/// The looks of the disc's scenes to make menus for, by scene: a scene listed makes
+/// menus only for the looks listed (or for every look, if none of them is one it can
+/// have); any other scene makes a menu for every look. Pruning the looks no play
+/// reaches, which `ld-vm`'s exploration finds, leaves the program the same in every
+/// state play gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptLooks(pub BTreeMap<SceneId, BTreeSet<ShownLook>>);
+
+/// What one menu of a scene shows: the still, and the IR buttons shown, in button
+/// number order.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct ShownLook {
+    /// The still.
+    pub still: MediaRef,
+    /// The IR buttons shown, in button number order.
+    pub buttons: Vec<ButtonId>,
+}
+
+impl ShownLook {
+    /// What `menu` shows, if it shows a still.
+    pub fn of(menu: &Menu) -> Option<ShownLook> {
+        menu.still.map(|still| ShownLook {
+            still,
+            buttons: menu.buttons.iter().map(|b| b.source).collect(),
+        })
+    }
+}
+
+/// [`compile`], making menus only for the looks of the disc's scenes that `keep`
+/// lists.
+pub fn compile_keeping(
+    disc: &Disc,
+    overrides: &AdjacencyOverrides,
+    standard: VideoStandard,
+    limits: &Limits,
+    keep: &KeptLooks,
+) -> Result<CompiledDisc, CompileError> {
     disc.validate()?;
     for scene in &disc.scenes {
         if scene.buttons.len() > limits.buttons_per_menu {
@@ -492,6 +532,7 @@ pub fn compile(
             scene_overrides,
             &geometry,
             number,
+            keep.0.get(&scene.id),
         )?);
     }
     for scene in &screen_scenes {
@@ -796,7 +837,7 @@ fn screen_menus_with<'a>(
     })?;
     let layout = layout_with(scene, overrides)?;
     SceneMenus::build(
-        scene, disc, code, limits, &layout, overrides, &geometry, None,
+        scene, disc, code, limits, &layout, overrides, &geometry, None, None,
     )
 }
 

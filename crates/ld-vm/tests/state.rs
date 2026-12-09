@@ -14,7 +14,7 @@ use ld_ir::{
     SourceRect, SourceSize, Variable, Variant, VideoStandard,
 };
 use ld_testkit::state::{LEVER, Model, stateful_disc, still};
-use ld_vm::{Finding, FindingKind, Key, Options, Registers, State, Vm, check};
+use ld_vm::{Finding, FindingKind, Key, Options, Registers, State, Vm, check, compile_pruned};
 
 fn program(disc: &Disc, limits: &Limits) -> CompiledDisc {
     compile(
@@ -183,6 +183,38 @@ fn the_checks_pass_but_for_menus_no_play_uses() {
             ),
             "{text}"
         );
+    }
+}
+
+#[test]
+fn pruning_leaves_out_the_look_no_play_shows() {
+    let disc = stateful_disc();
+    for limits in all_limits() {
+        let full = program(&disc, &limits);
+        let pruned = compile_pruned(
+            &disc,
+            &AdjacencyOverrides::default(),
+            VideoStandard::Pal,
+            &limits,
+            &Options::default(),
+        )
+        .unwrap();
+        assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+        assert!(pruned.scenes_pruned.is_empty());
+        assert_eq!(pruned.disc, disc);
+        let looks = |p: &CompiledDisc| p.menus().filter(|(_, m)| m.still.is_some()).count();
+        assert_eq!(looks(&pruned.program), looks(&full) - 1, "{limits:?}");
+        assert!(!pruned.program.menus().any(|(_, m)| m.scene == SceneId(20)
+            && m.still == Some(still(21))
+            && m.buttons.len() == 3));
+        assert!(pruned.menus_pruned >= 1);
+        assert_eq!(pruned.rounds, 2);
+        // The pruned program plays as the IR says from every state play reaches.
+        let vm = Vm::new(&pruned.program);
+        for state in reachable(&vm) {
+            let menu = pruned.program.menu(state.menu).unwrap();
+            assert!(menu.still.is_some());
+        }
     }
 }
 

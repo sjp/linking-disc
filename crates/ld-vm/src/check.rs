@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::str::FromStr;
 
+use ld_compile::enter_code::{ACCUMULATORS, typed_words};
+use ld_compile::savecode::SYMBOLS_PER_WORD;
 use ld_compile::{Command, CompiledDisc, GPRMS, Gprms, Menu, MenuRef, ProgramRegister};
 use ld_ir::{ButtonId, MediaRef, SceneId};
 use serde::Serialize;
@@ -333,6 +335,18 @@ pub struct Options {
     /// ([`ProgramRegister::SaveCode`] and [`ProgramRegister::SaveCodeRest`]), as the codes a keypad can take are far too many to try one
     /// by one: the exploration types one code at each step of the keypad.
     pub untracked: Gprms,
+    /// Codes the exploration types besides the one it samples, each as the values of
+    /// its symbols: on the keypads, the values of the save code's registers that a
+    /// prefix of one of these leaves tell states apart. One code for each checkpoint
+    /// reaches every checkpoint.
+    pub codes: Vec<Vec<u8>>,
+    /// Whether the keypads and the "code not recognised" screen are explored once,
+    /// whatever the game state they are entered in: typing a code reads no register
+    /// of the game, and backing out goes back to a state already visited, so the
+    /// game's registers do not tell states apart there (the save code's registers do,
+    /// as above). Otherwise each is explored once for every state the Title key is
+    /// pressed in.
+    pub keypad_once: bool,
 }
 
 /// The registers a save code is typed into.
@@ -349,6 +363,8 @@ impl Default for Options {
             allow: BTreeSet::new(),
             max_states: DEFAULT_MAX_STATES,
             untracked: accumulators(),
+            codes: Vec::new(),
+            keypad_once: true,
         }
     }
 }
@@ -720,15 +736,56 @@ impl Explored {
 /// run past their end, entry loops, reads of unwritten registers and overflows.
 fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Explored {
     let max_states = options.max_states;
+    let disc = vm.disc();
+    // The keypads, by menu, with the number of symbols typed on each, and the "code
+    // not recognised" screen's menus (`None`).
+    let typing: BTreeMap<MenuRef, Option<usize>> = disc
+        .menus()
+        .filter_map(|(at, m)| {
+            let typed = (0..=SceneId::SAVE_CODE_SYMBOLS).find(|&t| SceneId::keypad(t) == m.scene);
+            (typed.is_some() || m.scene == SceneId::CODE_NOT_RECOGNISED).then_some((at, typed))
+        })
+        .collect();
+    // The words a prefix of each code given leaves in the save code's registers.
+    let prefixes: BTreeSet<(usize, [u16; ACCUMULATORS.len()])> = options
+        .codes
+        .iter()
+        .flat_map(|code| (0..=code.len()).map(move |t| (t, typed_words(&code[..t]))))
+        .collect();
+    let accumulators = ACCUMULATORS.map(|r| usize::from(r.gprm()));
     // The state as the exploration tells it apart from others: untracked registers
-    // at 0 (but whether they were written, kept).
+    // at 0 (but whether they were written, kept), and on the keypads, if they are
+    // explored once, every register but the save code's at 0, and those at 0 unless
+    // they hold a prefix of a code given.
     let tracked = |mut state: State| {
+        let gprms = &mut state.registers.gprms;
+        let typed = typing.get(&state.menu);
+        let words = typed.copied().flatten().map(|t| {
+            let mut words = accumulators.map(|g| gprms[g]);
+            for (w, word) in words.iter_mut().enumerate() {
+                if t <= w * SYMBOLS_PER_WORD {
+                    *word = 0;
+                }
+            }
+            (t, words)
+        });
+        let keep = words.filter(|w| prefixes.contains(w));
+        if options.keypad_once && typed.is_some() {
+            for (g, value) in gprms.iter_mut().enumerate() {
+                if !accumulators.contains(&g) {
+                    *value = 0;
+                }
+            }
+        }
         for g in options.untracked.iter() {
-            state.registers.gprms[usize::from(g)] = 0;
+            let g = usize::from(g);
+            gprms[g] = match (&keep, accumulators.iter().position(|&a| a == g)) {
+                (Some((_, words)), Some(w)) => words[w],
+                _ => 0,
+            };
         }
         state
     };
-    let disc = vm.disc();
     let mut entered = BTreeSet::new();
     let mut noted = BTreeSet::new();
     let mut note = |n: Note| match n {

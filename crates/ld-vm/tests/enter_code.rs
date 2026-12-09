@@ -14,7 +14,7 @@ use ld_compile::{
 };
 use ld_ir::{ButtonId, Disc, Life, SceneId, VideoStandard};
 use ld_testkit::state::{Model, checkpointed_disc};
-use ld_vm::{FindingKind, Key, Options, State, Vm, check};
+use ld_vm::{FindingKind, Key, Options, Report, State, Vm, check, checkpoint_codes};
 
 fn disc() -> Disc {
     let disc = checkpointed_disc();
@@ -346,4 +346,46 @@ fn the_checks_pass_and_the_loader_s_cost_is_small() {
             );
         }
     }
+}
+
+#[test]
+fn the_codes_given_reach_checkpoints_play_does_not() {
+    let mut disc = disc();
+    // The stair only by a code: the hall's button to it goes.
+    let hall = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(10))
+        .unwrap();
+    hall.buttons.retain(|b| b.action.go_to != Some(SceneId(30)));
+    disc.validate().unwrap();
+    let program = program(&disc, &Limits::NATIVE);
+    let stair = |r: &Report| r.paths.iter().any(|p| p.scene == SceneId(30));
+    let sampled = check(&program, &Options::default());
+    assert!(!stair(&sampled));
+    let codes = checkpoint_codes(&disc);
+    assert_eq!(codes.len(), 2);
+    let report = check(
+        &program,
+        &Options {
+            codes,
+            ..Options::default()
+        },
+    );
+    assert!(stair(&report));
+    // The keypads explored once rather than for every state Title is pressed in.
+    let every = check(
+        &program,
+        &Options {
+            keypad_once: false,
+            ..Options::default()
+        },
+    );
+    assert!(
+        sampled.states * 4 < every.states,
+        "{} {}",
+        sampled.states,
+        every.states
+    );
+    assert_eq!(sampled.paths.len(), every.paths.len());
 }

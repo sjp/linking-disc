@@ -79,6 +79,19 @@ pub const ACCUMULATORS: [ProgramRegister; 2] =
 /// The most symbols a code can have to be entered: a word in each accumulator.
 pub const MAX_SYMBOLS: usize = ACCUMULATORS.len() * SYMBOLS_PER_WORD;
 
+/// The values the keypads leave in [`ACCUMULATORS`] once the symbols `typed`, at
+/// most [`MAX_SYMBOLS`], are typed, first word first: each word the symbols typed into
+/// it, the first the most significant; a word no symbol is typed into yet is 0 (the
+/// register keeps whatever it held).
+pub fn typed_words(typed: &[u8]) -> [u16; ACCUMULATORS.len()] {
+    let mut words = [0u16; ACCUMULATORS.len()];
+    for (i, &v) in typed.iter().enumerate() {
+        let word = &mut words[i / SYMBOLS_PER_WORD];
+        *word = *word * 32 + u16::from(v);
+    }
+    words
+}
+
 /// The keypad button of the symbol with value `value`: its value is its ID.
 pub fn symbol_button(value: u8) -> ButtonId {
     ButtonId(u32::from(value))

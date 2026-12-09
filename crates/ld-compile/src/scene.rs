@@ -14,7 +14,7 @@ use ld_media::FrameGeometry;
 use crate::adjacency::{Adjacency, Direction, Links, SceneOverrides, layout_with};
 use crate::code::Code;
 use crate::limits::{Limits, menu_commands};
-use crate::program::{Command, CompileError, Menu, MenuButton, MenuRef, Pgc};
+use crate::program::{Command, CompileError, Menu, MenuButton, MenuRef, Pgc, ShownLook};
 use crate::registers::{ProgramRegister, Set, SetOp};
 
 /// The provisional titleset of a jump to one of the scene's own menus.
@@ -72,7 +72,8 @@ impl<'a> SceneMenus<'a> {
     /// disc), laid out from `full` (the layout of all its buttons) with `overrides`
     /// and `geometry`. With a `number`, each look's menu first stores it in the scene
     /// register (`g0`), and the scene has a [`resume`](Self::resume) menu that does
-    /// not run `on_enter`.
+    /// not run `on_enter`. With `keep`, only the looks it lists have menus, unless it
+    /// lists none the scene can have.
     #[allow(
         clippy::too_many_arguments,
         reason = "each is one input of the scene's menus"
@@ -86,8 +87,31 @@ impl<'a> SceneMenus<'a> {
         overrides: &SceneOverrides,
         geometry: &FrameGeometry,
         number: Option<u16>,
+        keep: Option<&BTreeSet<ShownLook>>,
     ) -> Result<Self, CompileError> {
-        let looks = looks(scene, disc)?;
+        let mut looks = looks(scene, disc)?;
+        if let Some(keep) = keep {
+            let shows = |look: &Look| ShownLook {
+                still: look
+                    .variant
+                    .map_or(scene.still, |v| scene.variants[v].still),
+                buttons: scene
+                    .buttons
+                    .iter()
+                    .zip(&look.shown)
+                    .filter(|&(_, &s)| s)
+                    .map(|(b, _)| b.id)
+                    .collect(),
+            };
+            let kept: Vec<Look> = looks
+                .iter()
+                .filter(|l| keep.contains(&shows(l)))
+                .cloned()
+                .collect();
+            if !kept.is_empty() {
+                looks = kept;
+            }
+        }
         let mut built = SceneMenus {
             scene,
             disc,
