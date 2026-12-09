@@ -13,9 +13,14 @@
 //! left by the program's own ([`ProgramRegister`]) and the backend's
 //! ([`Limits::reserved_gprms`]), and gives each a [`Field`] whose helpers read and
 //! write it with register arithmetic ([`Set`]).
+//!
+//! [`nav`] is the DVD VM's instruction set, [`NavCommand`], and its 8-byte encoding,
+//! shared by every backend that writes navigation commands and every tool that reads
+//! them back.
 
 mod adjacency;
 mod limits;
+pub mod nav;
 mod program;
 mod registers;
 
@@ -24,6 +29,7 @@ pub use adjacency::{
     layout_disc, layout_with,
 };
 pub use limits::Limits;
+pub use nav::NavCommand;
 pub use program::{
     Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Titleset,
     compile,
