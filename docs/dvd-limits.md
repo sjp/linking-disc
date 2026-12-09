@@ -115,6 +115,20 @@ titleset it can only reach the titleset's entry menus, not a menu by number
 video manager and the target titleset's root menu, which dispatch on registers.
 dvdauthor's jumppad does this with `g13`–`g15`.
 
+### Navigation commands
+
+`ld_compile::nav` is the one definition of the VM's instruction set used by the native
+backend and by anything that reads its commands back: a `NavCommand` is an
+`Instruction` (no-op, `goto`, `break`, exit, links within the domain, `JumpTT`,
+`JumpVTS_TT`, `JumpVTS_PTT`, `JumpSS` and `CallSS` to another domain, selecting a
+button, and the register arithmetic of `Set`) with an optional condition comparing a
+register with a register or a constant. `encode` gives its 8 bytes as the VM reads them
+([VM instructions][vmi]) and `decode` reads them back. Where a condition goes depends
+on the instruction: jumps, calls and button selection can only compare two registers,
+and a register set compares into a different byte from links. Random numbers, the
+system registers other than the selected button, and the combined set-and-link forms
+are not modelled.
+
 ### Counting commands
 
 How many commands a program chain holds depends on the backend. The compiler counts

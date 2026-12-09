@@ -4,7 +4,9 @@
 into a `VIDEO_TS` directory. The build goes through the `Backend` trait;
 `DvdauthorBackend`, the only implementation for now, uses the pinned `ffmpeg`, `spumux`
 and `dvdauthor`. Everything dvdauthor-specific stays in that crate, so a native writer
-can replace it without touching the stages above.
+can replace it without touching the stages above. The first part of that writer, for
+the IFO files, is described [below](#the-native-ifo-writer); the build does not use it
+yet.
 
 ## Steps
 
@@ -65,6 +67,63 @@ and the ignored `ld-dvd/tests/real_author.rs`). Nothing had to be fixed:
 The 240 menus of Myst Island in three titlesets give a `VIDEO_TS` of 18,087,936 bytes
 for PAL and 16,357,376 bytes for NTSC, almost all of it the menu VOBs
 (`VTS_0n_0.VOB`).
+
+## The native IFO writer
+
+dvdauthor addresses at most 99 menus per titleset (dvd-limits.md), and the game needs
+far more ([decision 0003](decisions/0003-reachable-variants.md)). `ld_dvd::ifo` writes
+the IFOs and BUPs itself, from a `VideoTsLayout`: the first-play commands, the video
+manager's menus, and for each titleset a menu domain and a title domain, each a list
+of program chains with their pre, post and cell commands and cells, and where each cell
+and VOBU of the domain's VOB starts and ends. It writes no VOB; the muxer reports the
+addresses.
+
+- **Tables.** The video manager: its management table with the first-play chain at
+  byte `0x400`, the title search pointers, the menu chains in one language unit
+  (English), the titleset attributes, and an empty cell address table and VOBU map, as
+  it has no VOB. Each titleset: its management table, one chapter per title, the title
+  chains, the menu chains in one language unit, time maps (one per title, without
+  entries: titles are placeholders shorter than a second), and the cell address tables
+  and VOBU maps of both VOBs. Every table starts on a sector, in dvdauthor's order.
+  A BUP is its IFO's bytes.
+- **Limits.** Up to 32,767 program chains per domain (`LinkPGCN` numbers them with 15
+  bits), 128 commands and 255 cells per chain, 99 titlesets and 99 titles. Each cell is
+  a program. Video is MPEG-2 4:3 in the disc's standard, with at most one AC-3 stereo
+  stream and one subpicture stream per domain. Anything outside these, or a cell that
+  does not fit its VOB and VOBUs, is a `LayoutError`.
+- **Commands** are encoded by `ld_compile::nav` ([dvd-limits.md](dvd-limits.md#navigation-commands)),
+  the instruction set's one definition; `ld_dvd::ifo::read` decodes them with it when
+  it reads IFOs back.
+- **Determinism.** The bytes depend on the layout alone; the provider identifier is
+  `linking-disc`.
+
+`ld_dvd::native_layout` lays a `CompiledDisc` out for the writer, given each menu's
+and each title's VOB addresses and highlight palette, and gives the one-instruction
+command of every button for the NAV packs. Menu `m` of a titleset is its menu chain
+`m`, which selects the default button, runs the pre commands, shows its one cell (the
+menu's whole VOB) until a button is activated, and runs its post commands; the root
+menu (the Menu key) and the video manager's title menu (the Title key) follow, as with
+dvdauthor, and each titleset has one placeholder title that plays its VOB and calls the
+root menu. A jump within a titleset is one `LinkPGCN`. Without registers, a jump to
+another domain can only go where the remote keys go: from first play or the title menu
+to the Menu key's menu through its titleset's root menu, and from a titleset to the
+Title key's menu through the title menu. Other jumps between titlesets are refused
+until the compiler lays the program out for the native backend with a dispatcher on
+registers.
+
+**Checks.** `ld-dvd/tests/ifo.rs` checks the tables byte by byte on a synthetic layout
+of 150 menus in one titleset, and that reading the IFOs back gives the layout.
+`ld-dvd/tests/author.rs` reads dvdauthor's IFOs of the synthetic test disc and writes
+them again: the titleset IFOs come out byte for byte the same. In the video manager's,
+dvdauthor declares a menu VOB it never writes (sectors that genisoimage fills with
+padding) with video attributes of its own, which moves the start of every titleset;
+everything else is the same. A test program driving libdvdnav 6.1.1 and libdvdread
+6.1.3 on the 150 menus of the ring in `ld-dvd/tests/native.rs`, each VOB two sectors (a
+NAV pack holding the button commands and a padding pack), opened every IFO without a
+warning, started on menu 1, went forward through all 150 menus and back, and followed
+the Menu and Title keys to the entry menu. With 12,000 menus in one titleset it played
+alike, but libdvdread warns of a program chain table of 10,000 chains or more
+(`nr_of_pgci_srp < 10000`), a limit of its own and not the specification's.
 
 ## The build command
 
