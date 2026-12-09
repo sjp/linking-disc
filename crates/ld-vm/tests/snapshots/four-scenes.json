@@ -47,5 +47,6 @@
   "start": {
     "menu": 1,
     "titleset": 1
-  }
+  },
+  "states": 7
 }

@@ -509,6 +509,7 @@ dependencies = [
  "ld-media",
  "ld-mohawk",
  "ld-myst",
+ "ld-testkit",
  "serde",
  "serde_json",
  "thiserror",

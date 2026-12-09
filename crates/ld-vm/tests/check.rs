@@ -12,7 +12,7 @@ use ld_ir::{
     SourceRect, SourceSize, VideoStandard,
 };
 use ld_media::OutputRect;
-use ld_vm::{Fault, Finding, FindingKind, Key, Link, Options, Origin, State, Vm, check};
+use ld_vm::{Fault, Finding, FindingKind, Key, Link, Options, Origin, Registers, State, Vm, check};
 
 fn at(titleset: u32, menu: u32) -> MenuRef {
     MenuRef { titleset, menu }
@@ -112,7 +112,8 @@ fn keys_move_the_selection_and_jump() {
         start,
         State {
             menu: at(1, 1),
-            button: 1
+            button: 1,
+            registers: Registers::default(),
         }
     );
     let down = vm.press(start, Key::Down).unwrap();
@@ -124,7 +125,8 @@ fn keys_move_the_selection_and_jump() {
         second,
         State {
             menu: at(1, 2),
-            button: 1
+            button: 1,
+            registers: Registers::default(),
         }
     );
     assert_eq!(vm.press(second, Key::Title).unwrap(), start);
@@ -144,7 +146,8 @@ fn a_menu_without_buttons_answers_only_the_remote_keys() {
         end,
         State {
             menu: at(1, 2),
-            button: 0
+            button: 0,
+            registers: Registers::default(),
         }
     );
     for key in [
@@ -169,7 +172,10 @@ fn pre_commands_jump_before_the_menu_is_shown() {
     ]]);
     d.titlesets[0].menus[1].pre = vec![jump(at(1, 3))];
     let vm = Vm::new(&d);
-    assert_eq!(vm.enter(at(1, 2)).unwrap().menu, at(1, 3));
+    assert_eq!(
+        vm.enter(Registers::default(), at(1, 2)).unwrap().menu,
+        at(1, 3)
+    );
 }
 
 #[test]
@@ -238,7 +244,7 @@ fn a_jump_to_a_missing_menu_is_a_dangling_command() {
         ]
     );
     let vm = Vm::new(&d);
-    let second = vm.enter(at(2, 1)).unwrap();
+    let second = vm.enter(Registers::default(), at(2, 1)).unwrap();
     assert_eq!(
         vm.press(second, Key::Enter),
         Err(Fault::NoSuchMenu(at(2, 2)))
@@ -289,7 +295,10 @@ fn pre_commands_that_jump_in_a_circle_are_a_jump_loop() {
     ]]);
     d.titlesets[0].menus[1].pre = vec![jump(at(1, 3))];
     d.titlesets[0].menus[2].pre = vec![jump(at(1, 2))];
-    assert_eq!(Vm::new(&d).enter(at(1, 2)), Err(Fault::JumpLoop(at(1, 2))));
+    assert_eq!(
+        Vm::new(&d).enter(Registers::default(), at(1, 2)),
+        Err(Fault::JumpLoop(at(1, 2)))
+    );
     let jump_loop = |m, s| Finding::JumpLoop {
         menu: at(1, m),
         scene: SceneId(s),

@@ -1,10 +1,11 @@
-//! The state machine: which menu is shown, which button is selected, and what each key
-//! of the remote does.
+//! The state machine: which menu is shown, which button is selected, what the general
+//! parameter registers hold, and what each key of the remote does.
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::str::FromStr;
 
-use ld_compile::{Command, CompiledDisc, MenuRef};
+use ld_compile::{Command, CompiledDisc, GPRMS, MenuRef, Operand, ProgramRegister, Set, SetOp};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -67,13 +68,95 @@ impl fmt::Display for Key {
     }
 }
 
-/// Where the player is: the menu shown and the button selected on it.
+/// A word that is not the name of a [`Key`].
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("unknown key `{0}`")]
+pub struct ParseKeyError(pub String);
+
+impl FromStr for Key {
+    type Err = ParseKeyError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Key::ALL
+            .into_iter()
+            .find(|k| k.name() == s)
+            .ok_or_else(|| ParseKeyError(s.to_owned()))
+    }
+}
+
+/// The general parameter registers (GPRMs) of the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct Registers {
+    /// The value of each register, `g0` first.
+    pub gprms: [u16; GPRMS as usize],
+    /// The registers that hold a value the program gave them, as bits (bit `n` for
+    /// `gn`): those written since play started, and those it keeps game state in,
+    /// which start at 0 by design.
+    pub written: u16,
+}
+
+impl Registers {
+    /// The value of register `gprm`.
+    pub fn get(&self, gprm: u8) -> u16 {
+        self.gprms[usize::from(gprm)]
+    }
+
+    fn is_written(&self, gprm: u8) -> bool {
+        self.written & (1 << gprm) != 0
+    }
+}
+
+/// Where the player is: the menu shown, the button selected on it, and the registers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct State {
     /// The menu shown.
     pub menu: MenuRef,
     /// The number of the selected button, or 0 on a menu without buttons.
     pub button: u32,
+    /// The registers.
+    pub registers: Registers,
+}
+
+/// Where a command is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum Origin {
+    /// The first-play commands.
+    FirstPlay,
+    /// A key of the remote that works everywhere.
+    Remote {
+        /// The key.
+        key: Key,
+    },
+    /// The commands run on entering a menu.
+    Pre {
+        /// The menu.
+        menu: MenuRef,
+    },
+    /// The commands run after a menu's still ends.
+    Post {
+        /// The menu.
+        menu: MenuRef,
+    },
+    /// A button's commands.
+    Button {
+        /// The menu.
+        menu: MenuRef,
+        /// The button's number.
+        button: u32,
+    },
+}
+
+impl fmt::Display for Origin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Origin::FirstPlay => f.write_str("first play"),
+            Origin::Remote { key } => write!(f, "the {key} key"),
+            Origin::Pre { menu } => write!(f, "the pre commands of {menu}"),
+            Origin::Post { menu } => write!(f, "the post commands of {menu}"),
+            Origin::Button { menu, button } => write!(f, "button {button} of {menu}"),
+        }
+    }
 }
 
 /// Why the machine cannot go on.
@@ -93,21 +176,49 @@ pub enum Fault {
         /// The missing button's number.
         number: u32,
     },
-    /// A chain of commands only ends without a jump, so there is nothing to show.
-    #[error("{0} has no still, and its commands jump nowhere")]
+    /// The pre commands of a chain of commands only run past its end without a jump,
+    /// so there is nothing to show.
+    #[error("{0} has no still, and its commands run past its end without a jump")]
     NoStill(MenuRef),
-    /// The commands run on entering menus jump round in a circle, so none is ever shown.
+    /// The commands run on entering menus jump round in a circle, registers and all,
+    /// so none is ever shown.
     #[error("the commands run on entering {0} jump round in a circle")]
     JumpLoop(MenuRef),
 }
 
+/// Something the machine saw while running commands that does not stop it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Note {
+    /// A command read a register the program never gave a value.
+    UnwrittenRead {
+        from: Origin,
+        command: usize,
+        gprm: u8,
+    },
+    /// Register arithmetic left the range 0 to `0xffff`, or divided by 0.
+    Overflow {
+        from: Origin,
+        command: usize,
+        gprm: u8,
+    },
+    /// The machine entered a menu, shown or not.
+    Entered(MenuRef),
+}
+
+/// The most menus entered one after another by pre commands before the machine gives
+/// up on them as a loop.
+const MAX_CHAIN: usize = 1 << 16;
+
 /// Runs the menu program of a compiled disc, one key press at a time.
 ///
-/// Entering a menu runs its pre commands; if one jumps, the jump is taken at once and
-/// the menu is never shown. Otherwise the menu's still is shown with its default
-/// button selected; a menu without buttons is shown with none selected, and only the
-/// Title, Menu and Return keys do anything there. Stills never end, so post commands never run. Of a command list,
-/// only the first jump matters: it leaves the program chain.
+/// The player starts with every register at 0 (the DVD-Video specification gives
+/// general parameters the value 0 when play starts). Entering a menu runs its pre
+/// commands; if one jumps, the jump is taken at once and the menu is never shown.
+/// Otherwise the menu's still is shown with its default button selected; a menu
+/// without buttons is shown with none selected, and only the Title, Menu and Return
+/// keys do anything there. Stills never end, so post commands never run. A list of
+/// commands runs in order until a jump leaves the program chain; one that ends without
+/// a jump leaves the menu shown, with whatever its register commands changed.
 #[derive(Clone, Copy, Debug)]
 pub struct Vm<'a> {
     disc: &'a CompiledDisc,
@@ -124,26 +235,65 @@ impl<'a> Vm<'a> {
         self.disc
     }
 
+    /// The registers when the disc is inserted: every one 0, and those the program
+    /// keeps game state in counted as written, as the program relies on them starting
+    /// at 0.
+    pub fn power_on(&self) -> Registers {
+        let program = ProgramRegister::all();
+        let written = self
+            .disc
+            .gprms_used
+            .iter()
+            .filter(|&&g| !program.contains(g))
+            .fold(0, |bits, &g| bits | 1 << g);
+        Registers {
+            gprms: [0; GPRMS as usize],
+            written,
+        }
+    }
+
     /// The state after the disc is inserted: the first-play commands have run.
     pub fn start(&self) -> Result<State, Fault> {
-        self.run(&self.disc.first_play)
-            .unwrap_or(Err(Fault::NoStart))
+        self.start_noting(&mut |_| {})
+    }
+
+    pub(crate) fn start_noting(&self, note: &mut dyn FnMut(Note)) -> Result<State, Fault> {
+        let mut registers = self.power_on();
+        match self.execute(
+            Origin::FirstPlay,
+            &self.disc.first_play,
+            &mut registers,
+            note,
+        ) {
+            Some(at) => self.enter_noting(registers, at, note),
+            None => Err(Fault::NoStart),
+        }
     }
 
     /// The state after `key` is pressed in `state`. A key that does nothing leaves the
     /// state as it is.
     pub fn press(&self, state: State, key: Key) -> Result<State, Fault> {
+        self.press_noting(state, key, &mut |_| {})
+    }
+
+    pub(crate) fn press_noting(
+        &self,
+        state: State,
+        key: Key,
+        note: &mut dyn FnMut(Note),
+    ) -> Result<State, Fault> {
         let menu = self
             .disc
             .menu(state.menu)
             .ok_or(Fault::NoSuchMenu(state.menu))?;
-        let remote = |command: Option<Command>| {
-            command.map_or(Ok(state), |c| self.run(&[c]).unwrap_or(Ok(state)))
+        let remote = |command: Option<Command>, note: &mut dyn FnMut(Note)| match command {
+            Some(c) => self.follow(state, Origin::Remote { key }, &[c], note),
+            None => Ok(state),
         };
         match key {
-            Key::Title => return remote(self.disc.remote.title),
-            Key::Menu => return remote(self.disc.remote.menu),
-            Key::Return => return remote(self.disc.remote.r#return),
+            Key::Title => return remote(self.disc.remote.title, note),
+            Key::Menu => return remote(self.disc.remote.menu, note),
+            Key::Return => return remote(self.disc.remote.r#return, note),
             _ if menu.buttons.is_empty() => return Ok(state),
             _ => {}
         }
@@ -154,8 +304,8 @@ impl<'a> Vm<'a> {
         let select = |number: u32| {
             menu.button(number)
                 .map(|_| State {
-                    menu: state.menu,
                     button: number,
+                    ..state
                 })
                 .ok_or(Fault::NoSuchButton {
                     menu: state.menu,
@@ -167,35 +317,64 @@ impl<'a> Vm<'a> {
             Key::Down => select(button.down),
             Key::Left => select(button.left),
             Key::Right => select(button.right),
-            Key::Enter => self.run(&button.commands()).unwrap_or(Ok(state)),
+            Key::Enter => {
+                let from = Origin::Button {
+                    menu: state.menu,
+                    button: state.button,
+                };
+                self.follow(state, from, &button.commands(), note)
+            }
             Key::Title | Key::Menu | Key::Return => unreachable!("remote keys are handled above"),
         }
     }
 
-    /// The state after `commands` run, or `None` if they jump nowhere.
-    pub fn execute(&self, commands: &[Command]) -> Option<Result<State, Fault>> {
-        self.run(commands)
+    /// Runs `commands` from `from` in `state`: the menu their jump leads to, or `state`
+    /// with the registers they changed if they end without one.
+    fn follow(
+        &self,
+        state: State,
+        from: Origin,
+        commands: &[Command],
+        note: &mut dyn FnMut(Note),
+    ) -> Result<State, Fault> {
+        let mut registers = state.registers;
+        match self.execute(from, commands, &mut registers, note) {
+            Some(at) => self.enter_noting(registers, at, note),
+            None => Ok(State { registers, ..state }),
+        }
     }
 
-    /// The state after jumping to the menu `at`: the menu its pre commands lead to,
-    /// with that menu's default button selected.
-    pub fn enter(&self, at: MenuRef) -> Result<State, Fault> {
-        let mut seen = BTreeSet::from([at]);
+    /// The state after jumping to the menu `at` with `registers`: the menu its pre
+    /// commands lead to, with that menu's default button selected.
+    pub fn enter(&self, registers: Registers, at: MenuRef) -> Result<State, Fault> {
+        self.enter_noting(registers, at, &mut |_| {})
+    }
+
+    pub(crate) fn enter_noting(
+        &self,
+        mut registers: Registers,
+        at: MenuRef,
+        note: &mut dyn FnMut(Note),
+    ) -> Result<State, Fault> {
+        // A chain may come back to a menu with other values in the registers (to count
+        // something round, say); only the same menu with the same registers is a loop.
+        let mut seen = BTreeSet::new();
         let mut current = at;
         loop {
+            if !seen.insert((current, registers)) || seen.len() > MAX_CHAIN {
+                return Err(Fault::JumpLoop(at));
+            }
             let menu = self.disc.menu(current).ok_or(Fault::NoSuchMenu(current))?;
-            match first_jump(&menu.pre) {
-                Some(next) => {
-                    if !seen.insert(next) {
-                        return Err(Fault::JumpLoop(at));
-                    }
-                    current = next;
-                }
+            note(Note::Entered(current));
+            let from = Origin::Pre { menu: current };
+            match self.execute(from, &menu.pre, &mut registers, note) {
+                Some(next) => current = next,
                 None if menu.still.is_none() => return Err(Fault::NoStill(current)),
                 None if menu.buttons.is_empty() => {
                     return Ok(State {
                         menu: current,
                         button: 0,
+                        registers,
                     });
                 }
                 None => {
@@ -204,6 +383,7 @@ impl<'a> Vm<'a> {
                         .map(|_| State {
                             menu: current,
                             button: menu.default_button,
+                            registers,
                         })
                         .ok_or(Fault::NoSuchButton {
                             menu: current,
@@ -214,24 +394,95 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// Runs `commands` in order: `None` if none of them jumps.
-    fn run(&self, commands: &[Command]) -> Option<Result<State, Fault>> {
-        first_jump(commands).map(|at| self.enter(at))
+    /// Runs `commands` from `from` on `registers` until one jumps: the menu it jumps
+    /// to, or `None` if they run to the end without a jump.
+    fn execute(
+        &self,
+        from: Origin,
+        commands: &[Command],
+        registers: &mut Registers,
+        note: &mut dyn FnMut(Note),
+    ) -> Option<MenuRef> {
+        let mut i = 0;
+        while i < commands.len() {
+            let command = i + 1;
+            match commands[i] {
+                Command::JumpMenu(at) => return Some(at),
+                Command::Set(set) => {
+                    for gprm in reads(set) {
+                        if !registers.is_written(gprm) {
+                            note(Note::UnwrittenRead {
+                                from,
+                                command,
+                                gprm,
+                            });
+                        }
+                    }
+                    if overflows(set, &registers.gprms) {
+                        note(Note::Overflow {
+                            from,
+                            command,
+                            gprm: set.gprm,
+                        });
+                    }
+                    set.apply(&mut registers.gprms);
+                    registers.written |= 1 << set.gprm;
+                    if let (SetOp::Swap, Operand::Gprm(g)) = (set.op, set.operand) {
+                        registers.written |= 1 << g;
+                    }
+                }
+                Command::If { test, then } => {
+                    // A compare-and-skip block: the comparison of a register with a
+                    // constant, and when it fails the commands it guards are skipped
+                    // (as many as are left, if fewer).
+                    if !registers.is_written(test.gprm) {
+                        note(Note::UnwrittenRead {
+                            from,
+                            command,
+                            gprm: test.gprm,
+                        });
+                    }
+                    if !test.holds(&registers.gprms) {
+                        i += usize::from(then);
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
     }
 }
 
-/// The menu the first jump of `commands` leads to, if they have one. Registers are not
-/// modelled: register arithmetic changes nothing, and the commands under a test are
-/// never run.
-fn first_jump(commands: &[Command]) -> Option<MenuRef> {
-    let mut i = 0;
-    while i < commands.len() {
-        match commands[i] {
-            Command::JumpMenu(at) => return Some(at),
-            Command::Set(_) => {}
-            Command::If { then, .. } => i += usize::from(then),
-        }
-        i += 1;
+/// The registers `set` reads: the one it writes, unless it replaces its value
+/// outright, and the operand if it is a register.
+fn reads(set: Set) -> impl Iterator<Item = u8> {
+    let target = match (set.op, set.operand) {
+        (SetOp::Mov, _) | (SetOp::Swap, Operand::Constant(_)) => None,
+        _ => Some(set.gprm),
+    };
+    let operand = match set.operand {
+        Operand::Gprm(g) => Some(g),
+        Operand::Constant(_) => None,
+    };
+    target.into_iter().chain(operand)
+}
+
+/// Whether `set` on `gprms` gives a result the DVD-Video specification's set
+/// instructions bring back into the range 0 to `0xffff`: an add or a multiply past
+/// `0xffff` (which gives `0xffff`), a subtract below 0 (which gives 0), or a divide or
+/// remainder by 0 (which gives `0xffff`). [`Set::apply`] gives the result itself; the
+/// program never means to rely on these ends of the range.
+fn overflows(set: Set, gprms: &[u16; GPRMS as usize]) -> bool {
+    let a = u32::from(gprms[usize::from(set.gprm)]);
+    let b = u32::from(match set.operand {
+        Operand::Gprm(g) => gprms[usize::from(g)],
+        Operand::Constant(c) => c,
+    });
+    match set.op {
+        SetOp::Add => a + b > 0xffff,
+        SetOp::Sub => a < b,
+        SetOp::Mul => a * b > 0xffff,
+        SetOp::Div | SetOp::Mod => b == 0,
+        SetOp::Mov | SetOp::Swap | SetOp::And | SetOp::Or | SetOp::Xor => false,
     }
-    None
 }

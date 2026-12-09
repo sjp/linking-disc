@@ -19,6 +19,7 @@ ld-cache = { path = "../ld-cache" }
 ld-media = { path = "../ld-media" }
 ld-mohawk = { path = "../ld-mohawk" }
 ld-myst = { path = "../ld-myst" }
+ld-testkit = { path = "../ld-testkit" }
 
 [lints]
 workspace = true
