@@ -79,7 +79,8 @@ fn change_card(card: u16) -> Vec<u16> {
 /// - 3, the dock: the dock switch with the vault (handlers 113, 114), the white page
 ///   in the vault, a way out through handler 198; its `EXIT` marks the green book seen.
 /// - 4, the cover: goes to 1 or 2 by whether the green book was seen, and to 1
-///   dropping the match (handler 169), which nothing reads.
+///   dropping the match (handler 169), which nothing reads; its `EXIT` marks the red
+///   book complete once its five pages are in (handler 300).
 /// - 5, the losing card, and 6, behind the bridge, go to 1.
 fn archive() -> Archive<Bytes<Vec<u8>>> {
     let pict = direct_pict(8, 6, &[7; 3 * 8 * 6]);
@@ -246,7 +247,11 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
                 &script(&[(169, 0, &[]), (CHANGE_CARD, 0, &[1, 0])]),
             ),
         None,
-        None,
+        Some(
+            CardScriptBuilder::new()
+                .entry(0, 300, 100, &[], Some(2))
+                .build(),
+        ),
     );
     for id in [5, 6] {
         card(
@@ -484,6 +489,46 @@ fn leaving_the_dock_shuts_the_vault_and_runs_the_exit_script() {
     // The vault is the dock's own: it is shut on entering the dock.
     let vault = disc.variable(var(DOCK_VAULT)).unwrap();
     assert_eq!(vault.life, ld_ir::Life::Local(vec![SceneId(3)]));
+}
+
+#[test]
+fn leaving_the_cover_completes_a_book_with_its_five_pages() {
+    let disc = lower().disc;
+    let cover = scene(&disc, 4);
+    let complete = Effect::Add {
+        variable: var(RED_PAGES),
+        amount: 64,
+        at_end: AtEnd::Clamp,
+    };
+    let five = Condition::Or(vec![eq(var(RED_PAGES), 31), eq(var(RED_PAGES), 63)]);
+    for index in [0, 1] {
+        let buttons = of(cover, index);
+        let completing: Vec<_> = buttons
+            .iter()
+            .filter(|b| b.action.effects.contains(&complete))
+            .collect();
+        assert!(!completing.is_empty(), "hotspot {index}");
+        for b in &buttons {
+            let pages = |red| {
+                move |v: VariableId| {
+                    if v == var(RED_PAGES) {
+                        red
+                    } else {
+                        u16::from(v == var(GREEN_BOOK_SEEN) && b.action.go_to == Some(SceneId(2)))
+                    }
+                }
+            };
+            let completes = b.action.effects.contains(&complete);
+            for red in [0, 30, 31, 63, 95, 127] {
+                let shown = b.shown_in(&pages(red));
+                if completes {
+                    assert_eq!(shown, five.holds(&|_| red), "{red}");
+                } else if shown {
+                    assert!(!five.holds(&|_| red), "{red}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

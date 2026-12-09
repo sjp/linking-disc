@@ -89,9 +89,14 @@ const BOOKCASE_MOVED: u16 = 303;
 /// The match: 2 is none held.
 const MATCH: u16 = 70;
 const NO_MATCH: u16 = 2;
-/// The variable words that name the red and the blue book to handler 115.
+/// The variable words that name the red and the blue book to handlers 115 and 300.
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
+
+/// A book's bits: its five age pages from bit 0, the fireplace page and "complete".
+const AGE_PAGES: u16 = 5;
+const FIREPLACE_PAGE: u16 = 1 << 5;
+const COMPLETE: u16 = 1 << 6;
 
 /// What a page in its place reads as, for `TakePage`: the page, by the catalogue
 /// number of its place. The pages read through a formula are in `state.rs`.
@@ -208,6 +213,20 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
                 to: Some(cover),
             });
             cases
+        }
+        // Leaving a brother's book (the variable word names it, as for 115): with its
+        // five age pages in, it is complete from then on.
+        ("myst", 300) => {
+            let book = match entry.var {
+                RED_BOOK => RED_PAGES,
+                BLUE_BOOK => BLUE_PAGES,
+                _ => return None,
+            };
+            let five = (1 << AGE_PAGES) - 1;
+            vec![Case::new(
+                vec![(book, [five, five | FIREPLACE_PAGE].into())],
+                vec![Write::AddBit(book, COMPLETE)],
+            )]
         }
         // Leaving the cabin drops the match, lit or not.
         ("myst", 169) => vec![Case::always(vec![Write::Set(MATCH, NO_MATCH)])],

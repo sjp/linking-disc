@@ -536,6 +536,43 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         effects
     }
 
+    /// The cases of each entry of an `EXIT` script that changes state in a way the
+    /// lowering carries, in order; entries left out change nothing.
+    fn exit_cases(&mut self, card: &Card, entries: &[ScriptEntry]) -> Vec<Vec<Case>> {
+        entries
+            .iter()
+            .filter_map(|entry| self.cases(card, entry).ok().flatten())
+            .collect()
+    }
+
+    /// `branch`, which leaves the card, with the card's `EXIT` cases `on_exit` run
+    /// after its own effects: one branch per case that can hold, and one for the
+    /// states no case covers.
+    fn leave(
+        &mut self,
+        card: &Card,
+        branch: Branch,
+        on_exit: &[Vec<Case>],
+    ) -> Result<Vec<Branch>, Left> {
+        let to = branch.to;
+        let mut partials = vec![Partial {
+            guard: branch.guard,
+            effects: branch.effects,
+            to: Some(to),
+        }];
+        for cases in on_exit {
+            partials = self.step(card, &partials, cases)?;
+        }
+        Ok(partials
+            .into_iter()
+            .map(|p| Branch {
+                guard: p.guard,
+                effects: p.effects,
+                to,
+            })
+            .collect())
+    }
+
     /// Where a script's card change goes, each under a guard.
     fn moves(
         &mut self,
@@ -685,7 +722,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             plan.on_enter = self.card_script_effects(card, &init.entries);
         }
         let on_exit = match &card.exit {
-            Some(exit) => self.card_script_effects(card, &exit.entries),
+            Some(exit) => self.exit_cases(card, &exit.entries),
             None => Vec::new(),
         };
         for hotspot in &card.hotspots {
@@ -783,12 +820,20 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 continue;
             }
             let cursor_hint = hint(hotspot.cursor.as_ref().and_then(default_cursor));
+            let mut left_card = Vec::new();
             for branch in branches {
+                if branch.to == To::Stay {
+                    left_card.push(branch);
+                    continue;
+                }
+                match self.leave(card, branch.clone(), &on_exit) {
+                    Ok(split) => left_card.extend(split),
+                    Err(_) => left_card.push(branch),
+                }
+            }
+            for branch in left_card {
                 if let Some(guard) = and(&enabled, &Some(branch.guard)) {
-                    let mut effects = branch.effects;
-                    if branch.to != To::Stay {
-                        effects.extend(on_exit.iter().copied());
-                    }
+                    let effects = branch.effects;
                     let hint = match (branch.to, cursor_hint) {
                         (To::Stay, ButtonHint::Forward) => ButtonHint::Use,
                         (_, hint) => hint,

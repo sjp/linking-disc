@@ -236,6 +236,7 @@ vault (1) and sets held to 13.
 | 114 (dock switch turned on) | with all eight on, the vault shuts (0) |
 | 198 (way out of the dock) | the vault open: the dock switch is set on (1), the vault shuts |
 | 115 (red and blue books) | a page of the book held: its bit is added to the book's pages (1001, 1002) and held set to 0, then the cover; the fireplace page held: the losing card; otherwise the cover |
+| 300 (leaving a book's cover, `EXIT` of cards 4363 and 4371) | the book's five age pages in (with or without the fireplace page): its "complete" bit (64) is added |
 | 169 (match) | the match goes out (70 = 2) |
 | 203, 220 | the card's scratch value set to 0 |
 | 209 | 303 set to 0 |
@@ -252,8 +253,10 @@ button that steps the tower to its next position
 ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
-the scene's `on_enter`; the `EXIT` effects are added to every button that leaves the
-scene, after the button's own. The handlers left for puzzles are listed by puzzle in
+the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
+button that leaves the scene, as if they came after the button's own: each case of an
+entry splits the button, and the states no case covers keep a button without its
+effects. An `EXIT` entry the lowering does not carry changes nothing. The handlers left for puzzles are listed by puzzle in
 `actions.rs`; the report counts the hotspots and branches left for each.
 
 ### Zoom
@@ -511,6 +514,7 @@ an arrival point after all. It does not use "standing in an age needs its way th
 the fields cannot. The arrival point on Myst Island is the library's close view (card
 4396) zoomed into from card 4329, where the engine's zoom out goes after a link.
 
-The lowering does not set a book's "complete" bit yet (handler 300, the `EXIT` of the
-books' cards 4363 and 4371, is not lowered), so a state with five pages in a book and the bit clear has no code:
-`SaveCodes::encode` refuses it, as loading would set the bit.
+The lowering sets a book's "complete" bit on leaving its cover with the five age pages
+in (handler 300, [Actions](#actions)), so the bit is clear with five pages in only on
+the cover itself, before play leaves it: there `SaveCodes::encode` refuses the state,
+as loading its code would set the bit.
