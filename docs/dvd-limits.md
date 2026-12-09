@@ -2,24 +2,28 @@
 
 `ld_compile::compile` turns an IR disc into a `CompiledDisc`: the disc's navigation,
 independent of the authoring backend. This page lists the DVD-Video limits that program
-must stay within, the tighter ones of dvdauthor (the current backend), and how the
-program is laid out to fit them and checked for reachability.
+must stay within, the tighter ones of dvdauthor (the current backend) and those of the
+native writer, and how the program is laid out to fit them and checked for
+reachability.
 
 ## Limits
 
-| Limit | DVD-Video | dvdauthor 0.7.2 | `Limits::DVDAUTHOR` |
-|---|---|---|---|
-| Buttons per menu | 36 | 36 | 36 |
-| Navigation commands per program chain (pre + post + cell) | 128 | 128 | 128 |
-| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 scene menus |
-| Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 |
-| Titles | 99 | at least one per titleset | (one per titleset) |
-| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved |
+| Limit | DVD-Video | dvdauthor 0.7.2 | `Limits::DVDAUTHOR` | `Limits::NATIVE` |
+|---|---|---|---|---|
+| Buttons per menu | 36 | 36 | 36 | 36 |
+| Navigation commands per program chain (pre + post + cell) | 128 | 128 | 128 | 128 |
+| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 scene menus | 256 scene menus |
+| Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 | 99 |
+| Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
+| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved | none reserved |
 
-`Limits::DVDAUTHOR` is the default; a backend without dvdauthor's restrictions can pass
-looser limits, and `Limits::reserved_gprms` names the registers the backend keeps for
-itself. Every limit has an error of its own (`CompileError::TooManyButtons`,
-`TooManyCommands`, `TooManyMenus`, `TooManyStateBits`).
+`Limits::DVDAUTHOR` is the default. `Limits::NATIVE` is for the native writer
+(`ld_dvd::native_layout`, [authoring.md](authoring.md#the-native-ifo-writer)), which has
+none of dvdauthor's restrictions; `Limits::authoring` says which of the two lays the
+commands out, and so [how they are counted](#counting-commands), and
+`Limits::reserved_gprms` names the registers the backend keeps for itself. Every limit
+has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
+`TooManyMenus`, `TooManyStateBits`).
 
 ### Where the numbers come from
 
@@ -45,7 +49,13 @@ itself. Every limit has an error of its own (`CompileError::TooManyButtons`,
   virtual machine*): its jumppad passes the jump target in `g15` and `g14` and compares
   with `g13`, and button commands that do not fit in one instruction pass the button
   number in `g15`. `--allgprm` turns jumppad off, and the program needs jumppad
-  (below), so `g0`–`g12` are what is left for game state.
+  (below), so `g0`–`g12` are what is left for game state. The native writer's
+  dispatcher uses the program's own `g0`, so it reserves none.
+- **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
+  libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
+  chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
+  each titleset to 256 scene menus, an IFO of about the size of a commercial disc's;
+  99 titlesets of 256 hold 25,344 menus, half as many again as the game's 17,000.
 
 [pci]: https://dvd.sourceforge.net/dvdinfo/pci_pkt.html
 [pgc]: https://dvd.sourceforge.net/dvdinfo/pgc.html
@@ -132,8 +142,9 @@ button, and the set-and-link forms that compare are not modelled.
 
 ### Counting commands
 
-How many commands a program chain holds depends on the backend. The compiler counts
-them as dvdauthor writes them, with jumppad:
+How many commands a program chain holds depends on the backend (`Limits::authoring`).
+With `Limits::DVDAUTHOR` the compiler counts them as dvdauthor writes them, with
+jumppad:
 
 - a jump to a menu of the same titleset is one instruction (`LinkPGCN`); any other jump
   is three (set `g15`, set `g14`, `JumpSS` to the video manager's title menu);
@@ -146,6 +157,19 @@ A menu needs at least 5 commands. A menu of 36 buttons that all jump to another
 titleset needs 148, so it does not fit; within one titleset it needs 40. The root menu
 of a titleset of 98 scene menus holds dvdauthor's dispatcher (`m + 7` commands for `m`
 program chains and one title of one chapter) and its own jump, about 110 in all.
+
+With `Limits::NATIVE` it counts them as the native writer lays them out:
+
+- a jump to a menu of the same titleset is one `LinkPGCN`; a jump to another
+  titleset's menu is one set-and-link (`g0` set to the target and a link to the
+  titleset's dispatcher) from a titleset, and two instructions (set `g0`, `JumpSS` to
+  the target titleset's dispatcher) from first play or the video manager;
+- a menu's program chain holds one instruction to select the default button, its pre
+  commands and its post commands. Every button command is one instruction, in the NAV
+  pack, so there is no jump table.
+
+A menu needs one command, whatever its buttons do. The dispatchers are the writer's
+own chains, split so that none holds more than 128.
 
 ## Registers
 

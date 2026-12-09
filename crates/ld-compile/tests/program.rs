@@ -313,6 +313,48 @@ fn too_many_commands_in_a_menu_is_an_error() {
 }
 
 #[test]
+fn the_native_writer_needs_no_jump_table() {
+    // The menu of 36 buttons to another titleset fits in two commands: every button
+    // is one instruction in the NAV pack, and the chain holds only the selection of
+    // the default button. First play sets the target and jumps to its titleset.
+    let disc = Disc {
+        scenes: vec![row(1, 36, 2), row(2, 1, 1)],
+        entry: SceneId(1),
+        variables: Vec::new(),
+    };
+    let limits = |commands_per_pgc| Limits {
+        menus_per_titleset: 1,
+        commands_per_pgc,
+        ..Limits::NATIVE
+    };
+    assert_eq!(sizes(&compile_with(&disc, &limits(2)).unwrap()), [1, 1]);
+    let err = compile_with(&disc, &limits(1)).unwrap_err();
+    assert!(matches!(
+        err,
+        CompileError::TooManyCommands {
+            pgc: Pgc::FirstPlay,
+            commands: 2,
+            max: 1
+        }
+    ));
+}
+
+#[test]
+fn native_limits_spread_menus_over_titlesets_of_256() {
+    // More menus than dvdauthor can address, in 16 titlesets of 250 or 251.
+    let program = compile_with(&ring(4001), &Limits::NATIVE).unwrap();
+    let sizes = sizes(&program);
+    assert_eq!(sizes.len(), 16);
+    assert_eq!(sizes[0], 251);
+    assert_eq!(sizes[15], 250);
+    assert!(compile_with(&ring(99 * 256), &Limits::NATIVE).is_ok());
+    assert!(matches!(
+        compile_with(&ring(99 * 256 + 1), &Limits::NATIVE),
+        Err(CompileError::TooManyMenus { .. })
+    ));
+}
+
+#[test]
 fn the_smallest_menu_needs_five_commands() {
     let limits = Limits {
         commands_per_pgc: 2,

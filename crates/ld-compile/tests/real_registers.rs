@@ -9,7 +9,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use ld_cache::fs::sorted_dir_entries;
-use ld_compile::{Gprms, Limits, allocate};
+use ld_compile::{Limits, allocate};
 use ld_ir::Life;
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack_with_state, start_card};
@@ -57,12 +57,8 @@ fn myst_island_state_fits_the_registers() {
         })
         .count();
     println!("variables sharing bits with another: {sharing}");
-    let free = Limits {
-        reserved_gprms: Gprms::NONE,
-        ..Limits::DVDAUTHOR
-    };
     println!(
-        "no backend registers: {}",
-        allocate(&disc, &free).unwrap().summary()
+        "native backend: {}",
+        allocate(&disc, &Limits::NATIVE).unwrap().summary()
     );
 }

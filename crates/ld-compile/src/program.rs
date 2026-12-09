@@ -338,7 +338,7 @@ pub fn compile(
         };
         check_commands(
             Pgc::Menu(scene.id),
-            menu_commands(&menu, at.titleset),
+            menu_commands(&menu, at.titleset, limits.authoring),
             limits,
         )?;
         if titlesets.len() < at.titleset as usize {
@@ -350,7 +350,10 @@ pub fn compile(
     let first_play = vec![jump(disc.entry)];
     check_commands(
         Pgc::FirstPlay,
-        first_play.iter().map(|c| instructions(c, None)).sum(),
+        first_play
+            .iter()
+            .map(|c| instructions(c, None, limits.authoring))
+            .sum(),
         limits,
     )?;
     Ok(CompiledDisc {

@@ -777,13 +777,6 @@ mod tests {
         a.fields[&VariableId(id)]
     }
 
-    fn no_backend() -> Limits {
-        Limits {
-            reserved_gprms: Gprms::NONE,
-            ..Limits::DVDAUTHOR
-        }
-    }
-
     #[test]
     fn widths_follow_ranges() {
         let widths: Vec<u8> = [1, 2, 3, 4, 5, 8, 9, 256, 257, u16::MAX]
@@ -807,7 +800,7 @@ mod tests {
         assert_eq!(a.game, Gprms::range(3, 12));
         assert_eq!(a.reserved, Gprms::range(13, 15));
         assert_eq!(a.bits_available(), 160);
-        let a = allocate(&disc(1, Vec::new()), &no_backend()).unwrap();
+        let a = allocate(&disc(1, Vec::new()), &Limits::NATIVE).unwrap();
         assert_eq!(a.game, Gprms::range(3, 15));
         assert_eq!(a.bits_available(), 208);
     }
@@ -912,7 +905,7 @@ mod tests {
             "{err}"
         );
         // Without the backend's registers, they fit.
-        allocate(&d, &no_backend()).unwrap();
+        allocate(&d, &Limits::NATIVE).unwrap();
     }
 
     #[test]
@@ -1175,7 +1168,7 @@ mod tests {
             steps in prop::collection::vec((0u8..4, any::<u16>(), any::<u16>()), 0..80),
         ) {
             let (d, lists, writable) = make_disc(&vars);
-            let limits = if free_backend { no_backend() } else { Limits::DVDAUTHOR };
+            let limits = if free_backend { Limits::NATIVE } else { Limits::DVDAUTHOR };
             let a = allocate(&d, &limits).unwrap();
             prop_assert_eq!(a.fields.len(), vars.len());
             for f in a.fields.values() {
