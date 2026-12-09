@@ -105,12 +105,27 @@ command of every button for the NAV packs. Menu `m` of a titleset is its menu ch
 menu's whole VOB) until a button is activated, and runs its post commands; the root
 menu (the Menu key) and the video manager's title menu (the Title key) follow, as with
 dvdauthor, and each titleset has one placeholder title that plays its VOB and calls the
-root menu. A jump within a titleset is one `LinkPGCN`. Without registers, a jump to
-another domain can only go where the remote keys go: from first play or the title menu
-to the Menu key's menu through its titleset's root menu, and from a titleset to the
-Title key's menu through the title menu. Other jumps between titlesets are refused
-until the compiler lays the program out for the native backend with a dispatcher on
-registers.
+root menu. A jump within a titleset is one `LinkPGCN`.
+
+A jump to another titleset goes through dispatchers on `g0` (the program's scene
+register, [dvd-limits.md](dvd-limits.md#registers)), which holds the number of the
+target menu: every menu of the disc counted from 1 in order (`ld_dvd::menu_number`).
+
+- From a titleset, one set-and-link sets `g0` and links to the titleset's *way out*, a
+  chain after the root menu that jumps to the video manager's dispatcher (`JumpSS` to a
+  video manager chain by number). A button's command is that one instruction.
+- The video manager's dispatcher, after the title menu, compares `g0` with the last
+  menu of each titleset in turn (`if g0 > last goto` past a `JumpSS`, since a jump
+  compares only two registers) and jumps to the target titleset's chapter menu.
+- From first play or the title menu, `g0` is set and the jump goes straight to the
+  target titleset's chapter menu: two instructions.
+- A titleset's chapter menu (`DISPATCH_ENTRY`, which no remote key calls) is its
+  dispatcher, after the way out: one conditional `LinkPGCN` per menu that a jump from
+  elsewhere leads to.
+
+Each dispatcher has only the cases that some jump needs, the last without a
+comparison, so nothing falls through; one that needs more than 128 commands goes on in
+the next chain, linked from the last command of the one before.
 
 **Checks.** `ld-dvd/tests/ifo.rs` checks the tables byte by byte on a synthetic layout
 of 150 menus in one titleset, and that reading the IFOs back gives the layout.
@@ -125,6 +140,14 @@ warning, started on menu 1, went forward through all 150 menus and back, and fol
 the Menu and Title keys to the entry menu. With 12,000 menus in one titleset it played
 alike, but libdvdread warns of a program chain table of 10,000 chains or more
 (`nr_of_pgci_srp < 10000`), a limit of its own and not the specification's.
+`ld-dvd/tests/native.rs` also lays out 4,000 menus in 16 titlesets under
+`Limits::NATIVE`, each menu with a button far round the disc, and runs every button,
+first play and the remote keys through the dispatchers to check that each lands on
+its target. Driven by libdvdnav 6.1.1 through 3,000 key presses, discs of that shape
+authored with `author_native` landed every time on the menu the compiled command names: 40 menus in 5
+titlesets, 600 in 3 (dispatchers of two chains), and 99 titlesets of one menu (the
+video manager's dispatcher in two chains), with the Menu and Title keys among the
+presses.
 
 ## The native subpicture encoder
 

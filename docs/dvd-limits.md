@@ -122,8 +122,10 @@ rectangle, so each shows its own outline and glyph (`ld_media::overlay`).
 The VM cannot jump from one titleset's menus straight to another's, and from outside a
 titleset it can only reach the titleset's entry menus, not a menu by number
 ([jumps and calls][jmp]). A jump to another titleset's menu therefore goes through the
-video manager and the target titleset's root menu, which dispatch on registers.
-dvdauthor's jumppad does this with `g13`–`g15`.
+video manager and an entry menu of the target titleset, which dispatch on registers.
+dvdauthor's jumppad does this with `g13`–`g15` and the root menu. The native writer
+does it with the program's `g0`, set to the number of the target menu, and the
+titleset's chapter menu ([authoring.md](authoring.md#the-native-ifo-writer)).
 
 ### Navigation commands
 
@@ -181,7 +183,7 @@ own chains, split so that none holds more than 128.
 | `g1` | The program's: scratch for reading fields, compare chains and arithmetic (`Scratch`). |
 | `g2` | The program's: the save code being entered (`SaveCode`). |
 | `g3`–`g12` | Game state: 10 registers, 160 bits. |
-| `g13`–`g15` | dvdauthor's jumppad; game state too with a backend that reserves none (13 registers, 208 bits). |
+| `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (13 registers, 208 bits). |
 
 The program's registers come first and stay where they are whatever the backend
 reserves.

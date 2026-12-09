@@ -225,6 +225,21 @@ pub fn ring(scenes: u32) -> Disc {
     }
 }
 
+/// [`ring`] with a third button on each scene, down the middle, to a scene far round
+/// the ring: from scene `id` to scene `id * 37 % scenes + 1`.
+pub fn web(scenes: u32) -> Disc {
+    let mut disc = ring(scenes);
+    for scene in &mut disc.scenes {
+        let far = scene.id.0 * 37 % scenes + 1;
+        scene.buttons[0].rect = rect(0, 0, 181, 333);
+        scene.buttons[1].rect = rect(363, 0, 544, 333);
+        scene
+            .buttons
+            .push(button(2, rect(181, 0, 363, 333), far, ButtonHint::Use));
+    }
+    disc
+}
+
 /// [`ring`] compiled for `standard`, in as few titlesets of at most
 /// `menus_per_titleset` menus as it needs.
 pub fn ring_program(

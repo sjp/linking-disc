@@ -10,29 +10,52 @@
 //!   something, the root menu, which runs the Menu key's command. A menu's chain
 //!   selects the default button, runs the menu's pre commands, shows its one cell (the
 //!   whole of the menu's VOB, VOB `m` of the domain) until a button is activated, and
-//!   then runs its post commands. The menu VOBs follow each other in menu order.
+//!   then runs its post commands. The menu VOBs follow each other in menu order. The
+//!   chains of the dispatchers (below) come last.
 //! - Each titleset has one title, which plays the titleset's title VOB once and calls
 //!   the root menu (if there is one). Nothing leads to it.
 //! - The video manager has the first-play commands and, if the Title key does
-//!   something, one menu, the title menu, which runs the Title key's command.
+//!   something, one menu, the title menu, which runs the Title key's command, and
+//!   then the chains of its dispatcher.
 //!
 //! A jump to a menu of the same titleset is one `LinkPGCN`. The VM reaches another
-//! titleset's menus only through the entries of its menu domain, so without registers
-//! a jump to another domain goes where the remote's keys go: from the video manager
-//! or first play to the menu the Menu key leads to, through the root menu of that
-//! menu's titleset; and from a titleset to the menu the Title key leads to, through the
-//! title menu. Other jumps between titlesets need a dispatcher on registers, which this
-//! layout does not have yet; they are refused ([`NativeError::CrossTitleset`]).
+//! titleset's menus only through the entries of its menu domain, so a jump to another
+//! domain goes through dispatchers on `g0` ([`ProgramRegister::Scene`]), which holds
+//! the number of the target menu, counting every menu of the disc from 1 in order
+//! ([`menu_number`]):
+//!
+//! - From a titleset, one set-and-link sets `g0` and links to the titleset's way out,
+//!   a chain that jumps to the video manager's dispatcher. That dispatcher finds the
+//!   target's titleset from `g0`, comparing it with the last menu of each titleset in
+//!   turn, and jumps to that titleset's chapter menu ([`DISPATCH_ENTRY`]).
+//! - From first play or the title menu, `g0` is set and the jump goes straight to the
+//!   target titleset's chapter menu.
+//! - A titleset's chapter menu is its dispatcher, which links to the menu whose number
+//!   `g0` holds, comparing it with each menu that a jump from elsewhere leads to.
+//!
+//! Each dispatcher only has the cases that some jump needs, the last without a
+//! comparison, and is split over as many chains as its commands need, each linking to
+//! the next.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ld_compile::nav::{CallTarget, Instruction, Link, MenuKind, Target};
-use ld_compile::{Command, CompiledDisc, MenuRef, NavCommand, Operand};
+use ld_compile::nav::{CallTarget, Compare, Instruction, Link, MenuKind, Target};
+use ld_compile::{
+    Command, CompiledDisc, MenuRef, NavCommand, Operand, ProgramRegister, Set, SetOp,
+};
 use thiserror::Error;
 
 use crate::ifo::{
-    Cell, Domain, PROVIDER, Pgc, STILL_FOREVER, Streams, TitlesetLayout, VideoTsLayout,
+    Cell, Domain, MAX_COMMANDS, PROVIDER, Pgc, STILL_FOREVER, Streams, TitlesetLayout,
+    VideoTsLayout,
 };
+
+/// The kind of menu a titleset's dispatcher is the entry of: the chapter menu, which no
+/// key of the remote calls.
+pub const DISPATCH_ENTRY: MenuKind = MenuKind::Chapter;
+
+/// The register the dispatchers read: the number of the menu a jump goes to.
+const SCENE: u8 = ProgramRegister::Scene.gprm();
 
 /// Where a VOB puts its pieces, as its muxer reports them: the program chain that
 /// plays it plays it whole, as one cell.
@@ -66,31 +89,6 @@ pub struct NativeProgram {
     pub buttons: BTreeMap<MenuRef, Vec<NavCommand>>,
 }
 
-/// Where a command of the compiled program is, for naming a command that cannot be
-/// laid out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CommandAt {
-    /// The first-play commands.
-    FirstPlay,
-    /// The Title key's command.
-    TitleKey,
-    /// The Menu key's command, in a titleset's root menu.
-    MenuKey(u32),
-    /// A command of a menu: its pre or post commands, or a button's.
-    Menu(MenuRef),
-}
-
-impl std::fmt::Display for CommandAt {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CommandAt::FirstPlay => f.write_str("first play"),
-            CommandAt::TitleKey => f.write_str("the Title key"),
-            CommandAt::MenuKey(t) => write!(f, "the Menu key in titleset {t}"),
-            CommandAt::Menu(at) => write!(f, "{at}"),
-        }
-    }
-}
-
 /// Why a compiled disc cannot be laid out for the native writer.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum NativeError {
@@ -100,17 +98,12 @@ pub enum NativeError {
     /// The Return key has a command. On a DVD it resumes a title; it cannot run one.
     #[error("the Return key cannot have a command")]
     ReturnKey,
-    /// A jump to another domain's menu that no entry of that domain leads to.
-    #[error(
-        "{from} jumps to {to}, which is reached from there neither through the root \
-         menu (the Menu key's menu) nor through the title menu (the Title key's menu)"
-    )]
-    CrossTitleset {
-        /// Where the jump is.
-        from: CommandAt,
-        /// Where it goes.
-        to: MenuRef,
-    },
+    /// The program has more menus than a register can number.
+    #[error("the program has {0} menus; at most 65,535 can be numbered in a register")]
+    TooManyMenus(usize),
+    /// A command jumps to a menu the program does not have.
+    #[error("a command jumps to {0}, which does not exist")]
+    NoSuchMenu(MenuRef),
     /// No VOB was given for a menu.
     #[error("no VOB for {0}")]
     MissingMenuVob(MenuRef),
@@ -120,6 +113,20 @@ pub enum NativeError {
     /// A VOB's VOBUs do not start at sector 0 and rise within it.
     #[error("the VOB of {0}: its VOBUs must start at sector 0 and rise within it")]
     BadVob(String),
+}
+
+/// The number `g0` holds for the menu `at` of `program` when a jump goes there: every
+/// menu of the disc counted from 1, titleset by titleset and menu by menu. `None` if
+/// the menu does not exist or its number does not fit in a register.
+pub fn menu_number(program: &CompiledDisc, at: MenuRef) -> Option<u16> {
+    program.menu(at)?;
+    let before: usize = program
+        .titlesets
+        .iter()
+        .take(usize::try_from(at.titleset).ok()? - 1)
+        .map(|t| t.menus.len())
+        .sum();
+    u16::try_from(before + usize::try_from(at.menu).ok()?).ok()
 }
 
 /// Where a command runs.
@@ -142,11 +149,16 @@ pub fn native_layout(
     if program.remote.r#return.is_some() {
         return Err(NativeError::ReturnKey);
     }
-    let lower = Lowering { program };
+    let menus = program.menus().count();
+    if menus > usize::from(u16::MAX) {
+        return Err(NativeError::TooManyMenus(menus));
+    }
+    let lower = Lowering::new(program)?;
 
     let mut titlesets = Vec::new();
     let mut buttons = BTreeMap::new();
     for (titleset, t) in program.titlesets.iter().zip(1u32..) {
+        let here = RunsIn::Titleset(t);
         let mut pgcs = Vec::new();
         let mut sectors = 0;
         let mut vobus = Vec::new();
@@ -155,7 +167,6 @@ pub fn native_layout(
                 titleset: t,
                 menu: m,
             };
-            let here = CommandAt::Menu(at);
             let vob = vobs.menus.get(&at).ok_or(NativeError::MissingMenuVob(at))?;
             check_vob(vob, || at.to_string())?;
             let mut pre = Vec::new();
@@ -163,19 +174,19 @@ pub fn native_layout(
                 let button = u16::try_from(menu.default_button).unwrap_or(u16::MAX);
                 pre.push(Instruction::SelectButton(Operand::Constant(button)).into());
             }
-            pre.extend(lower.commands(&menu.pre, RunsIn::Titleset(t), here)?);
+            pre.extend(lower.commands(&menu.pre, here));
             let commands = menu
                 .buttons
                 .iter()
-                .map(|b| lower.button(&b.command, t, here))
-                .collect::<Result<Vec<_>, _>>()?;
+                .map(|b| lower.button(&b.command, t))
+                .collect();
             buttons.insert(at, commands);
             pgcs.push(Pgc {
                 entry: None,
                 pre,
-                post: lower.commands(&menu.post, RunsIn::Titleset(t), here)?,
+                post: lower.commands(&menu.post, here),
                 cell_commands: Vec::new(),
-                cells: vec![cell(vob, u16::try_from(m).unwrap_or(u16::MAX), sectors)],
+                cells: vec![cell(vob, pgc_number(m), sectors)],
                 palette: vob.palette,
                 go_up: 0,
             });
@@ -186,8 +197,32 @@ pub fn native_layout(
         if let Some(key) = &program.remote.menu {
             pgcs.push(Pgc::commands(
                 Some(MenuKind::Root),
-                lower.command(key, RunsIn::Titleset(t), CommandAt::MenuKey(t))?,
+                lower.command(key, here),
             ));
+        }
+        if lower.ways_out.contains_key(&t) {
+            pgcs.push(Pgc::commands(
+                None,
+                vec![Instruction::Jump(Target::ManagerPgc(lower.manager_dispatcher)).into()],
+            ));
+        }
+        if let Some(targets) = lower.targets.get(&t) {
+            let cases: Vec<_> = targets
+                .iter()
+                .map(|&m| {
+                    let at = MenuRef {
+                        titleset: t,
+                        menu: m,
+                    };
+                    (
+                        Compare::Eq,
+                        lower.number(at),
+                        Link::Pgc(pgc_number(m)).into(),
+                    )
+                })
+                .collect();
+            let first = pgc_number(pgcs.len() + 1);
+            pgcs.extend(dispatcher(&cases, first, Some(DISPATCH_ENTRY)));
         }
         let menus = Domain {
             pgcs,
@@ -231,10 +266,30 @@ pub fn native_layout(
     if let Some(key) = &program.remote.title {
         manager_menus.push(Pgc::commands(
             Some(MenuKind::Title),
-            lower.command(key, RunsIn::Manager, CommandAt::TitleKey)?,
+            lower.command(key, RunsIn::Manager),
         ));
     }
-    let first_play = lower.commands(&program.first_play, RunsIn::Manager, CommandAt::FirstPlay)?;
+    let reached: BTreeSet<u32> = lower.ways_out.values().flatten().copied().collect();
+    if !reached.is_empty() {
+        // Each titleset's case holds for the menus up to its last; the titlesets are
+        // tried in order.
+        let cases: Vec<_> = reached
+            .iter()
+            .map(|&t| {
+                (
+                    Compare::Le,
+                    lower.last(t),
+                    Instruction::Jump(dispatch_target(t)),
+                )
+            })
+            .collect();
+        debug_assert_eq!(
+            usize::from(lower.manager_dispatcher),
+            manager_menus.len() + 1
+        );
+        manager_menus.extend(dispatcher(&cases, lower.manager_dispatcher, None));
+    }
+    let first_play = lower.commands(&program.first_play, RunsIn::Manager);
     Ok(NativeProgram {
         layout: VideoTsLayout {
             standard: program.standard,
@@ -245,6 +300,82 @@ pub fn native_layout(
         },
         buttons,
     })
+}
+
+/// A program chain's number, which the writer refuses if it is over 32,767.
+fn pgc_number(n: impl TryInto<u16>) -> u16 {
+    n.try_into().unwrap_or(u16::MAX)
+}
+
+/// The entry of titleset `t`'s dispatcher, through its one title.
+fn dispatch_target(t: u32) -> Target {
+    Target::TitlesetMenu {
+        titleset: u8::try_from(t).unwrap_or(u8::MAX),
+        title: 1,
+        menu: DISPATCH_ENTRY,
+    }
+}
+
+/// The chains of a dispatcher on `g0`, numbered from `first`, the first of them the
+/// entry `entry`. The cases are tried in order: each case's instruction runs if `g0`
+/// compares so with its number, except the last's, which runs whatever `g0` holds. An
+/// instruction that cannot compare with a constant is skipped with a `Goto` when the
+/// comparison fails. Each chain but the last ends with a link to the next.
+fn dispatcher(
+    cases: &[(Compare, u16, Instruction)],
+    first: u16,
+    entry: Option<MenuKind>,
+) -> Vec<Pgc> {
+    let mut chains: Vec<Vec<NavCommand>> = vec![Vec::new()];
+    for (i, &(compare, number, instruction)) in cases.iter().enumerate() {
+        let last = i + 1 == cases.len();
+        let direct = matches!(instruction, Instruction::Link(_));
+        let size = if last || direct { 1 } else { 2 };
+        // Room for the case and, unless it is the last, for a link to the next chain.
+        if chains.last().expect("never empty").len() + size + usize::from(!last) > MAX_COMMANDS {
+            let next = first + pgc_number(chains.len());
+            chains
+                .last_mut()
+                .expect("never empty")
+                .push(Link::Pgc(next).into());
+            chains.push(Vec::new());
+        }
+        let chain = chains.last_mut().expect("never empty");
+        let number = Operand::Constant(number);
+        if last {
+            chain.push(instruction.into());
+        } else if direct {
+            chain.push(NavCommand::when(SCENE, compare, number, instruction));
+        } else {
+            // The line after the instruction, counted from 1.
+            let after = u8::try_from(chain.len() + 3).expect("a chain holds at most 128");
+            chain.push(NavCommand::when(
+                SCENE,
+                negate(compare),
+                number,
+                Instruction::Goto(after),
+            ));
+            chain.push(instruction.into());
+        }
+    }
+    chains
+        .into_iter()
+        .zip(0..)
+        .map(|(commands, i)| Pgc::commands(if i == 0 { entry } else { None }, commands))
+        .collect()
+}
+
+/// The comparison that holds exactly when `compare` does not.
+fn negate(compare: Compare) -> Compare {
+    match compare {
+        Compare::Eq => Compare::Ne,
+        Compare::Ne => Compare::Eq,
+        Compare::Ge => Compare::Lt,
+        Compare::Lt => Compare::Ge,
+        Compare::Gt => Compare::Le,
+        Compare::Le => Compare::Gt,
+        Compare::AnyBits => unreachable!("the dispatchers compare numbers"),
+    }
 }
 
 /// The cell that plays all of `vob`, which starts at sector `start` of its domain's
@@ -276,58 +407,126 @@ fn check_vob(vob: &NativeVob, name: impl Fn() -> String) -> Result<(), NativeErr
 
 struct Lowering<'a> {
     program: &'a CompiledDisc,
+    /// The number of the first menu of each titleset, by titleset counted from 1, and
+    /// after the last, one more than the number of the last menu.
+    first: Vec<u32>,
+    /// The menus of each titleset that a jump from another domain leads to.
+    targets: BTreeMap<u32, BTreeSet<u32>>,
+    /// The titlesets that jump to another titleset's menus, each with the titlesets it
+    /// jumps to.
+    ways_out: BTreeMap<u32, BTreeSet<u32>>,
+    /// The first chain of the video manager's dispatcher.
+    manager_dispatcher: u16,
 }
 
-impl Lowering<'_> {
-    fn commands(
-        &self,
-        commands: &[Command],
-        from: RunsIn,
-        at: CommandAt,
-    ) -> Result<Vec<NavCommand>, NativeError> {
-        let mut out = Vec::new();
-        for command in commands {
-            out.extend(self.command(command, from, at)?);
+impl<'a> Lowering<'a> {
+    /// Finds the jumps between domains of `program`, which has at most 65,535 menus.
+    fn new(program: &'a CompiledDisc) -> Result<Self, NativeError> {
+        let mut first = vec![0, 1];
+        for titleset in &program.titlesets {
+            let last = *first.last().expect("never empty");
+            first.push(last + u32::try_from(titleset.menus.len()).unwrap_or(u32::MAX));
         }
-        Ok(out)
+        let mut lowering = Lowering {
+            program,
+            first,
+            targets: BTreeMap::new(),
+            ways_out: BTreeMap::new(),
+            manager_dispatcher: u16::from(program.remote.title.is_some()) + 1,
+        };
+        let mut jumps: Vec<(RunsIn, Command)> = Vec::new();
+        jumps.extend(program.first_play.iter().map(|&c| (RunsIn::Manager, c)));
+        jumps.extend(program.remote.title.map(|c| (RunsIn::Manager, c)));
+        for (titleset, t) in program.titlesets.iter().zip(1u32..) {
+            let here = RunsIn::Titleset(t);
+            jumps.extend(program.remote.menu.map(|c| (here, c)));
+            for menu in &titleset.menus {
+                let commands = menu.pre.iter().chain(&menu.post);
+                jumps.extend(commands.map(|&c| (here, c)));
+                jumps.extend(menu.buttons.iter().map(|b| (here, b.command)));
+            }
+        }
+        for (from, Command::JumpMenu(to)) in jumps {
+            if program.menu(to).is_none() {
+                return Err(NativeError::NoSuchMenu(to));
+            }
+            match from {
+                RunsIn::Titleset(t) if t == to.titleset => continue,
+                RunsIn::Titleset(t) => {
+                    lowering.ways_out.entry(t).or_default().insert(to.titleset);
+                }
+                RunsIn::Manager => {}
+            }
+            lowering
+                .targets
+                .entry(to.titleset)
+                .or_default()
+                .insert(to.menu);
+        }
+        Ok(lowering)
     }
 
-    fn command(
-        &self,
-        command: &Command,
-        from: RunsIn,
-        at: CommandAt,
-    ) -> Result<Vec<NavCommand>, NativeError> {
+    /// The number `g0` holds for the menu `at`, which exists.
+    fn number(&self, at: MenuRef) -> u16 {
+        let number = self.first[at.titleset as usize] + at.menu - 1;
+        u16::try_from(number).expect("at most 65,535 menus")
+    }
+
+    /// The number of the last menu of titleset `t`, which has menus.
+    fn last(&self, t: u32) -> u16 {
+        let number = self.first[t as usize + 1] - 1;
+        u16::try_from(number).expect("at most 65,535 menus")
+    }
+
+    /// Sets `g0` to the number of the menu `to`.
+    fn set_scene(&self, to: MenuRef) -> Set {
+        Set {
+            gprm: SCENE,
+            op: SetOp::Mov,
+            operand: Operand::Constant(self.number(to)),
+        }
+    }
+
+    fn commands(&self, commands: &[Command], from: RunsIn) -> Vec<NavCommand> {
+        commands
+            .iter()
+            .flat_map(|c| self.command(c, from))
+            .collect()
+    }
+
+    fn command(&self, command: &Command, from: RunsIn) -> Vec<NavCommand> {
         let Command::JumpMenu(to) = *command;
-        let key = |k: Option<Command>| k == Some(Command::JumpMenu(to));
-        let instruction = match from {
+        match from {
             RunsIn::Titleset(t) if t == to.titleset => {
-                Instruction::Link(Link::Pgc(u16::try_from(to.menu).unwrap_or(u16::MAX)))
+                vec![Instruction::Link(Link::Pgc(pgc_number(to.menu))).into()]
             }
-            RunsIn::Titleset(_) if key(self.program.remote.title) => {
-                Instruction::Jump(Target::ManagerMenu(MenuKind::Title))
+            RunsIn::Titleset(t) => {
+                // The way out follows the menus and the root menu.
+                let menus = self.program.titlesets[t as usize - 1].menus.len();
+                let way_out = menus + usize::from(self.program.remote.menu.is_some()) + 1;
+                vec![
+                    Instruction::SetLink {
+                        set: self.set_scene(to),
+                        link: Link::Pgc(pgc_number(way_out)),
+                    }
+                    .into(),
+                ]
             }
-            RunsIn::Manager if key(self.program.remote.menu) => {
-                Instruction::Jump(Target::TitlesetMenu {
-                    titleset: u8::try_from(to.titleset).unwrap_or(u8::MAX),
-                    title: 1,
-                    menu: MenuKind::Root,
-                })
-            }
-            _ => return Err(NativeError::CrossTitleset { from: at, to }),
-        };
-        Ok(vec![instruction.into()])
+            RunsIn::Manager => vec![
+                Instruction::Set(self.set_scene(to)).into(),
+                Instruction::Jump(dispatch_target(to.titleset)).into(),
+            ],
+        }
     }
 
     /// A button's command: one instruction, as a NAV pack holds.
-    fn button(
-        &self,
-        command: &Command,
-        titleset: u32,
-        at: CommandAt,
-    ) -> Result<NavCommand, NativeError> {
-        let mut commands = self.command(command, RunsIn::Titleset(titleset), at)?;
-        debug_assert_eq!(commands.len(), 1, "every jump is one instruction");
-        Ok(commands.remove(0))
+    fn button(&self, command: &Command, titleset: u32) -> NavCommand {
+        let mut commands = self.command(command, RunsIn::Titleset(titleset));
+        debug_assert_eq!(
+            commands.len(),
+            1,
+            "every jump from a titleset is one instruction"
+        );
+        commands.remove(0)
     }
 }

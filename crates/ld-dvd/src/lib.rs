@@ -37,7 +37,9 @@ pub use menu::{
     MENU_VOB, MenuVob, OVERLAY_FILES, SPUMUX_ARGS, SPUMUX_XML, STAGE as MENU_STAGE, STILL_VOB,
     menu_run, menu_vob, mux_args,
 };
-pub use native::{CommandAt, NativeError, NativeProgram, NativeVob, NativeVobs, native_layout};
+pub use native::{
+    DISPATCH_ENTRY, NativeError, NativeProgram, NativeVob, NativeVobs, menu_number, native_layout,
+};
 pub use native_video_ts::{VobAt, author_native, write_native};
 pub use vob::{MAX_BUTTONS, MuxError, MuxedVob, NavPack, STILL_PTS, VobStreams};
 pub use xml::{Unsupported, dvdauthor_xml, menu_vob_file, title_vob_file};
