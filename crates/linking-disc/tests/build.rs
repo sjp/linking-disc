@@ -124,8 +124,9 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         let iso = dir.join(format!("out/linking-disc-myst-{standard}.iso"));
         let manifest_path = dir.join(format!("out/linking-disc-myst-{standard}.manifest.json"));
         let paths_path = dir.join(format!("out/linking-disc-myst-{standard}.paths.txt"));
+        let registers_path = dir.join(format!("out/linking-disc-myst-{standard}.registers.json"));
         let stdout = String::from_utf8_lossy(&output.stdout);
-        for path in [&iso, &manifest_path, &paths_path] {
+        for path in [&iso, &manifest_path, &paths_path, &registers_path] {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             assert!(stdout.contains(&name), "{stdout}");
         }
@@ -139,6 +140,13 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
              titleset 1 menu 2 (scene 4135): Enter\n\
              titleset 1 menu 3 (scene 4136): Enter Enter\n"
         );
+
+        // The stateless disc keeps nothing in the registers.
+        let registers = manifest(&registers_path);
+        assert_eq!(registers["variables"], 0);
+        assert_eq!(registers["bits_available"], 160);
+        assert_eq!(registers["gprms"][0]["role"], "scene");
+        assert_eq!(registers["gprms"][15]["use"], "backend");
 
         let m = manifest(&manifest_path);
         assert_eq!(m["standard"], standard);
@@ -215,6 +223,10 @@ fn out_names_the_output_directory() {
     );
     assert!(
         dir.join("elsewhere/linking-disc-myst-pal.paths.txt")
+            .is_file()
+    );
+    assert!(
+        dir.join("elsewhere/linking-disc-myst-pal.registers.json")
             .is_file()
     );
     assert!(!dir.join("out").exists());

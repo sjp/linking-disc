@@ -110,8 +110,14 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
 playing the disc by hand: the shortest key sequence from first play to every menu, as
 the **check** stage found them, one menu per line in menu order, such as
 `titleset 1 menu 5 (scene 4022): Enter Enter`, or `(first play)` for the menu the disc
-opens on. It holds only menu numbers, scene IDs and key names. `build` prints the paths
-of the image, the manifest and this file.
+opens on. It holds only menu numbers, scene IDs and key names.
+
+`linking-disc-<stack>-<standard>.registers.json`, beside them, is the register report
+([dvd-limits.md › Registers](dvd-limits.md#registers)): for each general register what
+it is for (`program` with its role, `backend`, or `game` with its bits used and the
+field of each variable kept in it), and the bits used and available in all. It holds
+only register numbers, variable IDs and bit positions. `build` prints the paths of the
+image, the manifest and these two files.
 
 A second build of the same input is all cache hits. For Myst Island in the
 devcontainer, starting from an empty work cache (PAL first, so only its time includes

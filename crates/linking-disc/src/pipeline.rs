@@ -9,7 +9,8 @@
 //! manifest (`….manifest.json`) that records the input, the pipeline version, the tool
 //! versions, what each stage produced and the image's SHA-256, and to the shortest key
 //! sequence from first play to every menu (`….paths.txt`), as the `ld-vm` check found
-//! them.
+//! them, and to the report on the general parameter registers (`….registers.json`):
+//! what each is for, and where each state variable is kept.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -21,7 +22,7 @@ use anyhow::{Context, Result, bail};
 use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
-use ld_compile::{AdjacencyOverrides, Limits, compile};
+use ld_compile::{AdjacencyOverrides, Limits, allocate, compile};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
 use ld_ir::{MediaKind, MediaRef, VideoStandard};
 use ld_media::{Layer, composite, encode_still};
@@ -174,10 +175,12 @@ impl StageHashes {
 pub struct Built {
     /// Every stage, in pipeline order.
     pub stages: Vec<StageHashes>,
-    /// The disc image, its manifest and the shortest key sequences to its menus.
+    /// The disc image, its manifest, the shortest key sequences to its menus and the
+    /// register report.
     pub iso: PathBuf,
     pub manifest: PathBuf,
     pub paths: PathBuf,
+    pub registers: PathBuf,
     /// The SHA-256 of the image.
     pub sha256: Digest,
 }
@@ -189,6 +192,7 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
     println!("{}", built.iso.display());
     println!("{}", built.manifest.display());
     println!("{}", built.paths.display());
+    println!("{}", built.registers.display());
     Ok(())
 }
 
@@ -246,8 +250,11 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     );
 
     let (overrides, overrides_digest) = adjacency_overrides(&name)?;
-    let program = compile(disc, &overrides, standard, &Limits::DVDAUTHOR)
+    let limits = Limits::DVDAUTHOR;
+    let program = compile(disc, &overrides, standard, &limits)
         .with_context(|| format!("cannot compile {name} for {standard}"))?;
+    let registers = allocate(disc, &limits)
+        .with_context(|| format!("cannot fit the state of {name} in the registers"))?;
     let menus = program.menus().count();
     stages.push(StageHashes::new(
         "compile",
@@ -266,6 +273,8 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
             }
         ),
     );
+
+    progress.done("registers", registers.summary());
 
     let report = ld_vm::check(&program, &ld_vm::Options::default());
     if !report.passed() {
@@ -381,6 +390,9 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let paths_path = options.out.join(format!("{base}.paths.txt"));
     fs::write(&paths_path, report.paths_text())
         .with_context(|| format!("cannot write {}", paths_path.display()))?;
+    let registers_path = options.out.join(format!("{base}.registers.json"));
+    fs::write(&registers_path, registers.to_json())
+        .with_context(|| format!("cannot write {}", registers_path.display()))?;
     progress.done("output", format!("{size} bytes, SHA-256 {sha256}"));
 
     if !source.identity.is_known() {
@@ -392,6 +404,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         iso: options.out.join(&iso_name),
         manifest: manifest_path,
         paths: paths_path,
+        registers: registers_path,
         sha256,
     })
 }
