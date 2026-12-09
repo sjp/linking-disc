@@ -241,6 +241,8 @@ pub fn layout_with(scene: &Scene, overrides: &SceneOverrides) -> Result<Adjacenc
         None => default_button(scene).ok_or(LayoutError::NoButtons(scene.id))?,
     };
 
+    let hints: BTreeMap<ButtonId, ButtonHint> =
+        scene.buttons.iter().map(|b| (b.id, b.hint)).collect();
     let mut links = BTreeMap::new();
     let mut overridden = BTreeSet::new();
     for (&id, &from) in &centres {
@@ -252,6 +254,7 @@ pub fn layout_with(scene: &Scene, overrides: &SceneOverrides) -> Result<Adjacenc
             }
             *l.slot(d) = fixed
                 .get(d)
+                .or_else(|| nearest_turn(id, from, d, &centres, &hints))
                 .or_else(|| nearest_in_cone(id, from, d, &centres));
         }
         links.insert(id, l);
@@ -332,6 +335,36 @@ fn nearest_in_cone(
         .filter_map(|(&other, &to)| {
             let (along, side) = from.offset(to, direction);
             (along > 0 && side <= along).then_some((cost((along, side)), along, other))
+        })
+        .min()
+        .map(|(_, _, other)| other)
+}
+
+/// The nearest turn button in `direction` from a button that is not a turn: for Left,
+/// the nearest `left` button whose centre lies to the left, whether or not within the
+/// 90° cone, by [`cost`] and then ID; for Right, the same with `right` buttons. Up and
+/// Down, and keys pressed on a turn button, have none.
+fn nearest_turn(
+    id: ButtonId,
+    from: Point,
+    direction: Direction,
+    centres: &BTreeMap<ButtonId, Point>,
+    hints: &BTreeMap<ButtonId, ButtonHint>,
+) -> Option<ButtonId> {
+    let turn = match direction {
+        Direction::Left => ButtonHint::Left,
+        Direction::Right => ButtonHint::Right,
+        Direction::Up | Direction::Down => return None,
+    };
+    if matches!(hints[&id], ButtonHint::Left | ButtonHint::Right) {
+        return None;
+    }
+    centres
+        .iter()
+        .filter(|&(&other, _)| other != id && hints[&other] == turn)
+        .filter_map(|(&other, &to)| {
+            let (along, side) = from.offset(to, direction);
+            (along > 0).then_some((cost((along, side)), along, other))
         })
         .min()
         .map(|(_, _, other)| other)

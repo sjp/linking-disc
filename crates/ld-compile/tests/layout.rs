@@ -1,5 +1,5 @@
 //! Layouts of hand-made scenes: grids, single buttons, overlapping and degenerate
-//! buttons, the default button, and overrides.
+//! buttons, turns, the default button, and overrides.
 
 use ld_compile::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,
@@ -392,4 +392,125 @@ fn an_override_file_with_unknown_fields_or_directions_is_rejected() {
     ] {
         assert!(AdjacencyOverrides::from_json(text).is_err(), "{text}");
     }
+}
+
+/// A Myst-like card with a `use` button between the forward button and the turn-left
+/// strip, and another between it and the turn-right strip.
+fn a_card_with_buttons_by_the_turns() -> Scene {
+    scene(
+        1,
+        &[
+            (0, rect(0, 0, 60, 333), ButtonHint::Left),
+            (1, rect(484, 0, 544, 333), ButtonHint::Right),
+            (2, rect(200, 100, 344, 250), ButtonHint::Forward),
+            (3, rect(90, 150, 130, 190), ButtonHint::Use),
+            (4, rect(400, 140, 440, 180), ButtonHint::Other),
+        ],
+    )
+}
+
+#[test]
+fn left_and_right_go_to_the_turns_past_nearer_buttons() {
+    let a = layout(&a_card_with_buttons_by_the_turns()).unwrap();
+    assert_eq!(a.default, ButtonId(2));
+    assert_eq!(link(&a, 2, Direction::Left), Some(0));
+    assert_eq!(link(&a, 2, Direction::Right), Some(1));
+    // From the buttons by the turns too, in either direction.
+    assert_eq!(link(&a, 3, Direction::Left), Some(0));
+    assert_eq!(link(&a, 3, Direction::Right), Some(1));
+    assert_eq!(link(&a, 4, Direction::Left), Some(0));
+    assert_eq!(link(&a, 4, Direction::Right), Some(1));
+    assert!(a.is_strongly_connected());
+}
+
+#[test]
+fn keys_pressed_on_a_turn_go_to_the_nearest_button() {
+    let a = layout(&a_card_with_buttons_by_the_turns()).unwrap();
+    // Not across the card to the other turn.
+    assert_eq!(link(&a, 0, Direction::Right), Some(3));
+    assert_eq!(link(&a, 1, Direction::Left), Some(4));
+    assert_eq!(link(&a, 0, Direction::Left), None);
+    assert_eq!(link(&a, 1, Direction::Right), None);
+}
+
+#[test]
+fn up_and_down_ignore_the_turns() {
+    // The turn strip lies straight below 1 and is nearer than 2, which is in the cone.
+    let s = scene(
+        1,
+        &[
+            (0, rect(100, 250, 300, 333), ButtonHint::Left),
+            (1, rect(180, 100, 220, 140), ButtonHint::Forward),
+            (2, rect(140, 300, 180, 333), ButtonHint::Forward),
+        ],
+    );
+    let a = layout(&s).unwrap();
+    assert_eq!(link(&a, 1, Direction::Down), Some(0));
+    let s = scene(
+        1,
+        &[
+            (0, rect(100, 250, 300, 333), ButtonHint::Left),
+            (1, rect(180, 100, 220, 140), ButtonHint::Forward),
+            (2, rect(180, 200, 220, 240), ButtonHint::Forward),
+        ],
+    );
+    assert_eq!(link(&layout(&s).unwrap(), 1, Direction::Down), Some(2));
+}
+
+#[test]
+fn a_turn_outside_the_cone_is_still_one_press_away() {
+    // The forward button is near the top left corner; the strip's centre is far below
+    // it and only a little to the left, outside the cone.
+    let s = scene(
+        1,
+        &[
+            (0, rect(0, 0, 100, 333), ButtonHint::Left),
+            (1, rect(60, 0, 140, 40), ButtonHint::Forward),
+        ],
+    );
+    let a = layout(&s).unwrap();
+    assert_eq!(link(&a, 1, Direction::Left), Some(0));
+}
+
+#[test]
+fn a_turn_on_the_wrong_side_is_not_preferred() {
+    // 1 lies left of the turn-left strip's centre, so Left from 1 is laid out as usual
+    // and goes nowhere; Right goes back to the strip.
+    let s = scene(
+        1,
+        &[
+            (0, rect(0, 0, 200, 333), ButtonHint::Left),
+            (1, rect(10, 150, 50, 190), ButtonHint::Forward),
+        ],
+    );
+    let a = layout(&s).unwrap();
+    assert_eq!(link(&a, 1, Direction::Left), None);
+    assert_eq!(link(&a, 1, Direction::Right), Some(0));
+    assert!(a.is_strongly_connected());
+}
+
+#[test]
+fn of_several_turns_the_cheapest_is_chosen() {
+    // Two turn-left buttons: 0 nearer but far off to the side, 1 level with 2.
+    let s = scene(
+        1,
+        &[
+            (0, rect(200, 0, 240, 40), ButtonHint::Left),
+            (1, rect(0, 150, 40, 190), ButtonHint::Left),
+            (2, rect(300, 150, 340, 190), ButtonHint::Forward),
+        ],
+    );
+    let a = layout(&s).unwrap();
+    assert_eq!(link(&a, 2, Direction::Left), Some(1));
+}
+
+#[test]
+fn overridden_links_win_over_the_turns() {
+    let overrides = SceneOverrides {
+        default: None,
+        links: [(ButtonId(2), links(None, None, Some(3), None))].into(),
+    };
+    let a = layout_with(&a_card_with_buttons_by_the_turns(), &overrides).unwrap();
+    assert_eq!(link(&a, 2, Direction::Left), Some(3));
+    assert_eq!(link(&a, 2, Direction::Right), Some(1));
 }

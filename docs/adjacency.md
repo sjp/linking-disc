@@ -3,9 +3,9 @@
 A DVD remote moves the selection between a menu's buttons with up, down, left and right.
 Every button stores the button each arrow key moves to. `ld_compile::layout` chooses
 these links, and the button selected when the scene is entered, from the button
-rectangles of an IR scene. The result is the same for every video standard: it is laid
-out in source pixels, before mapping to the output frame, and so before buttons are
-grown to keep enough of them inside the action-safe area
+rectangles and hints of an IR scene. The result is the same for every video standard:
+it is laid out in source pixels, before mapping to the output frame, and so before
+buttons are grown to keep enough of them inside the action-safe area
 ([dvd-limits.md](dvd-limits.md#button-rectangles)).
 
 All arithmetic is on integers and every choice ends in a tie-break on IDs, so the same
@@ -27,6 +27,24 @@ centred on the direction. The link goes to the candidate with the lowest cost
 `along + 2 × side`, then the lowest `along`, then the lowest button ID. With no
 candidate the key does nothing (the selection stays). Keys never wrap around the edge
 of the screen except through the fix-up below.
+
+## Turns
+
+Left and Right stand for turning, so from a button that is not a turn, Left goes to a
+`left` button and Right to a `right` button whenever one lies in that direction, before
+any other button is considered:
+
+- Left from a button whose hint is neither `left` nor `right` goes to the `left`
+  button with the lowest cost among those whose centre lies to its left (`along > 0`),
+  inside the cone or not; ties go to the lower `along`, then the lower ID. Right does
+  the same with `right` buttons.
+- With no such turn, and for every key pressed on a turn button, the link is laid out
+  as above. So from the turn-right strip, Left goes back to the nearest button rather
+  than across the card to the turn-left strip.
+- Up and Down never look at hints.
+
+Buttons between the default button and a turn strip, such as a `use` button next to a
+door, are then reached with Up, Down, or the arrow back from the turn.
 
 ## Default button
 
@@ -97,6 +115,13 @@ other links of the scene, and the fix-up, are worked out around them.
 
 ## Myst Island
 
-The 240 scenes and 813 buttons of Myst Island lay out with no overrides into 1313
+The 240 scenes and 813 buttons of Myst Island lay out with no overrides into 1358
 links, by the ignored test `ld-compile/tests/real_layout.rs`. The default button is a
 `forward` button in 211 scenes.
+
+Of the 182 scenes with a `left` button, Left from the default button selects one in 174
+(142 before turns were preferred); in the other 8 the default button is the turn
+itself, in scenes of only two turn buttons. Of the 184 with a `right` button, Right
+selects one in 174 (132 before), and the default is the turn in the other 10. In the
+lowering with state, buttons that change state and stay on their scene no longer take
+a turn's arrow from the default button in any scene (9 before).
