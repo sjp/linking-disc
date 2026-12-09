@@ -2,7 +2,11 @@
 
 `ld_myst::lower_stack` turns a stack's navigation graph ([navigation.md](navigation.md))
 into an `ld_ir::Disc` for the stills-only walkthrough: no game state, no puzzles, no
-sound, every card shown as its default image.
+sound, every card shown as its default image. `ld_myst::lower_stack_with_state` lowers
+the same stack with the read side of the game's state: a still for each look a card's
+state can give it, and buttons shown only in the states where their hotspot leads
+somewhere ([Lowering with state](#lowering-with-state)). `build` uses the stateless
+lowering until the compiler supports state.
 
 ## Scenes
 
@@ -83,14 +87,210 @@ buttons, a dead end, and the disc without the start card's way forward.
 Stills are 544×333 (219 scenes), 544×332 (20) and 545×334 (1). Button hints: 341
 `forward`, 186 `right`, 184 `left`, 98 `other`.
 
+## Lowering with state
+
+`ld_myst::lower_stack_with_state` lowers what a card looks like and where its hotspots
+lead in each state of the game. Nothing changes state yet: hotspots that would get no
+button, and the disc's variables keep their initial values until the lowering of
+actions gives buttons effects.
+
+### Variables
+
+Each stored value of the catalogue ([variables.md](variables.md#catalogue)) that a
+lowered condition reads becomes an IR variable with the catalogue's range and initial
+value, and its number as ID. The card scratch value (var 105), which each card uses for
+its own purpose, is one variable per card: ID card × 65,536 + 105, with as many values
+as the card's longest switch or image list on it has entries (at least 2).
+
+| Catalogue life | IR life |
+|---|---|
+| progress | `progress` |
+| age, on Myst Island | `game` |
+| age in any other age, and visit | `local` to every scene of the age (reset on entering it, as decided) |
+| card | `local` to the scenes of the cards whose data names the variable |
+| var 105 | `local` to its card's scenes |
+
+A read of a catalogue number lowers by its kind: a constant, a parameter or a "stored,
+reads as *c*" gives its value; a stored value its variable; a computed value a
+condition on the stored state it is computed from, for those below. Other computed
+values, and the values that only time an animation (the tower map drawn, the blink
+phases on cards 4378 and 4500), read as their initial value; the report lists the
+computed ones.
+
+| Myst Island var | Computed from |
+|---|---|
+| 1 | the bookcase (var 0) and whether the books are gone (ending 4) |
+| 24, 25, 102, 103 | the page not in its book, not held, and the books not gone |
+| 26–33 | the card's scratch value (box shown) and the box's bit of 1107 (*guess*: var 26 is bit 0) |
+| 37 | the clock's hour and minute step, each modulo 3 |
+| 43 | the clock's hour × 12 + minute step |
+| 48 | the dock switch (var 4) against the ship (var 10) |
+| 93, 94 | the tripped breaker (1120) |
+| 95 | the tree's position (var 72) |
+| 99, 305, 307 | the pilot light (var 98) and the gas valve (1118) |
+
+The others need a puzzle's answer or its redesign: the fireplace (23), the imager (34–36,
+45, 51), the rocket's power (44), the generator (52–65, 96, 97), the safe's digits
+(67–69) and the observatory (73–83, 88).
+
+### Looks
+
+A card's look is its image, picked by the image block, with the image lists of its
+image switches (hotspot kinds 8 and 10–12 whose flag bit 0 is set) drawn over it in
+hotspot order. The value picks an entry as in [variables.md](variables.md#how-a-value-picks).
+An entry draws a part of an image at the top-left corner of the hotspot's rectangle,
+over the smaller of the two sizes: the part its rectangle gives, whose rows count from
+the bottom of its image (rows *h* − bottom to *h* − top, top-down, for an image *h*
+high), or with no rectangle the part under the hotspot's rectangle. Image `0xFFFF` is
+the card's own image, and image 0 draws nothing (*guess*: no image has that ID, and the
+tree's list has it where the tree is out of sight). The images and their rectangles
+were checked by eye against the composited stills (the clock's face and wheels, the
+marker switches, the boiler).
+
+Every combination of the values of the reads is tried, at most 65,536 per card. Reads
+that share stored state (the clock's wheels and time, the gas valve's picture and the
+boiler) are tried together over that state when it has at most 4,096 combinations, so
+that looks the state cannot give are not made. The scene's still is the look at the
+start of a new game, and each other look is a variant whose condition holds exactly in
+the combinations that give it: values that give the same rest are merged, and a read
+that does not change the look in that branch is left out.
+
+A still with nothing drawn over its image is named by the SHA-256 of the image's bytes,
+as in the stateless lowering. A composited still is named by the SHA-256 of a text that
+lists the hash of its image and, for each part drawn over it, the hash of the part's
+image and the two rectangles; `Lowering::stills` gives each still's image and parts, and
+the media stage draws them with `ld_media::composite`. A part that redraws the card's
+own image in place is dropped.
+
+### Buttons
+
+| Hotspot | Buttons |
+|---|---|
+| zip mode (flag bit 3) | none: zip mode is never shown ([decision 0003](decisions/0003-reachable-variants.md)) |
+| a control (kinds 10–13), or a script that changes state | none yet: left for the lowering of actions |
+| plain, or a script that goes to a card | one, to the card |
+| a switch on a variable | one per card its branches go to, shown for the values whose branch goes there; a branch that changes state gives none yet |
+| "destination or card" (opcodes 2, 12, 13) | one to the destination, for 0, and one to the card |
+| zoom in (17) and zoom out (18) | below |
+
+A hotspot is shown only while it is enabled. It is enabled if its flag bit 1 is set,
+or the card's `INIT` runs a handler that enables it under a condition (Myst Island 204:
+the ship, while var 10 is not 0; 217: the tree's alcove, while var 72 is within the
+handler's two arguments). Scripts of the card's hotspots that turn it on or off
+(opcodes 19, 20, 23) tie it to the variable the same script sets: a hotspot disabled in
+the data is enabled for the values that the scripts turning it on set, and one enabled
+in the data for every value but those that the scripts turning it off set. A hotspot
+switched by scripts that set no variable, or by a flip, is taken as the data has it.
+
+A button's ID is the hotspot's position in the card's `RLST`, plus 100 for each
+further card the same hotspot goes to; its hint comes from the cursor as in the
+stateless lowering. A card may have more than 36 buttons as long as at most 36
+hotspots give buttons.
+
+### Zoom
+
+A card zoomed into from several cards becomes one scene per card it is zoomed into
+from, with ID that card × 65,536 + the zoomed card. The zoom in goes to its own copy,
+and the zoom out goes back. The other way, a variable remembering the card zoomed in
+from, costs register bits and, as a DVD menu cannot hide a button, still needs a menu
+for each card the zoom out can go back to; the copies need the same menus and no bits,
+and their stills are the card's own. On Myst Island the copies add 10 scenes: card 4396
+(eight cards zoom into it), 4484 (three) and 4500 (two).
+
+### Reachability and dead ends
+
+Reachability and dead ends work on pairs of a scene and a state of the variables its
+buttons read. A move arrives with each such variable reset to its initial value if
+its life resets it on that move, with the value it had if the scene left reads it
+too, and with any value otherwise. A scene with a hotspot that changes state, or a
+control, is taken to reach every state of its buttons' variables through it, as long
+as one of them has a way on: an over-approximation until actions are lowered.
+
+States with no button that leads to a live state are taken out over and over until
+none are left; a button is not shown in the states where its target would have no
+live state. Scenes not reached from the start, in its state at the start of a new
+game, are left out and listed in the report as dead ends. A scene may still show no
+button in some state of its variables: the report lists such scenes as waiting, and
+`Disc::validate` reports them as `NoWayOut`, until their hotspots that change state
+are lowered.
+
+### Report
+
+The report gains a `state` section: the number of IR variables, guarded buttons,
+scenes with variants and variants, composited stills, zoom copies, zip-mode hotspots,
+hotspots and branches left for actions, hotspots never enabled, the states with no
+button and the scenes waiting in them, and the computed variables read at their
+initial value with the number of places that read each.
+
+### Myst Island, with state
+
+From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
+
+| | Count |
+|---|---:|
+| Cards lowered | 267 |
+| Scenes (with 10 zoom copies) | 277 |
+| Dead ends left out | 0 |
+| Buttons | 832 |
+| … shown under a condition | 23 |
+| Most hotspots with buttons on one scene | 31 |
+| Variables | 39 |
+| Scenes with variants | 111 |
+| Variants | 2,204 |
+| Distinct stills | 2,466 |
+| … composited | 2,180 |
+| Zip-mode hotspots | 103 |
+| Hotspots and branches left for actions | 201 |
+| Hotspots never enabled | 1 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2) |
+| States with no button | 6, on scene 4630 (the tree, while it is between floors) |
+
+The variables: the library bookcase (0), the marker switches (2–9), the ship (10), the
+cabin door (11), the clock bridge (12), the gears (40), the dock vault (41), the
+observatory lights (71), the tree (72), the pilot light (98), the ending (106), the
+safe's handle (308), the held page and the books (1000–1002), the courtyard boxes
+(1107), the clock (1111, 1112), the gas valve (1118), the breakers (1120) and the
+scratch value of 12 cards.
+
+The cards differ from the stateless lowering's 240:
+
+- 55 more are reached, behind a branch other than the one for 0 or a hotspot enabled
+  under a condition: the clock tower's bridge and gears (4009–4018, 4111, 4113), the
+  library's books (4035–4091), the stairs behind the bookcase (4286–4290, 4377), the
+  observatory's zoomed views (4490–4498) and the dock forechamber (4670–4710).
+- 28 are no longer reached: the inside of the rotating tower (4427–4479). The
+  stateless lowering reached it only through two zip-mode hotspots (on 4379 and 4383);
+  the game's way in is the library's tower elevator, which the tower's puzzle lowers.
+
+Against the [count](#state-variants), the 267 cards have at most 11,356 stills, the two
+combination panels among them (4162, 4530) left out; the lowering gives them 2,468
+distinct stills (a zoom copy's stills are its card's). Every other card matches the count exactly. The
+difference, 8,888 stills:
+
+| Cards | Lowered | Counted | Why |
+|---|---:|---:|---|
+| 4297 (generator) | 1 | 3,072 | buttons, dials and breakers computed from state that needs the generator's puzzle (52–65, 96, 97) |
+| 4378 (tower map) | 2 | 2,560 | the marker switches and the tower's line are drawn by handler 202, not by image lists |
+| 4100 (safe) | 2 | 2,000 | the digits (67–69) are computed from the combination |
+| 4113 (clock gears) | 2 | 540 | the gears and weight (1113–1116) are drawn by handlers |
+| 4709, 4698 (imager) | 2 | 430 | drawn by handlers, and computed from the imager's state (34–36, 45, 51) |
+| 4047, 4059, 4060, 4068, 4080 (books) | 5 | 197 | pages drawn by the book handlers |
+| 4500 (observatory) | 2 | 32 | the date's digits (73–83, 88) and the view |
+| 4670, 4676, 4682, 4688, 4694 (dock forechamber) | 5 | 15 | the image block reads the imager's state (34) |
+| 4097, 4098 (boiler) | 38 | 96 | combinations the pilot light and gas valve cannot give together |
+| 4601, 4632 (tree) | 17 | 22 | positions whose entries draw the same |
+
+The first eight rows are puzzle state; each puzzle's lowering adds its stills. The last
+two are combinations the state cannot give, or entries that draw the same.
+
 ## State variants
 
 Every look a card can have is its own still, and since a DVD menu cannot hide a
 button, every set of live buttons it can have on a still is its own menu.
 `ld_myst::Variants::count` counts, for every card, the distinct stills and the distinct
-menus (a still with its set of live buttons) that the game's state can give it. The
-lowering does not use the count yet: it tells whether the authoring backend can hold
-the game ([decision 0003](decisions/0003-reachable-variants.md)).
+menus (a still with its set of live buttons) that the game's state can give it. It
+tells whether the authoring backend can hold the game
+([decision 0003](decisions/0003-reachable-variants.md)), and bounds the stills of the
+[lowering with state](#myst-island-with-state).
 
 ### Method
 
