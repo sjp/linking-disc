@@ -454,6 +454,5 @@ Ways to gain more, if needed:
   the pool: Selenitic is.
 - Selenitic's receiver card holds 34 of its 57 bits; fewer angle steps shrink the pool.
 
-Whether items 2 and 3 are acceptable changes to the game is for the user to decide;
-item 1 follows the planned redesigns. The register allocation itself is left to the
+Items 2 and 3 are decided: the game keeps them. Item 1 follows the planned redesigns. The register allocation itself is left to the
 allocation pass, which reads ranges and lives from `ld_myst::catalogue`.
