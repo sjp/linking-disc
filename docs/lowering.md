@@ -230,6 +230,12 @@ page) while it is there and put it back (`Set` held to 0) while it is held. The 
 vault (41) holds the white page while it is open with it (2): taking it shuts the
 vault (1) and sets held to 13.
 
+The pages screens ([dvd-limits.md › The pages screens](dvd-limits.md#the-pages-screens))
+list the pages some button of the lowering sets held to, by colour and place ("Red
+library page", "White page"), and in the red (1001) and blue (1002) books the age pages
+of that colour among them, by place (bit 0 the library); a fireplace page is never
+listed in a book, as putting it in ends the game.
+
 | Myst Island handler | Cases |
 |---|---|
 | 113 (dock switch turned off) | with the other seven marker switches on, the vault opens: with the white page (2), or empty (1) while the page is held or the books are gone |

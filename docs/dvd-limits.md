@@ -159,7 +159,9 @@ buttons laid out from the top down, the first selected, with an outline and no g
 - **Pause menu** (Menu key): *Resume* jumps to the scene dispatcher. On a disc with
   save codes, *Get save code* shows the code of the state play is in, one symbol per
   screen ([below](#the-save-codes-screens)); without them it shows the pause menu
-  again. *Journal and pages* shows the pause menu again, for now.
+  again. On a disc with pages, *Journal and pages* shows the page carried and the
+  pages in each book ([below](#the-pages-screens)); without them, the pause menu
+  again.
 
 **The scene register.** Each scene has a number, its place among the disc's scenes
 counted from 1, and each of its looks' menus stores it in `g0` before showing its
@@ -192,17 +194,17 @@ backends' limits, with titlesets small enough to spread the scenes over several 
 program chains small enough to split every list, and for every scene of a ring of 300
 scenes spread over titlesets and chains.
 
-**Myst Island.** The lowering with state has 276 scenes, compiled into 2,481 menus; four
-scenes have 309 menus each, more than a titleset holds under either backend's limits
-until the menus no play reaches are pruned, and the tower map has 183. With titlesets
-of 512 menus (the native writer takes up to 32,767 program chains per domain) they fill
-eight; the dispatcher takes 290 commands in nine chains (2, 34, 12, 2, 4, 32 and 49 in
-titlesets 1 to 7, and 128 and 27 in the pause menu's titleset 8), where one central
-dispatcher would take about 414. With titlesets of 320 menus they fill 15, and the
-dispatcher takes 303 commands in 15 chains against about 492. The 2,209 looks' menus
-each take one more command to store the scene number; the title menu's chain takes 7
-and the pause menu's 1. This is printed by the ignored test
-`ld-compile/tests/real_remote.rs`.
+**Myst Island.** The lowering with state has 276 scenes; with the disc's own screens it
+is compiled into 2,656 menus. Four scenes have 309 menus each, more than a titleset
+holds under either backend's limits until the menus no play reaches are pruned, and
+the tower map has 183. With titlesets of 512 menus (the native writer takes up to
+32,767 program chains per domain) they fill seven; the dispatcher takes 287 commands
+in seven chains (23, 15, 12, 4, 60 and 83 in titlesets 1 to 6, and 90 in the pause
+menu's titleset 7), where one central dispatcher would take about 476. With titlesets
+of 320 menus they fill 16, the last holding only screens, and the dispatcher takes 303
+commands in 15 chains against about 495. The 2,211 looks' menus each take one more
+command to store the scene number; the title menu's chain takes 7 and the pause
+menu's 1. This is printed by the ignored test `ld-compile/tests/real_remote.rs`.
 
 ### The save code's screens
 
@@ -300,6 +302,47 @@ its four restore rules, 2 to enter the library). The ignored test
 each progress variable, reads the code the pause menu shows, types it on the keypad
 and checks that the loaded progress is what the codec decodes, and the state itself
 whenever a code stands for it (133 of them).
+
+### The pages screens
+
+A disc whose IR names its pages (`ld_ir::Pages`: the variable of the page carried, the
+pages that can be carried by its values, and the books, each a variable with one bit
+per page) has a scene of the disc's own for the page carried and one per book
+(`SceneId::pages`; `ld_compile::pages`). Each is drawn by `ld_media::ListScreen`, a
+heading, lines of text and a row of actions at the bottom: "Page carried" over the
+page's name or "No page", and the book's name over "Pages returned:" and the pages in
+it, or "No pages returned yet". The actions are *Next* (the next book; not on the
+last screen), *Pause menu* and *Resume*. *Journal and pages* enters the first.
+
+Each screen has a look for each thing it can show, and a chain of commands, entered
+first, that picks the look from the state registers as the save code's chains do: `g1`
+takes the variable's bits (`and` with the field's bits, or a book's pages' bits, so a
+book's other bits, such as "complete", change nothing), and one `if (g1 == v)` link
+per look but the last, which any other value shows. So the screens need 1 + pages +
+Σ 2^(a book's pages) stills, whatever the number of states, where one still per
+combination of page carried and pages returned would need their product. The chains
+are one instruction per look, plus one or two.
+
+The screens change nothing. In the original a page is only ever put down where it was
+found (or exchanged for the page there), or into its book on the book's own card, so
+there is nothing to drop or put back from a menu; the lowering keeps both as the
+buttons of the page's place and of the book.
+
+`ld-vm/tests/pages.rs` plays every state the synthetic disc with state reaches, given
+the dial as the page carried and the flags as a book: *Journal and pages* and *Next*
+show the dial's page and the flags set, and the screens lead back to the pause menu
+and to play as it was, under both backends' limits, over several titlesets and in
+program chains of three commands; and on a synthetic stack shaped like Myst Island's
+library, lowered with state, the page taken, exchanged and put back is the one the
+screen shows.
+
+**Myst Island.** The lowering lists the pages some button can put in the hand
+(`ld_myst`'s `pages.rs`), and in each book the age pages of its colour among them: on
+Myst Island alone, the red and blue library pages and the white page, in two books of
+one page each. Its pages screens take 11 menus: 4 looks of the page carried and 2 of
+each book, and chains of 6, 4 and 4 commands (`ld-compile/tests/real_remote.rs`). With
+every age, the ten age pages, the two fireplace pages and the white page would give
+14 + 32 + 32 = 78 looks.
 
 ### Button rectangles
 

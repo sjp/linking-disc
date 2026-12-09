@@ -171,10 +171,10 @@ code, so the two can never disagree.
 
 ### Asking for a code
 
-- **Remote Menu key → pause menu** with *Resume*, *Get save code* and
-  *Journal/pages*. Every scene's menus store its number in a GPRM (`g0`) in their pre
-  commands. *Resume* goes back through a dispatcher, which is a compare tree, because
-  DVD has no register-indirect jump
+- **Remote Menu key → pause menu** with *Resume*, *Get save code* and *Journal and
+  pages*. Every scene's menus store its number in a GPRM (`g0`) in their pre commands.
+  *Resume* goes back through a dispatcher, which is a compare tree, because DVD has no
+  register-indirect jump
   ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus)).
 - Codes are shown from the pause menu only: there are no automatic screens at
   milestones.
@@ -271,7 +271,10 @@ These need design work per puzzle and will drive most iteration:
 3. **Inline animations** played over a card — pre-composite into full-frame motion
    sequences (title/PGC with cells) that end on the resulting still.
 4. **Ambient audio** — loop per card or per area; trade size vs. fidelity.
-5. **Inventory/pages/notes** — map to a menu reachable via the remote's Menu key.
+5. **Inventory/pages/notes** — the pause menu's *Journal and pages* shows the page
+   carried and the pages returned to each book, as in the original; notes and
+   journals stay ordinary scenes
+   ([dvd-limits.md › The pages screens](dvd-limits.md#the-pages-screens)).
 6. **Button adjacency** — Myst hotspots are irregular; generate sensible arrow-key
    navigation automatically, with per-card overrides.
 7. **Register budget** — catalogue every game variable, its range, and pack them.
