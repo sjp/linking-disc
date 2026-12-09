@@ -79,7 +79,8 @@ hotspot that takes a page (variable 41). The vault opens when the dock's switch 
 turned off while the seven other marker switches are on; leaving the card turns the
 switch back on and shuts the vault, so that it is never found open on coming back. With
 every variable at 0 the vault stays shut and the handler does nothing. Whether the vault
-is open is kept by the engine; modelling it is Phase 3 work.
+is open is kept by the engine; the lowering with state models it, looking handlers up
+among its actions first ([puzzles.md](puzzles.md#myst-island-the-marker-switches-and-the-dock-vault)).
 
 ## Start card
 
