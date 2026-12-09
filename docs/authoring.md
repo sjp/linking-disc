@@ -337,20 +337,21 @@ field of each variable kept in it), and the bits used and available in all. It h
 only register numbers, variable IDs and bit positions. `build` prints the paths of the
 image, the manifest and these two files.
 
-A second build of the same input is all cache hits. For Myst Island in the
-devcontainer, starting from an empty work cache (PAL first, so only its time includes
-the extract, about 1 s):
+A second build of the same input is all cache hits. For the whole game from the real
+disc in the devcontainer, natively, starting from a work cache that already holds the
+extract:
 
 | Standard | Cold build | Second build | Menus | Image |
 |---|---|---|---|---|
-| PAL | 14 s | 0.8 s | 240 in 1 titleset | 18,739,200 bytes |
-| NTSC | 12 s | 0.8 s | 240 in 1 titleset | 16,945,152 bytes |
+| PAL | 140 s | 14 s | 3,691 in 5 titlesets | 257,028,096 bytes |
+| NTSC | 184 s | 14 s | 3,691 in 5 titlesets | 233,070,592 bytes |
 
-Almost all of a cold build is encoding the 237 stills (about 12 s); authoring natively
-takes under half a second. With `--backend dvdauthor` the cold builds took 31 s and
-27 s, half of it muxing the menu VOBs with ffmpeg and spumux, and gave images of
-19,019,776 and 17,289,216 bytes in 3 titlesets. The images are the same from work
-caches on different file systems.
+Almost all of a cold build is encoding the 3,127 stills (130 s for PAL, 174 s for
+NTSC); lowering takes 2 s, compiling and checking 2 s, authoring 5 s. A second build
+still draws every still from the archives to find its cache entry. With
+`--backend dvdauthor` the whole game does not compile: four Myst Island scenes have
+309 menus each, over the 98 a titleset holds there
+([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
 ## Verification
 

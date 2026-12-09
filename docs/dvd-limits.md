@@ -622,6 +622,13 @@ replaying them as scripts.
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
 3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
+The whole game ([lowering.md › The whole game](lowering.md#the-whole-game)) compiles
+into 3,691 menus in 5 titlesets under `Limits::NATIVE`, under dvdauthor's ceiling of
+3,822 but not within its 98 menus per titleset: four Myst Island scenes have 309 menus
+each. Its exploration does not finish (a million states in about 2 s; Myst Island alone
+passes 30 million), so `build` allows `state_bound` as a warning, prunes nothing and
+leaves 2,558 menus unchecked.
+
 ## Myst Island
 
 The 240 scenes and 813 buttons of Myst Island compile into three titlesets of 80 menus
