@@ -14,11 +14,12 @@ program is laid out to fit them and checked for reachability.
 | Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 scene menus |
 | Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 |
 | Titles | 99 | at least one per titleset | (one per titleset) |
-| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | none used |
+| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved |
 
 `Limits::DVDAUTHOR` is the default; a backend without dvdauthor's restrictions can pass
-looser limits. Every limit has an error of its own (`CompileError::TooManyButtons`,
-`TooManyCommands`, `TooManyMenus`).
+looser limits, and `Limits::reserved_gprms` names the registers the backend keeps for
+itself. Every limit has an error of its own (`CompileError::TooManyButtons`,
+`TooManyCommands`, `TooManyMenus`, `TooManyStateBits`).
 
 ### Where the numbers come from
 
@@ -76,7 +77,8 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   with the video manager's title menu and Menu with a root menu in each titleset's menu
   domain, both program chains that only jump. How the dvdauthor backend lays these out is in
   [authoring.md](authoring.md).
-- **Registers.** The program uses no GPRMs (`gprms_used` is empty).
+- **Registers.** The program uses no GPRMs yet (`gprms_used` is empty); the
+  [layout](#registers) they will follow is fixed.
 
 ### Button rectangles
 
@@ -129,6 +131,65 @@ A menu needs at least 5 commands. A menu of 36 buttons that all jump to another
 titleset needs 148, so it does not fit; within one titleset it needs 40. The root menu
 of a titleset of 98 scene menus holds dvdauthor's dispatcher (`m + 7` commands for `m`
 program chains and one title of one chapter) and its own jump, about 110 in all.
+
+## Registers
+
+`ld_compile::allocate` lays out the 16 general registers for a disc and a backend:
+
+| Registers | Use |
+|---|---|
+| `g0` | The program's: the scene play is in, for the dispatcher that goes back to it and for jumps between titlesets (`ProgramRegister::Scene`). |
+| `g1` | The program's: scratch for reading fields, compare chains and arithmetic (`Scratch`). |
+| `g2` | The program's: the save code being entered (`SaveCode`). |
+| `g3`–`g12` | Game state: 10 registers, 160 bits. |
+| `g13`–`g15` | dvdauthor's jumppad; game state too with a backend that reserves none (13 registers, 208 bits). |
+
+The program's registers come first and stay where they are whatever the backend
+reserves.
+
+**Fields.** Each IR variable gets a field: a run of bits in one register, as many as
+its range needs (`values - 1` in binary, at least one bit), holding the value as a plain
+number. A field never straddles two registers. Two `local` variables share bits when
+they can never both hold a value: each is read only in its own scenes, neither is read
+or written in the other's scenes, and their scenes are disjoint. Entering a variable's
+scenes from outside resets it, which overwrites whatever the other left there. Every
+other variable has bits of its own.
+
+**Order.** Placement is first fit, register by register and bit by bit, in an order
+that depends only on the disc: `progress` variables (the save-code fields) first, then
+`game`, then `local`. Within each, the variables that one button or one scene's entry
+changes together form a group and are placed together; larger groups and wider
+variables go first, and the variable ID breaks every tie. When a variable finds no
+room, `allocate` fails with `TooManyStateBits`, naming it.
+
+**Helpers.** Each field gives the instructions (`Set`: `mov`, `add`, `sub`, `mul`,
+`div`, `mod`, `and`, `or` or `xor` with a register or a constant, one VM command each)
+for:
+
+| Helper | Instructions | Fewer when |
+|---|---|---|
+| `read`: the value, from bit 0, into another register | `mov`, `and`, `div` (3) | no `and` if no other field lies outside this one in the register, or the field is at its top; no `div` at bit 0 |
+| `isolate`: the field's bits in place, others 0, for comparing with `value << offset` | `mov`, `and` (2) | no `and` if no other field lies outside this one |
+| `set` to a constant | `and`, `or` (2) | one when the constant is 0 or all ones, or a `mov` when no other variable that can hold a value at the same time is in the register |
+| `toggle` between 0 and 1 | `xor` (1) | |
+| `write` the value in another register (which is lost) | `and`, `mul`, `or` (3) | no `mul` at bit 0; `mov` (and `mul`) when no other variable holds a value at the same time |
+
+Shifts are multiplications and divisions by powers of two. Players stop `add`, `sub`
+and `mul` at 0 and `0xffff`, and give `0xffff` for a division by 0; the helpers never
+reach either. Players start every register at 0, so `Allocation::initialise` gives one
+`mov` for each register whose variables start elsewhere (those that can be read before
+they are reset).
+
+**Report.** `build` writes `….registers.json` beside the image
+([authoring.md](authoring.md)): each register's use, the bits used in each game
+register and the fields in it, and the bits used, before sharing and available in all.
+
+**Myst Island.** The lowering with state has 38 variables (6 `progress`, 18 `game`, 14
+`local`) needing 77 bits; with the local ones sharing they take 64 bits in 4 of the 10
+registers. This is printed by the ignored test `ld-compile/tests/real_registers.rs`.
+For the whole game, with the planned redesigns and the decided resets, the estimate is
+136 to 145 bits ([variables.md › Bits](variables.md#bits)): 9 or 10 registers, so
+dvdauthor's 10 are just enough and the native backend's 13 leave room.
 
 ## Reachability checks
 
