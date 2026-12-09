@@ -180,3 +180,59 @@ same on Myst Island: it turns the four switches on, turns the bookcase to reach 
 tower, and steps the tower through the four positions, checking the plaque's key card,
 the window and the ladder top at each, finding the keys by walking rather than writing
 them down.
+
+## Myst Island: the combination book
+
+**Original.** Card 4059 is a book on the library's shelf, open on a spread of two
+numbered pages, each a grid of squares; together the pages are the clue to the
+fireplace grid ([handlers.md](handlers.md#handler-103-on-card-4162)), which the book
+alone does not name. The card's `INIT` handler (200) opens the book at its first spread
+and tells the engine how many spreads it has (150) and the image of the first, the
+others following it (*likely*); its `EXIT` handler (301) does nothing. The left and
+right pages are controls (hotspots 0 and 1). Pressing the mouse on the right page
+(handler 190) turns one spread forward and keeps turning, a spread every half second
+while the button is held, five at a time once five have turned; on the left page (191)
+the same backwards; letting go (180) stops it, and dragging (100) does nothing
+(*likely*; 100 has no body in ScummVM's table). The page turns stop at the first and
+the last spread (*likely*). Each spread is drawn over the card's
+picture, at the place where the card's own picture shows the first (*observed*: the
+first spread's image lines up with the picture at (157, 113)). Clicking anywhere else
+(hotspot 2) closes the book, back to the shelf (card 4377).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1130, the book's page | 0–149, the spread shown | the card's own: the first spread on entering the card | engine |
+
+Whether a page is turning, and how fast, are the engine's while the mouse is held, and
+are not kept.
+
+**On the disc.** *Redesign.* Each page of the book is cut across into three buttons:
+on the right page, from the top, forward one spread, forward five, and to the last;
+on the left page, back one, back five, and to the first. Five spreads stop at the
+ends, as the held page does. A page's buttons are shown only while the book is not at
+its end on that side: at the first spread the left page has none, at the last the
+right page has none. Turning while held is a way to move faster, which the buttons by
+five and to the ends give instead; the spreads are the game's, in the game's order, so
+every spread is reached from the first and nothing else is. The spread shown is the
+card's own value, so the book opens at its first spread each time the card is entered,
+as the `INIT` handler opens it.
+
+The card shows a still for each spread: the spread's image drawn over the card's
+picture where the game draws it. The page-turn sounds are left for later.
+
+The buttons are in `ld-myst/src/book.rs`, given as the two controls' buttons
+([lowering.md › Actions](lowering.md#actions)), and the spreads drawn from handler
+200's arguments ([lowering.md › Looks](lowering.md#looks)).
+
+**Tests.** `ld-vm/tests/book.rs` builds a stack shaped like Myst Island's (a shelf, and
+the book with its two page controls, its way back to the shelf and its `INIT` and
+`EXIT` handlers, opening 150 spreads), lowers it with state, compiles it and plays it
+by key presses: the buttons turn by one, by five (stopping at the ends) and to the first
+or the last, and are not shown at the end they would turn past; every spread is
+reached from the first, one at a time and in every state play reaches, and each shows
+its own spread's image; and the book opens at the first spread again after leaving
+it. `ld-vm/tests/real_book.rs` (ignored) plays the same on Myst Island: it walks to the
+book, reaches every spread from the first by keys alone, each with its own image, and
+finds the book at the first spread again after closing it and coming back.

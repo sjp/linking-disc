@@ -330,7 +330,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 ### Redesigns
 
 - **Myst Island tower rotation**: let the player step the tower between the recognised positions whose marker switches are on (and "no position"), drawing the line for each, instead of turning it continuously.
-- **Myst Island combination book**: replace hold-to-flip with page buttons that move by one, five and fifty pages, keeping the same pages.
+- **Myst Island combination book**: replace hold-to-flip with page buttons that move by one and by five pages and to the first and last, keeping the same pages ([puzzles.md](puzzles.md#myst-island-the-combination-book)).
 - **Myst Island clock tower gears**: model the three gears and the weight as discrete state with one press per lever pull, keeping the effect of holding (the middle gear's extra step) as a separate choice or dropping it.
 - **Myst Island cabin boiler and tree**: replace the hover that strikes the match and the one that lights the pilot with buttons (the match's one-minute burn kept as a count of moves, or dropped), turn the held valves into step buttons and the tree's timed rise and fall into explicit steps (for example one position per visit or per press), keeping the range in which the alcove can be entered.
 - **Myst Island imager erase**: replace the timed second press with a fixed confirmation, or a short movie with a single button window.
