@@ -12,7 +12,7 @@ reachability.
 |---|---|---|---|---|
 | Buttons per menu | 36 | 36 | 36 | 36 |
 | Navigation commands per program chain (pre + post + cell) | 128 | 128 | 128 | 128 |
-| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 scene menus | 256 scene menus |
+| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 menus | 256 menus |
 | Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 | 99 |
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
 | General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved | none reserved |
@@ -37,7 +37,8 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 - **Menus per domain:** the spec numbers a domain's program chains with 15 bits, but
   dvdauthor's command language only accepts `jump menu 1` to `99` (`dvdvmy.y`, "menu
   number out of range") and encodes the number in 7 bits. One program chain per
-  titleset is kept for the root menu (below), which leaves 98 for scenes.
+  titleset is kept for the root menu (below), which leaves 98 for the program's menus,
+  those of commands only included.
 - **Titlesets:** 99 in the spec and in dvdauthor's `jump titleset N` (`dvdvmy.y`).
   With jumppad, dvdauthor puts a dispatcher in the video manager's title menu with
   `3 × titlesets + 5` commands for one title per titleset (`genjumppad`, `dvdpgc.c`).
@@ -55,7 +56,7 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 - **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
   libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
   chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
-  each titleset to 256 scene menus, an IFO of about the size of a commercial disc's;
+  each titleset to 256 menus, an IFO of about the size of a commercial disc's;
   99 titlesets of 256 hold 25,344 menus, half as many again as the game's 17,000.
 
 [pci]: https://dvd.sourceforge.net/dvdinfo/pci_pkt.html
@@ -68,28 +69,69 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
 
 ## The menu program
 
-- **One menu per scene.** Each scene becomes a still menu in the menu domain of a
-  titleset: its still, shown until a button is activated, and its buttons. Button
-  numbers count from 1 in IR button order. Rectangles are mapped into the output frame
+- **Menus per scene.** Each scene becomes one still menu for each *look* it can have:
+  the still of the first variant whose condition holds (or the scene's own), and the
+  buttons whose condition holds (or that have none). The looks are found by trying
+  every combination of values of the variables the scene's conditions read, taking
+  for each variable only the values that tell its comparisons apart (all its values
+  if a condition tests its bits); a scene whose conditions read more than 65,536
+  combinations is an error (`TooManyStates`). A scene without conditions has one look,
+  with every button. Each look's menu is its still, shown until a button is
+  activated, and its buttons. Button numbers count from 1 in IR button order among the
+  buttons shown. Rectangles are mapped into the output frame
   with `FrameGeometry` and grown where they have too little inside the action-safe area
   ([Button rectangles](#button-rectangles); [adjacency.md](adjacency.md) for the arrow
-  keys); a key with no
+  keys, laid out again over the buttons shown when some are not); a key with no
   link selects the button it is pressed on. A button wholly outside the still is an
   error.
-- **Titlesets.** Scenes are placed in ID order. They fill as few titlesets as the
-  limits allow, split as evenly as possible, larger titlesets first: 239 scenes with 98
-  per titleset would make three titlesets of 80, 80 and 79 menus. The video manager's menu
+- **Entering a scene.** A scene with more than one look or with `on_enter` effects
+  also has an *entry chain*: a program chain of commands only (`Menu::still` is `None`)
+  whose pre commands apply the `on_enter` effects and then pick the look the state
+  gives, as a tree of compare-and-skip blocks: each condition that tells the remaining
+  looks apart is tested once, its block leading to the looks where it holds and the
+  commands after it to those where it does not, until one look is left, whose menu
+  the commands jump to. A condition is tested comparison by comparison: `and` nests
+  the blocks, `or` gives each alternative a block of its own that jumps to the same
+  place (the commands for where it holds go in a chain of their own if they are more
+  than one jump), and `not` is pushed down to the comparisons. A scene with `on_enter`
+  effects, more than one look and a button with no target has a second chain that
+  only picks the look, which that button shows again. A scene's menus are its looks'
+  menus and then its chains, kept together in one titleset.
+- **Commands.** A button's commands apply its effects, then, if it has a target, reset
+  the `local` variables whose scenes the move enters from outside, and jump to the
+  target's entry (its entry chain, or its one menu); with no target they jump to the
+  scene's own look-picking chain (or its one menu). `MenuButton::before` holds all but
+  the final jump, `MenuButton::command`. A comparison reads the variable's field in its
+  register: the register itself if nothing else is in it, or the field's bits
+  isolated into `g1`, compared with the constant moved to the field's place. A `set`
+  or `toggle` is the field's helper; `add` and `subtract` read the field into `g1`,
+  step it there (adding the amount or the number of values less the amount, then
+  taking off the number of values if it is reached; or stopping at the end with a
+  comparison first), and write it back. A variable stepped so must have at most 32,768
+  values, so that nothing passes `0xffff` (`SteppedTooWide`).
+- **Chains.** When a list of commands does not fit in one program chain, it goes on in
+  another chain of commands only, linked from the last command of the one before; a
+  block too big for a chain of its own has its commands moved to one more chain, which
+  it jumps to. When a menu does not fit in its program chain (dvdauthor moves button
+  commands of more than one instruction there), the commands of its longest button
+  move to a chain of their own, which the button jumps to, until it fits; the menus
+  are then placed again.
+- **Titlesets.** Scenes are placed in ID order, with their menus. They fill as few
+  titlesets as the limits allow, each taking scenes up to an even share of the menus,
+  larger shares first, the last taking the rest: 239 scenes of one menu with 98 per
+  titleset would make three titlesets of 80, 80 and 79 menus. The video manager's menu
   domain holds no scenes.
-- **Commands.** A button's command is a jump to the menu of its target scene. There
-  are no pre or post commands yet.
-- **First play** jumps to the entry scene's menu.
-- **Remote keys.** Title and Menu jump to the entry scene's menu. Return does nothing:
+- **First play** sets the registers whose variables start at a value other than 0
+  (`Allocation::initialise`), resets the `local` variables of the entry scene, and
+  jumps to the entry scene's entry.
+- **Remote keys.** Title and Menu jump to the entry scene's entry. Return does nothing:
   it resumes a title, and the menus have none to resume. The backend realises Title
   with the video manager's title menu and Menu with a root menu in each titleset's menu
   domain, both program chains that only jump. How the dvdauthor backend lays these out is in
   [authoring.md](authoring.md).
-- **Registers.** The program uses no GPRMs yet (`gprms_used` is empty); the
-  [layout](#registers) they will follow is fixed.
+- **Registers.** A disc with state uses `g0`–`g2` and the registers holding its
+  variables (`gprms_used`), as [laid out below](#registers); a stateless disc uses
+  none and compiles exactly as it did before there was state.
 
 ### Button rectangles
 
@@ -130,6 +172,24 @@ titleset's chapter menu ([authoring.md](authoring.md#the-native-ifo-writer)).
 
 ### Navigation commands
 
+The program's commands (`ld_compile::Command`) are backend-neutral: a jump to a menu
+(`JumpMenu`), a register set (`Set`: `mov`, `add`, `sub`, `mul`, `div`, `mod`,
+`and`, `or` or `xor` of a register with a register or a constant; `swp` exists in the
+VM but dvdauthor cannot write it), and a compare-and-skip block (`If`: the next
+`then` commands run only if a register compares so with a constant, by `==`, `!=`,
+`<`, `<=`, `>` or `>=`; blocks nest). `ld_compile::lower` turns a list of them into
+VM instructions, given how the backend makes a jump, as dvdauthor compiles the same
+commands written in its language (`if (g3 eq 1) { g4 = 2; jump menu 2; }`):
+
+- a set is one instruction; a set followed, in the same block, by a jump that is one
+  unconditional link becomes one set-and-link;
+- a block of one instruction with room for a condition (a set or a link) takes the
+  test as its condition; any other block is skipped by a `goto` on the opposite test,
+  and a no-op is added at the end of the list for a `goto` past its last instruction.
+
+`ld-dvd/tests/state.rs` checks that dvdauthor accepts every kind of command and writes
+exactly these instructions.
+
 `ld_compile::nav` is the one definition of the VM's instruction set used by the native
 backend and by anything that reads its commands back: a `NavCommand` is an
 `Instruction` (no-op, `goto`, `break`, exit, links within the domain, `JumpTT`,
@@ -145,34 +205,39 @@ button, and the set-and-link forms that compare are not modelled.
 
 ### Counting commands
 
-How many commands a program chain holds depends on the backend (`Limits::authoring`).
-With `Limits::DVDAUTHOR` the compiler counts them as dvdauthor writes them, with
-jumppad:
+How many commands a program chain holds depends on the backend (`Limits::authoring`);
+`CompiledDisc::command_counts` gives them, and `ld-dvd/tests/state.rs` checks them
+against the IFOs both backends write. A list of commands counts as `lower` makes it,
+with each jump as the backend makes it:
 
-- a jump to a menu of the same titleset is one instruction (`LinkPGCN`); any other jump
-  is three (set `g15`, set `g14`, `JumpSS` to the video manager's title menu);
-- a menu's program chain holds one instruction to select the default button, its pre
-  commands, a jump table into the button commands of two instructions plus one per
-  button, its post commands (or one exit), and every button command longer than one
-  instruction, which dvdauthor moves out of the NAV pack into the program chain.
+- with `Limits::DVDAUTHOR`, a jump to a menu of the same titleset is one instruction
+  (`LinkPGCN`); any other jump is three (set `g15`, set `g14`, `JumpSS` to the video
+  manager's title menu);
+- with `Limits::NATIVE`, a jump to a menu of the same titleset is one `LinkPGCN`; a jump
+  to another titleset's menu is one set-and-link (`g0` set to the target and a link to
+  the titleset's dispatcher) from a titleset, and two instructions (set `g0`, `JumpSS`
+  to the target titleset's dispatcher) from first play or the video manager.
 
-A menu needs at least 5 commands. A menu of 36 buttons that all jump to another
-titleset needs 148, so it does not fit; within one titleset it needs 40. The root menu
-of a titleset of 98 scene menus holds dvdauthor's dispatcher (`m + 7` commands for `m`
-program chains and one title of one chapter) and its own jump, about 110 in all.
+As dvdauthor writes them, a menu's program chain holds one instruction to select the
+default button (if it has buttons), its pre commands, and its post commands or one
+exit. A button whose commands take more than one instruction has them moved into the
+chain: then a jump table comes before the post commands, two instructions and one per
+such button, and the buttons' instructions after them. With jumppad, the first menu of
+each titleset also holds dvdauthor's dispatcher, before its pre commands: two
+instructions, one for each program chain of the menu domain (the menus and the root
+menu), two more, and four for the titleset's one title. The smallest menu needs 2
+commands, or 2 + 9 + `m` as the first of `m` menus; a menu of 36 buttons that all
+jump to another titleset would need 148 besides. A chain of commands only holds its
+pre commands and the exit.
 
-With `Limits::NATIVE` it counts them as the native writer lays them out:
-
-- a jump to a menu of the same titleset is one `LinkPGCN`; a jump to another
-  titleset's menu is one set-and-link (`g0` set to the target and a link to the
-  titleset's dispatcher) from a titleset, and two instructions (set `g0`, `JumpSS` to
-  the target titleset's dispatcher) from first play or the video manager;
-- a menu's program chain holds one instruction to select the default button, its pre
-  commands and its post commands. Every button command is one instruction, in the NAV
-  pack, so there is no jump table.
-
-A menu needs one command, whatever its buttons do. The dispatchers are the writer's
-own chains, split so that none holds more than 128.
+The native writer's menu chain holds one instruction to select the default button,
+its pre commands and its post commands. A button whose commands are one instruction
+has it in the NAV pack; any other button's command in the NAV pack sets `g1` to its
+number and links to the end of the chain, where a jump table on `g1` (one `goto` per
+such button but the last) comes before the buttons' instructions, each followed by a
+`break` unless it ends in a jump, and the menu's post commands. A menu whose buttons
+each take one instruction needs one command. The dispatchers are the writer's own
+chains, split so that none holds more than 128.
 
 ## Registers
 
@@ -241,7 +306,9 @@ backend sees it. It runs the backend-neutral program, so its checks are the same
 native dispatchers) is checked by the backend's own tests. Entering a menu runs its pre commands, and a jump among them is taken
 before the menu is shown; otherwise the still is shown with the default button
 selected. Stills never end, so post commands never run. On a menu without buttons only
-Title, Menu and Return do anything.
+Title, Menu and Return do anything. Registers are not modelled yet: register sets
+change nothing and compare-and-skip blocks are never run, so a program with state is
+followed as if every test failed.
 
 `check` explores every (menu, selected button) state breadth first from first play,
 trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order, and reports:

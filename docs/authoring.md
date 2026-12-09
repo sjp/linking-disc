@@ -35,15 +35,16 @@ rebuilt unless its inputs change.
 2. **Control file.** `dvdauthor_xml` writes the whole disc, with jumppad on:
    - the video manager: the first-play commands, and the title menu (`entry="title"`)
      with the Title key's command;
-   - each titleset's menu domain: one program chain per scene menu in menu order, so
+   - each titleset's menu domain: one program chain per menu in menu order, so
      menu `m` of the program is dvdauthor's `menu m`, then the root menu
      (`entry="root"`) with the Menu key's command;
    - each titleset's one title, which dvdauthor requires: the still of the titleset's
      first menu, without overlay, followed by a call of the root menu. Nothing jumps to
      it.
 
-   A scene menu selects its default button (`button = n × 1024`), shows its VOB with
-   `pause="inf"`, and gives each button its command. A jump within the titleset is
+   A still menu selects its default button (`button = n × 1024`), runs its pre
+   commands, shows its VOB with `pause="inf"`, and gives each button its commands; a
+   menu of commands only is a program chain of its pre commands without a VOB. A jump within the titleset is
    `jump menu m`; any other is `jump titleset t menu m`, which dvdauthor routes through
    its jumppad. dvdauthor also makes the first menu of each titleset the entry of the
    chapter menu, which only a key pressed during a title could show.
@@ -111,7 +112,10 @@ addresses.
 and each title's VOB addresses and highlight palette, and gives the one-instruction
 command of every button for the NAV packs. Menu `m` of a titleset is its menu chain
 `m`, which selects the default button, runs the pre commands, shows its one cell (the
-menu's whole VOB) until a button is activated, and runs its post commands; the root
+menu's whole VOB) until a button is activated, and runs its post commands; a menu of
+commands only has no cell. A button whose commands lower to more than one instruction
+sets `g1` to its number and links to the end of its menu's chain, where a jump table
+leads to them ([dvd-limits.md](dvd-limits.md#counting-commands)); the root
 menu (the Menu key) and the video manager's title menu (the Title key) follow, as with
 dvdauthor, and each titleset has one placeholder title that plays its VOB and calls the
 root menu. A jump within a titleset is one `LinkPGCN`.
