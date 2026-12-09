@@ -154,7 +154,8 @@ buttons laid out from the top down, the first selected, with an outline and no g
 - **Title menu** (Title key): *New game* sets every register of the game state to its
   value at the start of play (`Allocation::initial`, one `mov` per register), resets
   the entry scene's `local` variables and enters the entry scene, as first play does.
-  *Enter code* shows the title menu again, for now.
+  On a disc with save codes, *Enter code* shows the keypad a code is typed on
+  ([below](#entering-a-save-code)); without them, the title menu again.
 - **Pause menu** (Menu key): *Resume* jumps to the scene dispatcher. On a disc with
   save codes, *Get save code* shows the code of the state play is in, one symbol per
   screen ([below](#the-save-codes-screens)); without them it shows the pause menu
@@ -234,6 +235,71 @@ over several titlesets and in program chains of three commands.
 **Myst Island.** Its code has 5 symbols; the payload symbols' fields leave one bit
 unused, so 144 screens (32, 32, 32, 16 and 32 for the check symbol) and 5 chains, of
 39, 36, 35, 24 and 59 commands: 149 menus in all (`ld-compile/tests/real_remote.rs`).
+
+### Entering a save code
+
+The title menu's *Enter code* shows a keypad (`ld_compile::enter_code`), one scene of
+the disc's own for each number of symbols typed, from none to the whole code
+(`SceneId::keypad`): "Enter code" over a row of dots, as many as the code has symbols
+and as many filled as are typed, a grid of the 32 symbols, eight to a row, and *Delete*
+and *OK* under it, 34 buttons (`ld_media::KeypadScreen`). The symbol `2` is selected on
+entry; the arrow keys move through the grid, down from its last row to *Delete* (left
+half) or *OK* (right half), and across between the two.
+
+The code is accumulated a word at a time, three symbols to a word
+([design.md › Alphabet and format](design.md#alphabet-and-format)): the first word in
+`g2`, the second in `g3`, so a code of up to six symbols can be entered (a longer one is
+a `SaveCodeTooLong` error). A symbol button sets its word to its value (the word's
+first symbol) or multiplies it by 32 and adds its value, and goes to the next keypad;
+*Delete* divides the last symbol's word by 32 and goes back one, and does nothing on
+the empty keypad; on the full keypad the symbols do nothing. *OK* on the full keypad
+runs the loader (`SceneId::LOAD_CODE`), and before it shows "Code not recognised"
+(`SceneId::CODE_NOT_RECOGNISED`), with *Try again* (the empty keypad) and *Title
+menu*.
+
+The loader refuses exactly the codes `SaveCodes::decode` refuses, before it writes any
+register of the game, so that play left for the title menu can still be resumed:
+
+1. **Check symbol.** `g1` takes the check symbol `c` from the last word, the word is
+   divided by 32, and `c × 1024` is added to it: `c` above the rest of the word (at
+   most two symbols, ten bits). For each payload symbol, `g1` takes it out of its word
+   (`div` by a power of two, `mod 32`), multiplies it by 32 minus its weight, keeps it
+   `mod 32` and multiplies it by 1024, and it is added to the last word, less 32 × 1024
+   once it reaches that. The top of the last word ends as `(c − Σ wᵢ·pᵢ) mod 32`, so
+   the code is refused if the word is 1024 or more; it is then the rest of the word.
+   No step passes `0xffff`.
+2. **Unused bits.** Each word with bits no field uses is compared with its lowest
+   unused bit when the unused bits are its top ones (one conditional link), or masked
+   into `g1` and compared with 0.
+3. **Ranges.** Each field that can hold a value past its variable's range (`kept`
+   fields from their lowest kept bit) or past the last checkpoint is compared with the
+   first value too high, masked into `g1` first if another field lies above it. Restore
+   rules only give values within range, so nothing needs checking after them.
+
+It then loads the code: every register of the game state takes its value at the start
+of play (one `mov` each, as *New game*); each kept field is unpacked into `g1` (a `div`
+to its lowest bit, an `and` if another field lies above it, a `mul` when bits are kept
+from above bit 0) and written with the field's `write` helper; each restore rule runs
+in a chain of its own (its condition and effect compiled as a button's, jumping on to
+the next chain either way); `g2` and `g3` go back to 0; and a compare on the
+checkpoint number resets the checkpoint scene's `local` variables and jumps to the
+scene's entry, which runs its `on_enter` effects and stores its number in `g0`.
+
+`ld-vm/tests/enter_code.rs` types every code of the synthetic disc with state given
+checkpoints (32,768 codes of 3 symbols, under both backends' limits and with program
+chains of three and six commands): each loads what `SaveCodes::decode` gives, then the
+checkpoint's entry, or shows "Code not recognised" with the scene and game registers
+unchanged. It also checks *Delete* at every position, the error screen's buttons, and
+the keypad's grid. The loader of that disc takes 60 commands in 3 chains (native
+limits).
+
+**Myst Island.** Its code has 5 symbols: 6 keypads and the error screen, and a loader
+of 123 commands in 6 chains (77 for the checks and the unpacking, 12, 12, 10 and 10 for
+its four restore rules, 2 to enter the library). The ignored test
+`ld-vm/tests/real_enter_code.rs` sets 768 states of progress spread over every value of
+each progress variable, reads the code the pause menu shows, types it on the keypad
+and checks that the loaded progress is what the codec decodes, and the state itself
+whenever a code stands for it (133 of them).
 
 ### Button rectangles
 
@@ -432,7 +498,15 @@ without buttons only Title, Menu and Return do anything.
 `check` explores every (menu, selected button, registers) state breadth first from
 first play, trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order.
 It only visits register values the program produces, up to a bound (a million states
-by default), and reports:
+by default). Registers can be left untracked (`Options::untracked`): a state that
+differs from one already visited only in them is not visited again. By default these
+are the two registers a save code is typed into, `g2` and `g3`, since the keypad takes
+32 to the power of the code's length codes: the exploration types one code (the first
+symbol at each step, which is the valid code of the first checkpoint with no progress)
+and the loader's other branches are left to `ld-vm/tests/enter_code.rs`, which types
+every code. Chains of the loader only another code enters are reported as
+`unused_menu`, so pruning those (when unused menus are pruned) would break the codes
+that need them. It reports:
 
 | Finding | Meaning |
 |---|---|
@@ -441,7 +515,7 @@ by default), and reports:
 | `missing_button` | A default button or an arrow key selects a button the menu does not have. |
 | `jump_loop` | The pre commands of menus jump round in a circle, registers and all, so none is shown. |
 | `unreachable_menu` | No key sequence from first play shows (or, for a chain of commands only, enters) the menu, nor any other menu of its scene. |
-| `unused_menu` | As `unreachable_menu`, but other menus of the scene are shown: a look or a chain of commands the compiler made for a state no play gives. |
+| `unused_menu` | As `unreachable_menu`, but other menus of the scene are shown or entered: a look or a chain of commands the compiler made for a state no play gives, or the values the exploration tried never call for. |
 | `unreachable_button` | The arrow keys cannot select the button starting from the default one. |
 | `no_way_out` | No button the arrow keys can select leads to another menu; only the remote's Title and Menu keys leave. |
 | `runs_past_end` | A chain of commands only runs past its end without a jump. |

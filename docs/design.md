@@ -189,7 +189,11 @@ code, so the two can never disagree.
 - Progress is shown as filled dots, using one keypad still per entry position. The
   symbols already typed are not shown.
 - *OK* verifies the check symbol, unpacks the state into the game's GPRMs and links
-  to the checkpoint's card.
+  to the checkpoint's card. A code that is not one shows a "code not recognised"
+  screen, before any of the game's registers change
+  ([dvd-limits.md › Entering a save code](dvd-limits.md#entering-a-save-code)).
+- The accumulators are `g2` and `g3`, a word of three symbols each, so codes of up to
+  six symbols can be entered.
 
 ## Architecture
 
