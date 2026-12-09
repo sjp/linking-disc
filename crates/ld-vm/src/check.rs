@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::str::FromStr;
 
-use ld_compile::{Command, CompiledDisc, GPRMS, Menu, MenuRef};
+use ld_compile::{Command, CompiledDisc, GPRMS, Gprms, Menu, MenuRef, ProgramRegister};
 use ld_ir::{ButtonId, MediaRef, SceneId};
 use serde::Serialize;
 use thiserror::Error;
@@ -75,8 +75,9 @@ pub enum Finding {
         scene: SceneId,
     },
     /// No sequence of key presses from first play shows or enters the menu, though
-    /// other menus of its scene are shown: a look (still and buttons), or a chain of
-    /// commands, that the scene's state never calls for.
+    /// other menus of its scene are shown or entered: a look (still and buttons), or a
+    /// chain of commands, that the scene's state, or the values the exploration
+    /// tried, never call for.
     UnusedMenu {
         /// The menu.
         menu: MenuRef,
@@ -326,6 +327,19 @@ pub struct Options {
     /// The most states the exploration visits; past it, it stops with a
     /// [`Finding::StateBound`].
     pub max_states: usize,
+    /// Registers whose values do not tell states apart: a state that differs from one
+    /// visited only in them is not visited again, so the values first met stand for
+    /// all the others. By default, the registers a save code is typed into
+    /// ([`ProgramRegister::SaveCode`] and [`ProgramRegister::SaveCodeRest`]), as the codes a keypad can take are far too many to try one
+    /// by one: the exploration types one code at each step of the keypad.
+    pub untracked: Gprms,
+}
+
+/// The registers a save code is typed into.
+fn accumulators() -> Gprms {
+    Gprms::NONE
+        .with(ProgramRegister::SaveCode.gprm())
+        .with(ProgramRegister::SaveCodeRest.gprm())
 }
 
 impl Default for Options {
@@ -334,6 +348,7 @@ impl Default for Options {
             end_screens: BTreeSet::new(),
             allow: BTreeSet::new(),
             max_states: DEFAULT_MAX_STATES,
+            untracked: accumulators(),
         }
     }
 }
@@ -444,21 +459,28 @@ impl Report {
 /// The exploration is breadth first over (menu, selected button, registers) states,
 /// trying the keys in [`Key::ALL`] order, so each path is a shortest one and the same
 /// disc always gives the same paths. It only visits register values the program
-/// produces from first play, up to `options.max_states` states.
+/// produces from first play, up to `options.max_states` states, and does not tell
+/// states apart by the values of `options.untracked`.
 pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
     let vm = Vm::new(disc);
     let stateless = disc.gprms_used.is_empty();
     let mut found = BTreeSet::new();
     check_targets(disc, &mut found);
 
-    let explored = explore(&vm, options.max_states, &mut found);
+    let explored = explore(&vm, options, &mut found);
     if explored.start == Err(Fault::NoStart) {
         found.insert(Finding::NoStart);
     }
+    // The scenes play reaches: a menu shown, or a chain of commands only entered.
+    let entered_chains = explored
+        .entered
+        .iter()
+        .filter(|&&at| disc.menu(at).is_some_and(|m| m.still.is_none()));
     let shown_scenes: BTreeSet<SceneId> = explored
         .shown
         .keys()
-        .map(|&at| disc.menu(at).expect("shown menus exist").scene)
+        .chain(entered_chains)
+        .map(|&at| disc.menu(at).expect("reached menus exist").scene)
         .collect();
     for (menu, m) in disc.menus() {
         let scene = m.scene;
@@ -693,9 +715,19 @@ impl Explored {
 }
 
 /// Explores every state the keys reach from first play, breadth first, visiting at
-/// most `max_states`, and adds to `found` what goes wrong on the way: chains that run
-/// past their end, entry loops, reads of unwritten registers and overflows.
-fn explore(vm: &Vm<'_>, max_states: usize, found: &mut BTreeSet<Finding>) -> Explored {
+/// most `options.max_states` and telling states apart by every register but
+/// `options.untracked`, and adds to `found` what goes wrong on the way: chains that
+/// run past their end, entry loops, reads of unwritten registers and overflows.
+fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Explored {
+    let max_states = options.max_states;
+    // The state as the exploration tells it apart from others: untracked registers
+    // at 0 (but whether they were written, kept).
+    let tracked = |mut state: State| {
+        for g in options.untracked.iter() {
+            state.registers.gprms[usize::from(g)] = 0;
+        }
+        state
+    };
     let disc = vm.disc();
     let mut entered = BTreeSet::new();
     let mut noted = BTreeSet::new();
@@ -733,7 +765,7 @@ fn explore(vm: &Vm<'_>, max_states: usize, found: &mut BTreeSet<Finding>) -> Exp
     let mut way_out = BTreeSet::new();
     match start {
         Ok(first) => {
-            let mut seen = BTreeSet::from([first]);
+            let mut seen = BTreeSet::from([tracked(first)]);
             nodes.push((first, None));
             shown.insert(first.menu, 0);
             let mut next_node = 0;
@@ -752,14 +784,14 @@ fn explore(vm: &Vm<'_>, max_states: usize, found: &mut BTreeSet<Finding>) -> Exp
                     if key == Key::Enter && next.menu != state.menu {
                         way_out.insert(state.menu);
                     }
-                    if seen.contains(&next) {
+                    if seen.contains(&tracked(next)) {
                         continue;
                     }
                     if nodes.len() >= max_states {
                         found.insert(Finding::StateBound { states: max_states });
                         break 'explore;
                     }
-                    seen.insert(next);
+                    seen.insert(tracked(next));
                     shown.entry(next.menu).or_insert(nodes.len());
                     nodes.push((next, Some((next_node, key))));
                 }
