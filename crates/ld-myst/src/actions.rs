@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use ld_mohawk::ScriptEntry;
 
+use crate::book::{LEFT_PAGE, RIGHT_PAGE, back_buttons, forward_buttons};
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
 use crate::variants::SCRATCH;
@@ -24,6 +25,10 @@ pub(crate) enum Write {
     Toggle(u16),
     /// Add the amount, a bit that is known to be clear.
     AddBit(u16, u16),
+    /// Add the amount, stopping at the last value.
+    Add(u16, u16),
+    /// Subtract the amount, stopping at 0.
+    Subtract(u16, u16),
 }
 
 /// What a script entry does in the states where `when` holds, in the state the entry
@@ -242,14 +247,41 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
     })
 }
 
-/// The cases of a control (a hotspot of kinds 10 to 12, which the game drives with the
-/// mouse held) that the lowering carries to the disc as a button, by its mouse-down,
-/// drag and mouse-up handlers, `None` for any other control. States that no case covers
-/// change nothing.
-pub(crate) fn control_cases(stack: &str, handlers: [u16; 3]) -> Option<Vec<Case>> {
+/// A part of a control's rectangle: the rectangle cut across into `of` bands of equal
+/// height, and this one the `index`th from the top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Band {
+    pub index: u16,
+    pub of: u16,
+}
+
+impl Band {
+    /// The whole rectangle.
+    pub(crate) const WHOLE: Band = Band { index: 0, of: 1 };
+}
+
+/// One button a control gives: the part of the control's rectangle it takes, and its
+/// cases. States that no case covers change nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ControlButton {
+    pub band: Band,
+    pub cases: Vec<Case>,
+}
+
+/// The buttons of a control (a hotspot of kinds 10 to 12, which the game drives with
+/// the mouse held) that the lowering carries to the disc, by its mouse-down, drag and
+/// mouse-up handlers, `None` for any other control.
+pub(crate) fn control_buttons(stack: &str, handlers: [u16; 3]) -> Option<Vec<ControlButton>> {
     match (stack, handlers) {
         // The tower on the library's map: steps to the next position.
-        ("myst", MAP_CONTROL) => Some(turn_cases()),
+        ("myst", MAP_CONTROL) => Some(vec![ControlButton {
+            band: Band::WHOLE,
+            cases: turn_cases(),
+        }]),
+        // The combination book's left and right pages: back and forward by one page,
+        // by five, and to the first or the last.
+        ("myst", LEFT_PAGE) => Some(back_buttons()),
+        ("myst", RIGHT_PAGE) => Some(forward_buttons()),
         _ => None,
     }
 }
@@ -257,7 +289,6 @@ pub(crate) fn control_cases(stack: &str, handlers: [u16; 3]) -> Option<Vec<Case>
 /// The puzzles that the handlers left to them belong to, by archive and handler.
 const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[101, 102, 200], "library journals"),
-    ("myst", &[100, 180, 190, 191], "combination book"),
     ("myst", &[103, 211], "fireplace grid"),
     ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
     ("myst", &[109, 117, 118, 199, 208], "imager"),

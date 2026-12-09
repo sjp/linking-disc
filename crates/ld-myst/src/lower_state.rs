@@ -15,9 +15,10 @@ use ld_ir::{
 use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
 
 use crate::actions::{
-    Case, Left, When, Write, control_cases, handler_cases, puzzle_of, take_from_vault, take_page,
-    vault_page,
+    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, puzzle_of,
+    take_from_vault, take_page, vault_page,
 };
+use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
 use crate::handlers::{HOVER_KIND, control_handlers};
 use crate::links::link_target;
@@ -80,6 +81,13 @@ const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[("myst", 202, &MAP_BUILDINGS)];
 /// and the line for each of its values. Myst Island's tower map (202) draws the tower's
 /// line.
 const HANDLER_LINES: &[(&str, u16, u16, LineOf)] = &[("myst", 202, TOWER, map_line)];
+
+/// Book cards whose `INIT` book handler draws the spread shown by a variable, by archive
+/// and card: the variable, and where the spread's top-left corner goes. The handler's
+/// first two arguments are the number of spreads and the first spread's image, the
+/// others following it. Myst Island's combination book (`book.rs`); the library's
+/// journals are not lowered yet.
+const BOOK_SPREADS: &[(&str, u16, u16, (i32, i32))] = &[("myst", BOOK_CARD, BOOK_PAGE, SPREAD_AT)];
 
 /// Combination panels whose card shows its controls at rest until the panel's own
 /// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
@@ -320,7 +328,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     /// keeps nothing for.
     fn effect(&mut self, card: &Card, write: Write) -> Result<Option<Effect>, Left> {
         let number = match write {
-            Write::Set(n, _) | Write::Toggle(n) | Write::AddBit(n, _) => n,
+            Write::Set(n, _)
+            | Write::Toggle(n)
+            | Write::AddBit(n, _)
+            | Write::Add(n, _)
+            | Write::Subtract(n, _) => n,
         };
         let Some(variable) = self.model.variable(card, number) else {
             return match lookup(&self.stack.name, number).map(|v| v.kind) {
@@ -337,7 +349,12 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         Ok(Some(match write {
             Write::Set(_, value) if value < values => Effect::Set { variable, value },
             Write::Toggle(_) if values == 2 => Effect::Toggle { variable },
-            Write::AddBit(_, amount) if amount < values => Effect::Add {
+            Write::AddBit(_, amount) | Write::Add(_, amount) if amount < values => Effect::Add {
+                variable,
+                amount,
+                at_end: AtEnd::Clamp,
+            },
+            Write::Subtract(_, amount) if amount < values => Effect::Subtract {
                 variable,
                 amount,
                 at_end: AtEnd::Clamp,
@@ -712,11 +729,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         self.guard(card, variable, set)
     }
 
-    /// The cases of a control (kinds 10–12) that the lowering carries as a button.
-    fn control_cases(&self, kind: u16, action: &HotspotAction) -> Option<Vec<Case>> {
+    /// The buttons of a control (kinds 10–12) that the lowering carries to the disc.
+    fn control_buttons(&self, kind: u16, action: &HotspotAction) -> Option<Vec<ControlButton>> {
         match action {
             HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
-                control_cases(&self.stack.name, control_handlers(rest)?)
+                control_buttons(&self.stack.name, control_handlers(rest)?)
             }
             _ => None,
         }
@@ -759,9 +776,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             };
             let control =
                 HANDLER_KINDS.contains(&record.kind) || matches!(action, HotspotAction::Words(_));
-            let control_cases = if control {
-                match self.control_cases(record.kind, action) {
-                    Some(cases) => Some(cases),
+            let control_buttons = if control {
+                match self.control_buttons(record.kind, action) {
+                    Some(buttons) => Some(buttons),
                     None => {
                         plan.left.push(self.control_left(record.kind, action));
                         continue;
@@ -783,27 +800,42 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     Vec::new()
                 }
             };
-            let branches: Vec<Branch> = match action {
-                _ if let Some(cases) = &control_cases => keep(self.run_control(card, cases)),
-                HotspotAction::None => record
-                    .go_to_card()
-                    .filter(|to| self.stack.cards.contains_key(to))
-                    .map(|to| Branch {
-                        guard: Vec::new(),
-                        effects: Vec::new(),
-                        to: To::Card(to),
-                    })
-                    .into_iter()
-                    .collect(),
+            // The branches, each with the part of the hotspot its button takes.
+            let whole = |branches: Vec<Branch>| -> Vec<(Branch, Band)> {
+                branches.into_iter().map(|b| (b, Band::WHOLE)).collect()
+            };
+            let branches: Vec<(Branch, Band)> = match action {
+                _ if let Some(buttons) = &control_buttons => {
+                    let mut out = Vec::new();
+                    for button in buttons {
+                        let branches = keep(self.run_control(card, &button.cases));
+                        out.extend(branches.into_iter().map(|b| (b, button.band)));
+                    }
+                    out
+                }
+                HotspotAction::None => whole(
+                    record
+                        .go_to_card()
+                        .filter(|to| self.stack.cards.contains_key(to))
+                        .map(|to| Branch {
+                            guard: Vec::new(),
+                            effects: Vec::new(),
+                            to: To::Card(to),
+                        })
+                        .into_iter()
+                        .collect(),
+                ),
                 HotspotAction::Script(_) | HotspotAction::Movie { .. } => {
-                    keep(self.run(card, record.destination, entries(action)))
+                    whole(keep(self.run(card, record.destination, entries(action))))
                 }
                 HotspotAction::Switch {
                     variable, branches, ..
                 } => {
                     if *variable == NO_VARIABLE {
                         match branches.as_slice() {
-                            [only] => keep(self.run(card, record.destination, entries(only))),
+                            [only] => {
+                                whole(keep(self.run(card, record.destination, entries(only))))
+                            }
                             _ => continue,
                         }
                     } else {
@@ -823,12 +855,12 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                                 }
                             }
                         }
-                        out
+                        whole(out)
                     }
                 }
                 HotspotAction::Words(_) => continue,
             };
-            if changes || branches.iter().any(|b| !b.effects.is_empty()) {
+            if changes || branches.iter().any(|(b, _)| !b.effects.is_empty()) {
                 match left {
                     Some(why) => plan.left.push(why),
                     None => plan.lowered += 1,
@@ -844,17 +876,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             }
             let cursor_hint = hint(hotspot.cursor.as_ref().and_then(default_cursor));
             let mut left_card = Vec::new();
-            for branch in branches {
+            for (branch, band) in branches {
                 if branch.to == To::Stay {
-                    left_card.push(branch);
+                    left_card.push((branch, band));
                     continue;
                 }
                 match self.leave(card, branch.clone(), &on_exit) {
-                    Ok(split) => left_card.extend(split),
-                    Err(_) => left_card.push(branch),
+                    Ok(split) => left_card.extend(split.into_iter().map(|b| (b, band))),
+                    Err(_) => left_card.push((branch, band)),
                 }
             }
-            for branch in left_card {
+            for (branch, band) in left_card {
                 if let Some(guard) = and(&enabled, &Some(branch.guard)) {
                     let effects = branch.effects;
                     let hint = match (branch.to, cursor_hint) {
@@ -863,7 +895,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     };
                     plan.buttons.push(Planned {
                         index: hotspot.index(),
-                        rect: source_rect(record.rect),
+                        rect: band_of(source_rect(record.rect), band),
                         hint,
                         effects,
                         to: branch.to,
@@ -873,6 +905,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             }
         }
         plan
+    }
+}
+
+/// The part of `rect` that `band` takes.
+fn band_of(rect: SourceRect, band: Band) -> SourceRect {
+    let height = rect.bottom - rect.top;
+    let at = |i: u16| rect.top + height * i32::from(i) / i32::from(band.of);
+    SourceRect {
+        top: at(band.index),
+        bottom: at(band.index + 1),
+        ..rect
     }
 }
 
@@ -1027,6 +1070,37 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             .filter(|r| r.0 == stack && init_handlers.contains(&r.1))
         {
             places.push(LookPlace::Line { number, line });
+        }
+        let book = card
+            .init
+            .iter()
+            .flat_map(|s| &s.entries)
+            .find(|e| e.opcode == Opcode::Handler(BOOK_INIT));
+        if let Some(&(_, _, number, (left, top))) =
+            BOOK_SPREADS.iter().find(|r| r.0 == stack && r.1 == card.id)
+            && let Some(&[count, first, ..]) = book.map(|e| e.args.as_slice())
+        {
+            let size = self.image(card.id, first)?.size;
+            let (width, height) = (
+                i16::try_from(size.width).unwrap_or(i16::MAX),
+                i16::try_from(size.height).unwrap_or(i16::MAX),
+            );
+            let entries = (first..first.saturating_add(count))
+                .map(|image| ListEntry {
+                    image,
+                    rect: Some([0, 0, width, height]),
+                })
+                .collect();
+            places.push(LookPlace::List {
+                number: Some(number),
+                entries,
+                at: SourceRect {
+                    left,
+                    top,
+                    right: left + i32::from(width),
+                    bottom: top + i32::from(height),
+                },
+            });
         }
         // The reads, in order of first use, that are not fixed.
         let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();

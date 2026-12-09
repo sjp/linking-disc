@@ -358,6 +358,8 @@ struct Stored {
 pub(crate) struct StateModel<'a> {
     stack: &'a Stack,
     stored: BTreeMap<VariableId, Stored>,
+    /// The cards on which the lowering reads or writes each stored value.
+    used_on: BTreeMap<VariableId, BTreeSet<u16>>,
     /// Computed numbers read at their initial value because the lowering cannot yet
     /// express them, with the number of places that read each.
     pub unlowered: BTreeMap<u16, usize>,
@@ -368,6 +370,7 @@ impl<'a> StateModel<'a> {
         Self {
             stack,
             stored: BTreeMap::new(),
+            used_on: BTreeMap::new(),
             unlowered: BTreeMap::new(),
         }
     }
@@ -413,6 +416,7 @@ impl<'a> StateModel<'a> {
             )
         };
         self.stored.entry(id).or_insert(stored);
+        self.used_on.entry(id).or_default().insert(card.id);
         Some(id)
     }
 
@@ -626,13 +630,16 @@ impl<'a> StateModel<'a> {
                     (None, Life::Progress) => IrLife::Progress,
                     (None, Life::Age) if self.stack.name == "myst" => IrLife::Game,
                     (None, Life::Age | Life::Visit) => IrLife::Local(every.clone()),
+                    // The cards whose data uses it, and those the lowering uses it on
+                    // for state the engine keeps, such as a book's page.
                     (None, Life::Card) => IrLife::Local(of_cards(
                         &mut index
                             .uses
                             .get(&s.number)
                             .into_iter()
                             .flatten()
-                            .map(|u| u.card),
+                            .map(|u| u.card)
+                            .chain(self.used_on.get(id).into_iter().flatten().copied()),
                     )),
                 };
                 IrVariable {
