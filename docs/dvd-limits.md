@@ -95,8 +95,12 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   place (the commands for where it holds go in a chain of their own if they are more
   than one jump), and `not` is pushed down to the comparisons. A scene with `on_enter`
   effects, more than one look and a button with no target has a second chain that
-  only picks the look, which that button shows again. A scene's menus are its looks'
-  menus and then its chains, kept together in one titleset.
+  only picks the look, which that button shows again; so does every such scene of a
+  disc with state, for the pause menu's *Resume* to go back to (its *resume* menu: the
+  chain that only picks the look, or the one look's menu). On a disc with state each
+  look's menu first stores the scene's number in `g0`
+  ([The remote's menus](#the-remotes-menus)). A scene's menus are its looks' menus and
+  then its chains, kept together in one titleset.
 - **Commands.** A button's commands apply its effects, then, if it has a target, reset
   the `local` variables whose scenes the move enters from outside, and jump to the
   target's entry (its entry chain, or its one menu); with no target they jump to the
@@ -119,19 +123,80 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
 - **Titlesets.** Scenes are placed in ID order, with their menus. They fill as few
   titlesets as the limits allow, each taking scenes up to an even share of the menus,
   larger shares first, the last taking the rest: 239 scenes of one menu with 98 per
-  titleset would make three titlesets of 80, 80 and 79 menus. The video manager's menu
-  domain holds no scenes.
+  titleset would make three titlesets of 80, 80 and 79 menus. On a disc with state the
+  title and pause menus come after the scenes, and each titleset ends with its part of
+  the scene dispatcher; the titlesets then keep room for it, as many menus in each as
+  the fullest one's dispatcher needs. The video manager's menu domain holds no
+  scenes.
 - **First play** sets the registers whose variables start at a value other than 0
   (`Allocation::initialise`), resets the `local` variables of the entry scene, and
   jumps to the entry scene's entry.
-- **Remote keys.** Title and Menu jump to the entry scene's entry. Return does nothing:
-  it resumes a title, and the menus have none to resume. The backend realises Title
-  with the video manager's title menu and Menu with a root menu in each titleset's menu
-  domain, both program chains that only jump. How the dvdauthor backend lays these out is in
-  [authoring.md](authoring.md).
+- **Remote keys.** On a disc with state, Title jumps to the title menu and Menu to the
+  pause menu ([below](#the-remotes-menus)); on a stateless disc both jump to the entry
+  scene's entry. Return does nothing: it resumes a title, and the menus have none to
+  resume. The backend realises Title with the video manager's title menu and Menu with
+  a root menu in each titleset's menu domain, both program chains that only jump. How
+  the dvdauthor backend lays these out is in [authoring.md](authoring.md).
 - **Registers.** A disc with state uses `g0`–`g2` and the registers holding its
   variables (`gprms_used`), as [laid out below](#registers); a stateless disc uses
   none and compiles exactly as it did before there was state.
+
+### The remote's menus
+
+A disc with state has two menus of its own, text screens drawn by `ld_media::TextScreen`
+(a heading and a column of items in the bundled Terminus font, on a 640 × 480 picture
+mapped into the frame like any still) and compiled as scenes with IDs kept for screens
+(`SceneId::TITLE_MENU`, `SceneId::PAUSE_MENU`; `ld_compile::remote`). Their items are
+buttons laid out from the top down, the first selected, with an outline and no glyph.
+
+- **Title menu** (Title key): *New game* sets every register of the game state to its
+  value at the start of play (`Allocation::initial`, one `mov` per register), resets
+  the entry scene's `local` variables and enters the entry scene, as first play does.
+  *Enter code* shows the title menu again, for now.
+- **Pause menu** (Menu key): *Resume* jumps to the scene dispatcher. *Get save code* and
+  *Journal and pages* show the pause menu again, for now.
+
+**The scene register.** Each scene has a number, its place among the disc's scenes
+counted from 1, and each of its looks' menus stores it in `g0` before showing its
+still. `g0` therefore holds the scene play was last shown in, whatever came between:
+the title and pause menus and the dispatcher do not write it, and the native writer's
+jumps between titlesets use `g1` instead. Nothing reads `g0` before a scene's menu has
+written it, since first play always shows a scene first.
+
+**The dispatcher.** The DVD has no jump to a menu named by a register, so *Resume* goes
+through a compare tree on `g0`. Each titleset ends with its own part of it: one case per
+scene of the titleset, in number order, `if (g0 == n)` and a link to the scene's resume
+menu, which shows it in whatever look the state gives without running its `on_enter`
+effects again. Scenes are placed in number order, so each titleset holds a run of
+numbers; the pause menu's titleset, whose part *Resume* jumps to, goes on after its own
+scenes with one case per other titleset, `if (g0 <= last)`, that jumps to that
+titleset's part. The last case of each part has no test. A part longer than a program
+chain goes on in the next, as other chains do.
+
+One part per titleset rather than one central dispatcher, because a case within a
+titleset is one instruction (a conditional `LinkPGCN`) while a jump to another titleset
+under a test is two (native) or four (dvdauthor): per titleset, the other titlesets'
+scenes cost one instruction each and one jump per titleset, where a central dispatcher
+would pay the jump for every scene outside its titleset. With one titleset the two are
+the same.
+
+*Resume* comes back to the menu play was on, in the same state, with the menu's default
+button selected; only the scratch register `g1` may differ. `ld-vm/tests/state.rs`
+checks this from every state the synthetic disc with state reaches, under both
+backends' limits, with titlesets small enough to spread the scenes over several and
+program chains small enough to split every list, and for every scene of a ring of 300
+scenes spread over titlesets and chains.
+
+**Myst Island.** The lowering with state has 272 scenes, compiled into 2,280 menus; four
+scenes have 309 menus each, more than a titleset holds under either backend's limits
+until the menus no play reaches are pruned. With titlesets of 512 menus (the native
+writer takes up to 32,767 program chains per domain) they fill six; the dispatcher
+takes 282 commands in seven chains (22, 16, 12, 4 and 52 in titlesets 1 to 5, and 128
+and 48 in the pause menu's titleset 6), where one central dispatcher would take about
+380. With titlesets of 320 menus they fill 14, and the dispatcher takes 297 commands in
+14 chains against about 485. The 2,023 looks' menus each take one more command to
+store the scene number; the title menu's chain takes 6 and the pause menu's 1. This is
+printed by the ignored test `ld-compile/tests/real_remote.rs`.
 
 ### Button rectangles
 
@@ -358,8 +423,9 @@ still's hash and the IR buttons shown
 `Vm::run` replays a script of key names (separated by white space, `#` starting a
 comment) from first play and returns the trace of states, for scripted walkthroughs.
 `ld-vm/tests/state.rs` plays the synthetic disc with state against the IR's own
-semantics from every state play reaches, and scripts the lever that opens its dial
-room; `ld-vm/tests/registers.rs` checks every command against values worked out by
+semantics from every state play reaches, *New game* and *Resume* included, checks that
+Menu then *Resume* comes back to where play was from every state, and scripts the
+lever that opens its dial room; `ld-vm/tests/registers.rs` checks every command against values worked out by
 hand.
 
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's

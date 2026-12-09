@@ -149,9 +149,10 @@ VM commands that decode an entered code, so the two can never disagree.
 ### Asking for a code
 
 - **Remote Menu key → pause menu** with *Resume*, *Get save code* and
-  *Journal/pages*. Every card's pre-command stores its card ID in a GPRM. *Resume*
-  goes back through a dispatcher, which is a compare tree, because DVD has no
-  register-indirect jump.
+  *Journal/pages*. Every scene's menus store its number in a GPRM (`g0`) in their pre
+  commands. *Resume* goes back through a dispatcher, which is a compare tree, because
+  DVD has no register-indirect jump
+  ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus)).
 - **Automatically at milestones:** a skippable "progress recorded — your code is …"
   screen after a page is delivered or an age is completed.
 
