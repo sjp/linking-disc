@@ -236,3 +236,98 @@ its own spread's image; and the book opens at the first spread again after leavi
 it. `ld-vm/tests/real_book.rs` (ignored) plays the same on Myst Island: it walks to the
 book, reaches every spread from the first by keys alone, each with its own image, and
 finds the book at the first spread again after closing it and coming back.
+
+## Myst Island: the clock tower
+
+**Original.** The clock tower stands in the water off the shore (card 4003), which
+shows its clock face; seven other cards show the face from further away or from the
+bridge (4010, 4014, 4172, 4176, 4193, 4197, 4206; var 43). Card 4006 is the control
+panel on the shore: two wheels and a button. The wheels are controls (hotspots 1 and
+2): holding the mouse on the minute wheel (handler 186) moves the minute hand five
+minutes and then five more every second while it is held, the hour wheel (189) the
+hour hand an hour at a time; dragging (187) does nothing and letting go (188) stops it
+(*likely*). The hands go round: the engine keeps the hour (0 for twelve o'clock, to 11)
+and the minute in five-minute steps (0 to 11), kept for the game (*likely*); the panel
+shows the wheels' picture (var 37, each modulo 3) and the face the time (var 43, hour
+× 12 + step) (*observed*: the face's image list has 144 entries). The
+button (hotspot 0, handler 116) raises the bridge to the tower (var 12) when the clock
+shows forty minutes past two and the bridge is down, and lowers it when the clock shows
+any other time and it is up (*likely*; the time is the engine's, and the face at
+value 32 was checked by eye to show 2:40). The bridge gates the tower: its cards
+(4009–4018), the clock tower's marker switch (card 4018) and the gears (4111, 4113).
+
+Inside, card 4113 has three gears one above the other, each showing one of three
+positions, a weight on a chain that drives them, two gear levers and a reset lever,
+all controls. Pulling the left lever (handlers 126, 144, 127 for mouse down, drag and
+up) turns the top and the middle gears one position each and lets the weight down one
+step; the right lever (126, 145, 127) does the same for the middle and the bottom
+gears. While a lever stays pulled, once the first turn is done, the middle gear turns
+one more position on its own and the weight goes down one more step, once per pull
+(*likely*: 126 clears the flag that allows it once). Each turn needs the weight: it
+goes down nine steps in all, and with it on the floor the levers turn nothing
+(*likely*). When a lever is let go (127), the gears are checked: at positions held in
+the engine (top to bottom: two steps, two steps and one step on from where they start
+wound up) the weight drops to the floor and the gears open (var 40), opening the way
+to the stairs inside them (card 4292 to 4286, and on to the link to Mechanical). The
+reset lever (138, 139, 140), pulled fully with the weight off the top, winds the weight
+up, turns the gears back to where they start and shuts the gears if they are open
+(*likely*). The card's `INIT` handler (212) puts the gears and the weight where they
+start, or, with the gears open, at the open positions with the weight on the floor;
+its `EXIT` handler (302) does nothing (*likely*). The gears and the weight are drawn by
+movies held at a frame (*likely*), so the card's own images show only whether the
+gears are open.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1111, 1112, the clock's hour and minute | 12 each | game | engine |
+| 37, 43, the wheels' picture and the time | computed from 1111 and 1112 | — | computed |
+| 12, the bridge raised | 0 down, 1 up | game | saved game |
+| 1113–1115, the gears, top to bottom | 3 each; on the disc 0 where they start, then one per step | the card's own: set by `INIT` 212 | engine |
+| 1116, the weight | 0 at the top to 9 on the floor | the card's own | engine |
+| 40, the gears open | 0 shut, 1 open | progress | saved game |
+
+**On the disc.** The gears are a *redesign*. Each gear lever is cut across into two
+buttons: the upper half pulls the lever and lets it go, turning its outer gear and the
+middle gear one position each and the weight down one step; the lower half pulls it and
+holds it, turning the middle gear once more and the weight one more step. The answer
+cannot be reached without holding: over any pulls, the outer gears' steps fix the
+middle gear's unless it turns on its own. The gears are checked after each button, as
+the game checks them when the lever is let go, so passing through the answer while
+held does not open them. A lever's buttons are shown while the gears are shut and the
+weight has as many steps left as they take. The reset lever is one button, shown while
+the weight is off the top or the gears are open. The gears and the weight are the
+card's own, starting where the `INIT` handler puts them: while the gears are shut they
+hold the positions and steps from the start; once the gears open, the disc keeps them
+at 0, which with var 40 set stands for the open positions and the weight on the floor,
+so the card always starts at 0 and no entry effect depends on var 40. The card shows
+the same still for every position, as the gears are drawn by movies; the movies and
+sounds are left for later.
+
+The wheels and the button are designed but not lowered yet: each wheel a button that
+steps the hour or the minute once, going round, and the button with the engine's check.
+Lowered this way they make the clock's time, 144 values kept for the game, part of the
+island's state that the reachability check explores as a product (cards 4010 and 4014
+show the time with the clock tower's marker switch), and raising the bridge reaches the
+eighth marker switch and the gears; on the real disc the check then stops at its bound
+of 10 million states, even with the bridge raised from the start and the time fixed.
+Until then the bridge cannot be raised, and the cards behind it are not on the disc.
+
+The gears' buttons are in `ld-myst/src/clock.rs`, given as the three controls' buttons
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/gears.rs` builds a stack shaped like Myst Island's (a path to
+the gears' card with its two gear levers, reset lever, gears' picture and `INIT` and
+`EXIT` handlers, and the door to the stairs, open while var 40 is), lowers it with
+state, compiles it and plays it by key presses: in every state play reaches, a lever
+opens the gears exactly when it turns them to the engine's positions, and the stairs
+are reached only with the gears open; holding a lever through the answer does not open
+them; the weight stops the levers once it is down; the reset lever winds the weight up,
+turns the gears back and shuts them; and the card starts again at 0 each time it is
+entered. `ld-vm/tests/real_gears.rs` (ignored) plays the same on Myst Island, with the
+clock's button made to raise the bridge before lowering: it walks across the bridge
+to the clock tower's marker switch and the gears, opens the gears by two held pulls of
+the left lever and a pull of the right, walks to the stairs, and shuts them again with
+the reset lever; and it checks every press of a lever in every state reachable on the
+card (66 positions of the gears and the weight while shut).

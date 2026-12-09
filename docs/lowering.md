@@ -277,7 +277,13 @@ button that shows the scene again. On Myst Island these are the tower on the map
 left page (191, 100, 180) and right page (190, 100, 180): three buttons each, cut
 across the page, that turn back or forward by one page and by five (`Subtract` and
 `Add`, clamped at the ends) and to the first or the last (`Set`)
-([puzzles.md](puzzles.md#myst-island-the-combination-book)).
+([puzzles.md](puzzles.md#myst-island-the-combination-book)); and the clock tower's
+gear levers (126, 144, 127 and 126, 145, 127): two buttons each, cut across the lever,
+that pull it or pull and hold it, turning the gears (`Add`, going round) and letting
+the weight down (`Add`, clamped), or opening the gears at the engine's positions; and
+its reset lever (138, 139, 140): one button that sets them back
+([puzzles.md](puzzles.md#myst-island-the-clock-tower)). Buttons of one hotspot that do
+the same are one button only within one band.
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
@@ -421,7 +427,7 @@ white page can be taken from it.
 The 39 dead ends are the cards behind puzzles not lowered yet, whose state keeps its
 initial value: the clock tower's bridge and gears (4009–4018, 4111, 4113: the clock's
 wheels), the ship (4022–4034: the courtyard boxes), the stairs inside the gears
-(4286–4290: the clock tower's gears, var 40), the rocket (4528–4539: the generator), the tree's
+(4286–4290: the gears, var 40, which are lowered but behind the bridge), the rocket (4528–4539: the generator), the tree's
 alcove and its floors (4630–4650: the boiler) and the losing cards of the books (4739,
 4741: the fireplace page). Each puzzle's lowering reaches its cards.
 

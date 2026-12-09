@@ -644,7 +644,11 @@ state that save codes or the pages screen keep, with all that is used together w
 it: the marker switches, read together at the dock's vault, and the pages form one
 group of 17 variables. A variable local to one scene, such as the combination book's
 page, is not an area: the scene's states are its values times the island's state that
-play can bring to it (about 1.5 million of the combination book's 150 pages).
+play can bring to it (about 1.5 million of the combination book's 150 pages). Play that
+can raise the clock tower's bridge takes the check past its bound: the eighth marker
+switch, behind the bridge, doubles that group, and the gears and the stairs to
+Mechanical follow; the clock's time, read on the bridge with that switch, would join
+the group too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
 
 ### Pruning the menus no play reaches
 
