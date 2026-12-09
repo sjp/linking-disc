@@ -1,4 +1,5 @@
-//! The IR types: a disc of scenes, each a still with buttons that lead to other scenes.
+//! The IR types: a disc of scenes, each a still with buttons that lead to other scenes,
+//! and the game state that picks a scene's still and buttons.
 //!
 //! Coordinates stay in source space (the game's own pixels); they are mapped into the
 //! output frame only by the media and DVD stages, so the IR is the same for every
@@ -8,6 +9,8 @@ use std::fmt;
 
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
+
+use crate::{Condition, Effect, Variable, VariableId, Variant};
 
 /// The ID of a scene. IDs are chosen by the lowering stage, are stable from one run to
 /// the next, and order scenes deterministically.
@@ -32,7 +35,7 @@ impl fmt::Display for ButtonId {
     }
 }
 
-/// A whole disc: its scenes and the scene play starts at.
+/// A whole disc: its scenes, the scene play starts at, and its state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Disc {
@@ -40,12 +43,26 @@ pub struct Disc {
     pub scenes: Vec<Scene>,
     /// The scene play starts at.
     pub entry: SceneId,
+    /// The game state, in ID order once validated; empty for a stateless disc.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<Variable>,
 }
 
 impl Disc {
     /// The scene with ID `id`, if there is one.
     pub fn scene(&self, id: SceneId) -> Option<&Scene> {
         self.scenes.iter().find(|s| s.id == id)
+    }
+
+    /// The variable with ID `id`, if there is one.
+    pub fn variable(&self, id: VariableId) -> Option<&Variable> {
+        self.variables.iter().find(|v| v.id == id)
+    }
+
+    /// Whether the disc has no state. A valid stateless disc has no conditions or
+    /// effects either, since they could name no variable.
+    pub fn is_stateless(&self) -> bool {
+        self.variables.is_empty()
     }
 }
 
@@ -55,12 +72,29 @@ impl Disc {
 pub struct Scene {
     /// The scene's ID.
     pub id: SceneId,
-    /// The still image shown.
+    /// The still image shown when no variant's condition holds.
     pub still: MediaRef,
+    /// Other stills, each shown when its condition holds; the first that holds wins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<Variant>,
+    /// Effects applied, in order, each time play goes to the scene.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_enter: Vec<Effect>,
     /// The buttons, in ID order once validated.
     pub buttons: Vec<Button>,
-    /// The size of the still in source pixels; button rectangles are in this space.
+    /// The size of every still of the scene in source pixels; button rectangles are in
+    /// this space.
     pub source_size: SourceSize,
+}
+
+impl Scene {
+    /// The still shown when each variable has the value `value` gives it.
+    pub fn still_in(&self, value: &impl Fn(VariableId) -> u16) -> MediaRef {
+        self.variants
+            .iter()
+            .find(|v| v.when.holds(value))
+            .map_or(self.still, |v| v.still)
+    }
 }
 
 /// A size in source pixels.
@@ -100,22 +134,44 @@ pub struct Button {
     pub action: Action,
     /// What kind of move the button is, for laying out arrow-key navigation.
     pub hint: ButtonHint,
+    /// When the button is shown; always, if there is no condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Condition>,
 }
 
-/// What a button does when activated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Action {
-    /// Go to another scene.
-    GoTo(SceneId),
+impl Button {
+    /// Whether the button is shown when each variable has the value `value` gives it.
+    pub fn shown_in(&self, value: &impl Fn(VariableId) -> u16) -> bool {
+        self.when.as_ref().is_none_or(|c| c.holds(value))
+    }
+}
+
+/// What a button does when activated: its effects, in order, then a move to its target
+/// if it has one. A valid action does at least one of the two.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    /// The changes to the state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
+    /// The scene to go to; with none, the button's own scene is shown again in the new
+    /// state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go_to: Option<SceneId>,
 }
 
 impl Action {
-    /// The scene the action leads to, if any.
-    pub fn target(self) -> Option<SceneId> {
-        match self {
-            Action::GoTo(id) => Some(id),
+    /// Go to `scene`, changing nothing.
+    pub const fn go_to(scene: SceneId) -> Self {
+        Action {
+            effects: Vec::new(),
+            go_to: Some(scene),
         }
+    }
+
+    /// The scene the action leads to, if any.
+    pub fn target(&self) -> Option<SceneId> {
+        self.go_to
     }
 }
 

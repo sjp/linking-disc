@@ -14,13 +14,16 @@ fn button(id: u32, to: u32) -> Button {
             right: 100,
             bottom: 100,
         },
-        action: Action::GoTo(SceneId(to)),
+        action: Action::go_to(SceneId(to)),
         hint: ButtonHint::Forward,
+        when: None,
     }
 }
 
 fn scene(id: u32, buttons: Vec<Button>) -> Scene {
     Scene {
+        variants: Vec::new(),
+        on_enter: Vec::new(),
         id: SceneId(id),
         still: MediaRef {
             hash: ContentHash([id as u8; 32]),
@@ -43,6 +46,7 @@ fn ring() -> Disc {
             scene(3, vec![button(0, 1)]),
         ],
         entry: SceneId(1),
+        variables: Vec::new(),
     }
 }
 
@@ -63,6 +67,7 @@ fn no_scenes() {
     let disc = Disc {
         scenes: vec![],
         entry: SceneId(1),
+        variables: Vec::new(),
     };
     assert_eq!(
         problems(&disc),
@@ -80,7 +85,7 @@ fn missing_entry() {
 #[test]
 fn dangling_target() {
     let mut disc = ring();
-    disc.scenes[1].buttons[1].action = Action::GoTo(SceneId(4));
+    disc.scenes[1].buttons[1].action = Action::go_to(SceneId(4));
     assert_eq!(
         problems(&disc),
         [Problem::DanglingTarget {

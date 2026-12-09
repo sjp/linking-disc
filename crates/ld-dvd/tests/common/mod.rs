@@ -21,8 +21,9 @@ fn button(id: u32, rect: SourceRect, to: u32, hint: ButtonHint) -> Button {
     Button {
         id: ButtonId(id),
         rect,
-        action: Action::GoTo(SceneId(to)),
+        action: Action::go_to(SceneId(to)),
         hint,
+        when: None,
     }
 }
 
@@ -36,6 +37,8 @@ pub fn still(id: u32) -> MediaRef {
 
 fn scene(id: u32, buttons: Vec<Button>) -> Scene {
     Scene {
+        variants: Vec::new(),
+        on_enter: Vec::new(),
         id: SceneId(id),
         still: still(id),
         buttons,
@@ -50,6 +53,7 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
 /// corridor.
 pub fn three_scenes() -> Disc {
     Disc {
+        variables: Vec::new(),
         scenes: vec![
             scene(
                 10,

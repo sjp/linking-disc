@@ -22,13 +22,16 @@ fn button(id: u32, rect: SourceRect, to: u32, hint: ButtonHint) -> Button {
     Button {
         id: ButtonId(id),
         rect,
-        action: Action::GoTo(SceneId(to)),
+        action: Action::go_to(SceneId(to)),
         hint,
+        when: None,
     }
 }
 
 fn scene(id: u32, buttons: Vec<Button>) -> Scene {
     Scene {
+        variants: Vec::new(),
+        on_enter: Vec::new(),
         id: SceneId(id),
         still: MediaRef {
             hash: ContentHash([id.to_le_bytes()[0]; 32]),
@@ -45,6 +48,7 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
 /// Three scenes in a loop: a fork, a corridor and a turn back.
 fn three_scenes() -> Disc {
     Disc {
+        variables: Vec::new(),
         scenes: vec![
             scene(
                 10,
@@ -83,6 +87,7 @@ fn ring(count: u32) -> Disc {
             })
             .collect(),
         entry: SceneId(1),
+        variables: Vec::new(),
     }
 }
 
@@ -239,6 +244,7 @@ fn a_menu_holds_36_buttons() {
     let disc = Disc {
         scenes: vec![row(1, 36, 1)],
         entry: SceneId(1),
+        variables: Vec::new(),
     };
     let program = compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
     assert_eq!(program.titlesets[0].menus[0].buttons.len(), 36);
@@ -249,6 +255,7 @@ fn a_menu_with_37_buttons_is_an_error() {
     let disc = Disc {
         scenes: vec![row(1, 37, 1)],
         entry: SceneId(1),
+        variables: Vec::new(),
     };
     let err = compile_with(&disc, &Limits::DVDAUTHOR).unwrap_err();
     assert!(matches!(
@@ -272,6 +279,7 @@ fn too_many_commands_in_a_menu_is_an_error() {
     let disc = Disc {
         scenes: vec![row(1, 36, 2), row(2, 1, 1)],
         entry: SceneId(1),
+        variables: Vec::new(),
     };
     let err = compile_with(&disc, &small_titlesets(1)).unwrap_err();
     assert!(matches!(

@@ -140,8 +140,9 @@ pub fn lower_stack<R: Read + Seek>(
                 Button {
                     id: ButtonId(e.hotspot.into()),
                     rect: source_rect(hotspot.record.rect),
-                    action: Action::GoTo(SceneId(e.to.into())),
+                    action: Action::go_to(SceneId(e.to.into())),
                     hint: hint(e.cursor),
+                    when: None,
                 }
             })
             .collect();
@@ -152,6 +153,8 @@ pub fn lower_stack<R: Read + Seek>(
             });
         }
         scenes.push(Scene {
+            variants: Vec::new(),
+            on_enter: Vec::new(),
             id: SceneId(card_id.into()),
             still: MediaRef {
                 hash,
@@ -197,6 +200,7 @@ pub fn lower_stack<R: Read + Seek>(
     let mut disc = Disc {
         scenes,
         entry: SceneId(graph.start.into()),
+        variables: Vec::new(),
     };
     disc.sort_by_id();
     Ok(Lowering {

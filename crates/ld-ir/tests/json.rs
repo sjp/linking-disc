@@ -21,8 +21,9 @@ fn button(id: u32, to: u32, hint: ButtonHint) -> Button {
             right: 200,
             bottom: 333,
         },
-        action: Action::GoTo(SceneId(to)),
+        action: Action::go_to(SceneId(to)),
         hint,
+        when: None,
     }
 }
 
@@ -32,8 +33,11 @@ fn two_scenes() -> Disc {
         height: 333,
     };
     Disc {
+        variables: Vec::new(),
         scenes: vec![
             Scene {
+                variants: Vec::new(),
+                on_enter: Vec::new(),
                 id: SceneId(1),
                 still: still(0xab),
                 buttons: vec![
@@ -46,6 +50,8 @@ fn two_scenes() -> Disc {
                 source_size: size,
             },
             Scene {
+                variants: Vec::new(),
+                on_enter: Vec::new(),
                 id: SceneId(2),
                 still: still(0x01),
                 buttons: vec![button(0, 1, ButtonHint::Forward)],
@@ -73,6 +79,8 @@ fn round_trip() {
 fn exact_text() {
     let disc = Disc {
         scenes: vec![Scene {
+            variants: Vec::new(),
+            on_enter: Vec::new(),
             id: SceneId(7),
             still: still(0x0f),
             buttons: vec![button(3, 7, ButtonHint::Forward)],
@@ -82,6 +90,7 @@ fn exact_text() {
             },
         }],
         entry: SceneId(7),
+        variables: Vec::new(),
     };
     let hash = "0f".repeat(32);
     let expected = format!(

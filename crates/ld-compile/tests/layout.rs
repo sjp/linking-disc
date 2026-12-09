@@ -24,6 +24,8 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> SourceRect {
 
 fn scene(id: u32, buttons: &[(u32, SourceRect, ButtonHint)]) -> Scene {
     Scene {
+        variants: Vec::new(),
+        on_enter: Vec::new(),
         id: SceneId(id),
         still: MediaRef {
             hash: ContentHash([0; 32]),
@@ -34,8 +36,9 @@ fn scene(id: u32, buttons: &[(u32, SourceRect, ButtonHint)]) -> Scene {
             .map(|&(b, rect, hint)| Button {
                 id: ButtonId(b),
                 rect,
-                action: Action::GoTo(SceneId(id)),
+                action: Action::go_to(SceneId(id)),
                 hint,
+                when: None,
             })
             .collect(),
         source_size: SourceSize {
@@ -324,6 +327,7 @@ fn disc() -> Disc {
     Disc {
         scenes: vec![forward(&[(0, rect(0, 0, 10, 10))]), second],
         entry: SceneId(1),
+        variables: Vec::new(),
     }
 }
 

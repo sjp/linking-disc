@@ -48,6 +48,8 @@ fn scene_from(coordinate: BoxedStrategy<i32>) -> impl Strategy<Value = Scene> {
         1..600u32,
     )
         .prop_map(|(buttons, width, height)| Scene {
+            variants: Vec::new(),
+            on_enter: Vec::new(),
             id: SceneId(1),
             still: MediaRef {
                 hash: ContentHash([0; 32]),
@@ -64,8 +66,9 @@ fn scene_from(coordinate: BoxedStrategy<i32>) -> impl Strategy<Value = Scene> {
                         right,
                         bottom,
                     },
-                    action: Action::GoTo(SceneId(1)),
+                    action: Action::go_to(SceneId(1)),
                     hint: HINTS[hint],
+                    when: None,
                 })
                 .collect(),
             source_size: SourceSize { width, height },

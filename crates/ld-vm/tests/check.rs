@@ -439,13 +439,16 @@ fn ir_button(id: u32, rect: SourceRect, to: u32, hint: ButtonHint) -> Button {
     Button {
         id: ButtonId(id),
         rect,
-        action: Action::GoTo(SceneId(to)),
+        action: Action::go_to(SceneId(to)),
         hint,
+        when: None,
     }
 }
 
 fn ir_scene(id: u32, buttons: Vec<Button>) -> Scene {
     Scene {
+        variants: Vec::new(),
+        on_enter: Vec::new(),
         id: SceneId(id),
         still: MediaRef {
             hash: ContentHash([id.to_le_bytes()[0]; 32]),
@@ -464,6 +467,7 @@ fn ir_scene(id: u32, buttons: Vec<Button>) -> Scene {
 /// reached only from the dock.
 fn four_scenes() -> CompiledDisc {
     let disc = Disc {
+        variables: Vec::new(),
         scenes: vec![
             ir_scene(
                 10,

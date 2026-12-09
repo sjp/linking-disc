@@ -5,9 +5,27 @@
 //! resolution, frame rate, pixel aspect and bitrate comes from.
 //!
 //! A [`Disc`] is a set of [`Scene`]s, each a still ([`MediaRef`]) with [`Button`]s
-//! whose [`Action`]s lead to other scenes. [`Disc::to_json`] writes it as JSON with
-//! sorted keys for snapshot tests, and [`Disc::from_json`] reads it back.
-//! [`Disc::validate`] reports every [`Problem`] that would make it unplayable.
+//! whose [`Action`]s lead to other scenes. A disc may also have [`Variable`]s: a scene's
+//! still can then depend on a [`Condition`], a button can be shown only when one holds,
+//! and buttons and scenes can apply [`Effect`]s, as set out [below](#state).
+//! [`Disc::to_json`] writes a disc as JSON with sorted keys for snapshot tests, and
+//! [`Disc::from_json`] reads it back. [`Disc::validate`] reports every [`Problem`] that
+//! would make it unplayable.
+//!
+//! # State
+//!
+//! A disc with no [`Variable`]s is stateless: each scene shows its one still and every
+//! button. Otherwise play keeps a value for each variable, starting at its initial
+//! value, and:
+//!
+//! - entering a scene, at the start of play or through a button's `go_to`, first resets
+//!   the [`Life::Local`] variables the move enters from outside their scenes, then
+//!   applies the scene's `on_enter` effects in order;
+//! - the scene then shows the still of its first variant whose condition holds, or its
+//!   own `still` if none does, and the buttons whose `when` holds (or that have none);
+//! - activating a button applies its effects in order, then either goes to its target
+//!   (which enters it, as above, even when the target is the same scene) or, with no
+//!   target, shows the same scene again in the new state without running `on_enter`.
 
 mod ir;
 mod json;
