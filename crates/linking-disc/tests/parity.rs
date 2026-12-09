@@ -2,14 +2,16 @@
 //!
 //! The disc is built for each standard natively and with dvdauthor, each under its own
 //! limits. For each build, `ld-vm` explores the compiled program from first play; then,
-//! from every state it reaches (a menu and its selected button), every key of the
+//! from every state it reaches (a menu, its selected button and the registers), every
+//! key of the
 //! remote is pressed on the disc image in libdvdnav, through a small C program
 //! (`tests/dvdnav/replay.c`) that replays the key sequences from first play. At every
 //! step the image must show the menu and button `ld-vm` shows, and the NAV pack's
 //! highlight information must give the program's buttons their rectangles and
 //! neighbours. libdvdread must not complain of anything in either image.
 //!
-//! Between the backends, each scene's menu must have the same highlight information,
+//! Between the backends, each look of each scene (its still and the buttons shown, one
+//! menu each) must have the same highlight information,
 //! colours included, resolved through each program chain's palette (the backends order
 //! the palette differently). The colours of a pixel index the menu's overlay does not
 //! use are left out: they never show, and spumux, which reads the colours from the
@@ -35,7 +37,7 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef, compile};
 use ld_dvd::{DiscMedia, menu_overlay};
-use ld_ir::{SceneId, VideoStandard};
+use ld_ir::{ButtonId, MediaRef, SceneId, VideoStandard};
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack, start_card};
 use ld_testkit::ScratchDir;
@@ -231,17 +233,27 @@ fn sequences(text: &str) -> Vec<Vec<String>> {
     sequences
 }
 
+/// A look of a scene: the scene, its still and the IR buttons shown.
+type Look = (SceneId, Option<MediaRef>, Vec<ButtonId>);
+
+/// The look menu `at` of `program` shows.
+fn look(program: &CompiledDisc, at: MenuRef) -> Look {
+    let menu = program.menu(at).unwrap();
+    let buttons = menu.buttons.iter().map(|b| b.source).collect();
+    (menu.scene, menu.still, buttons)
+}
+
 /// Builds `source` (a path relative to `dir`) for `standard` with `backend` under
 /// `limits`, plays it in libdvdnav with `replay` as `ld-vm` plays its program, and
-/// returns the highlight information of the menu of each scene shown, its unused colours
-/// masked.
+/// returns the highlight information of the menu of each look shown, its unused
+/// colours masked.
 fn play(
     dir: &Path,
     replay: &Path,
     source: &str,
     standard: VideoStandard,
     (backend, limits): (&str, Limits),
-) -> BTreeMap<SceneId, Vec<String>> {
+) -> BTreeMap<Look, Vec<String>> {
     let out = format!("out-{standard}-{backend}");
     let built = run(Command::new(env!("CARGO_BIN_EXE_linking-disc"))
         .current_dir(dir)
@@ -313,7 +325,7 @@ fn play(
 
     let played = sequences(&text);
     assert_eq!(played.len(), steps.len(), "{standard} {backend}");
-    let mut scenes: BTreeMap<SceneId, Vec<String>> = BTreeMap::new();
+    let mut looks: BTreeMap<Look, Vec<String>> = BTreeMap::new();
     for (got, want) in played.iter().zip(&steps) {
         let sequence = &want[0].0;
         assert_eq!(got.len(), want.len(), "{standard} {backend}: {sequence}");
@@ -330,15 +342,16 @@ fn play(
                 "{standard} {backend}: {sequence}"
             );
             let buttons: Vec<String> = g.lines().skip(1).map(|l| mask(l, inks[menu])).collect();
-            let scene = program.menu(*menu).unwrap().scene;
-            let seen = scenes.entry(scene).or_insert_with(|| buttons.clone());
+            let look = look(&program, *menu);
+            let scene = look.0;
+            let seen = looks.entry(look).or_insert_with(|| buttons.clone());
             assert_eq!(
                 *seen, buttons,
-                "{standard} {backend}: {scene} changes its highlights"
+                "{standard} {backend}: a look of {scene} changes its highlights"
             );
         }
     }
-    scenes
+    looks
 }
 
 /// Builds `source` (a path relative to `dir`) with both backends in both standards and
@@ -350,12 +363,13 @@ fn both_backends_play_alike(dir: &Path, source: &str) {
         assert_eq!(
             native.keys().collect::<Vec<_>>(),
             dvdauthor.keys().collect::<Vec<_>>(),
-            "{standard}: the same scenes are shown"
+            "{standard}: the same looks are shown"
         );
-        for (scene, buttons) in &native {
+        for (look, buttons) in &native {
             assert_eq!(
-                buttons, &dvdauthor[scene],
-                "{standard}: the highlights of {scene}"
+                buttons, &dvdauthor[look],
+                "{standard}: the highlights of {} as {look:?}",
+                look.0
             );
         }
     }
