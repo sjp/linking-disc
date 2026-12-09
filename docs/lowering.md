@@ -497,3 +497,18 @@ code's own "Selenitic reachable" and "Channelwood reachable"), at an arrival poi
 ways 4, ending 1, arrival point 3): with the check symbol, 5 or 6 symbols. One still per
 state is out of reach for any backend; save codes are shown one symbol per screen, 32 ×
 the code's length screens (160 to 192).
+
+The save code ([design.md › Save codes](design.md#save-codes)) keeps the fields, not
+the mixed-radix number: unpacking a field is then one division and one remainder. Of
+the model's assumptions it uses two, as rules that give bits back on loading a code
+(`ld_ir::Checkpoints`, made by `ld-myst`'s `checkpoints.rs`): a book's "complete" bit
+is set when its five age pages are in, and its fireplace-page bit with the good ending.
+It keeps the ending whole (3 bits, not 1), at no cost in length: the player can link
+back to Myst Island from D'ni before the ending is decided, so those states can be at
+an arrival point after all. It does not use "standing in an age needs its way there";
+the fields cannot. The arrival point on Myst Island is the library's close view (card
+4396) zoomed into from card 4329, where the engine's zoom out goes after a link.
+
+The lowering does not set a book's "complete" bit yet (handler 300, the `EXIT` of the
+books' cards 4363 and 4371, is not lowered), so a state with five pages in a book and the bit clear has no code:
+`SaveCodes::encode` refuses it, as loading would set the bit.

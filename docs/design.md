@@ -109,30 +109,52 @@ Long sessions on a set-top player are supported with **checkpoint password codes
 ### What a code stores
 
 A code stores a checkpoint: only the long-term progress, not the full game state.
-Loading a code restores that progress and puts the player at a fixed safe location
-(e.g. the Myst Island library, or the arrival point of an age). Puzzle state inside an
-age is not stored.
+Loading a code restores that progress and puts the player at a fixed safe location, the
+arrival point of an age (Myst Island's is the library). Puzzle state inside an age is
+not stored.
 
-The exact contents are defined once the variable catalogue exists. Likely contents:
+The IR's `Checkpoints` (`ld-ir`, on the `Disc`) define it: the checkpoint scenes, and
+the `progress` variables, kept whole or only in some bits, with rules that give back
+the other bits on load. Loading a code gives every other variable its initial value,
+sets the progress variables from the code and the rules, and enters the checkpoint
+scene. For Myst ([lowering.md › Checkpoint states](lowering.md#checkpoint-states)):
 
-- which red and blue pages have been delivered, per age,
-- which page (if any) is being carried,
-- which ages are unlocked, if that isn't already implied by the pages,
-- the checkpoint location.
+| Field | Bits |
+|---|---:|
+| Red and blue books: the five age pages each (the "complete" bit is given back when all five are in, the fireplace page with the good ending) | 10 |
+| The page held (none, twelve pages, the white page) | 4 |
+| The ending, whole (the states between "not decided" and the good ending can be left for Myst Island through D'ni's Myst book) | 3 |
+| The ways to the ages: ship afloat, gears open, Selenitic reachable, Channelwood reachable | 4 |
+| The arrival point: Myst Island's library, the four ages or D'ni | 3 |
+| All | 24 |
 
-Everything else is reset to a canonical value on load. The codec (state ↔ code) is a
-single Rust module. It is used both to generate the code screens and to generate the
-VM commands that decode an entered code, so the two can never disagree.
+That is **6 symbols** with the check symbol (`K7Q-XMB`): two words, one for each of the
+two registers that accumulate a code as it is entered. The Myst Island disc built
+today has no ages to arrive at and no "reachable" bits yet: 19 bits, 5 symbols.
+
+The codec (state ↔ code) is one Rust module, `ld_compile::savecode`. It is used both
+to generate the code screens and to generate the VM commands that decode an entered
+code, so the two can never disagree.
 
 ### Alphabet and format
 
 - 32 symbols, 5 bits each: `2–9` and `A–Z` without `I` and `O`. Leaving out `0`, `1`,
   `I` and `O` avoids lookalikes when codes are written down by hand.
-- One trailing **check symbol**, computed from the payload with a weighted sum
-  mod 32 that the DVD VM can calculate (it has add/mul/mod/xor). Codes that fail the
-  check show a "code not recognised" screen.
-- Length = ⌈payload bits / 5⌉ + 1. For example, 16 bits gives 5 symbols.
-- Shown in groups for readability (e.g. `K7QX-M`).
+- One trailing **check symbol**: with payload symbols `p₀ … pₘ₋₁`, `Σ wᵢ·pᵢ mod 32`
+  with the odd weights `wᵢ = 2(m − 1 − i) + 1` (…, 5, 3, 1), which the DVD VM can
+  calculate with add, mul and mod. Changing any one symbol is always caught; swapping
+  two neighbouring symbols is caught unless they are 16 apart in the alphabet (`2` and
+  `J`, …), which no weighted sum mod 32 can avoid while catching every single change.
+  Codes that fail the check show a "code not recognised" screen.
+- Symbols are grouped in threes, a *word* each, the first symbol highest: the number
+  a register accumulates as `word × 32 + symbol`, in at most 15 bits. The check symbol
+  is the last word's lowest 5 bits. Each field lies within one word, so unpacking it
+  is one division and one remainder; fields are placed widest first. Unused bits are 0.
+- Length = ⌈payload bits / 5⌉ + 1, one more payload symbol whenever the fields do not
+  fit the words. For example, 16 bits gives 5 symbols.
+- A code is accepted when its check symbol is right, its unused bits are 0, its scene
+  number names a checkpoint and every progress variable is within its range.
+- Shown in the same groups of three (e.g. `K7Q-XMB`).
 
 ### Showing a code
 
