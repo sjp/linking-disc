@@ -191,7 +191,7 @@ pub struct Set {
 }
 
 impl Set {
-    fn constant(gprm: u8, op: SetOp, value: u16) -> Set {
+    pub(crate) fn constant(gprm: u8, op: SetOp, value: u16) -> Set {
         Set {
             gprm,
             op,

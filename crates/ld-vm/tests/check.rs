@@ -79,6 +79,7 @@ fn disc(titlesets: Vec<Vec<Menu>>) -> CompiledDisc {
             .map(|menus| Titleset { menus })
             .collect(),
         gprms_used: Vec::new(),
+        screens: Vec::new(),
     }
 }
 

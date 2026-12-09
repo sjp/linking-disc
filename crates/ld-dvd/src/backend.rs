@@ -40,31 +40,36 @@ impl DiscMedia {
 }
 
 /// The highlight overlay of the menu at `at` of `program`, its buttons drawn with the
-/// hints of `media`.
+/// hints of `media`. The buttons of the disc's own screens (the title and pause menus)
+/// are items of a list, with no move to hint at: they get the outline and no glyph
+/// ([`ButtonHint::Other`]).
 pub fn menu_overlay(program: &CompiledDisc, media: &DiscMedia, at: MenuRef) -> Result<Overlay> {
     let menu = program.menu(at).ok_or(Error::NoMenu(at))?;
-    let buttons =
-        menu.buttons
-            .iter()
-            .map(|b| {
-                let hint = media.hints.get(&(menu.scene, b.source)).copied().ok_or(
-                    Error::MissingHint {
-                        at,
-                        scene: menu.scene,
-                        button: b.source,
-                    },
-                )?;
-                Ok(OverlayButton {
-                    number: b.number,
-                    rect: b.rect,
-                    hint,
-                    up: b.up,
-                    down: b.down,
-                    left: b.left,
-                    right: b.right,
-                })
+    let buttons = menu
+        .buttons
+        .iter()
+        .map(|b| {
+            let hint = if menu.scene.is_screen() {
+                Some(ButtonHint::Other)
+            } else {
+                media.hints.get(&(menu.scene, b.source)).copied()
+            };
+            let hint = hint.ok_or(Error::MissingHint {
+                at,
+                scene: menu.scene,
+                button: b.source,
+            })?;
+            Ok(OverlayButton {
+                number: b.number,
+                rect: b.rect,
+                hint,
+                up: b.up,
+                down: b.down,
+                left: b.left,
+                right: b.right,
             })
-            .collect::<Result<Vec<_>>>()?;
+        })
+        .collect::<Result<Vec<_>>>()?;
     Overlay::new(program.standard, buttons).map_err(|source| Error::Overlay { at, source })
 }
 

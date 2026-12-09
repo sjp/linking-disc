@@ -110,6 +110,7 @@ fn disc(first_play: Vec<Command>, menus: Vec<Menu>, gprms: &[u8]) -> CompiledDis
         },
         titlesets: vec![Titleset { menus }],
         gprms_used,
+        screens: Vec::new(),
     }
 }
 

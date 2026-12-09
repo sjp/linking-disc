@@ -14,10 +14,11 @@ use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use crate::adjacency::{AdjacencyOverrides, LayoutError, SceneOverrides, layout_disc};
+use crate::adjacency::{AdjacencyOverrides, LayoutError, SceneOverrides, layout_disc, layout_with};
 use crate::code::Code;
 use crate::limits::{Authoring, Limits, instructions, menu_commands};
-use crate::registers::{GPRMS, ProgramRegister, Set, allocate};
+use crate::registers::{GPRMS, ProgramRegister, Set, SetOp, allocate};
+use crate::remote::{NEW_GAME, Resumable, ScreenStill, dispatchers, screens};
 use crate::scene::{ENTER, LOCAL, SceneMenus};
 
 /// A menu of the compiled disc: the menu `menu` (counted from 1) of the menu domain of
@@ -169,6 +170,10 @@ pub struct CompiledDisc {
     pub titlesets: Vec<Titleset>,
     /// The general parameter registers (GPRMs) the program uses, in order.
     pub gprms_used: Vec<u8>,
+    /// The stills of the disc's own screens, which the media stage draws rather than
+    /// takes from the game: none on a disc without state.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<ScreenStill>,
 }
 
 fn standard_name<S: Serializer>(standard: &VideoStandard, s: S) -> Result<S::Ok, S::Error> {
@@ -337,6 +342,12 @@ pub enum CompileError {
         /// The most a stepped variable may have.
         max: u16,
     },
+    /// The disc has more scenes than the scene register can number.
+    #[error("{scenes} scenes; the scene register numbers at most 65,535")]
+    TooManyScenes {
+        /// The number of scenes.
+        scenes: usize,
+    },
     /// A scene's still has no pixels.
     #[error("{scene}: {source}")]
     EmptyStill {
@@ -355,8 +366,10 @@ pub enum CompileError {
 /// effects and jump to the menu of the look the state gives. The scenes' menus fill as
 /// few titlesets as `limits` allow, in scene ID order, split as evenly as possible
 /// with the larger titlesets first; a scene's menus stay together. Play starts at the
-/// entry scene, and the Title and Menu keys go back to it; Return does nothing. See
-/// `docs/dvd-limits.md`.
+/// entry scene. On a disc with state, the Title key shows the title menu and the Menu
+/// key the pause menu, which come after the scenes, and each titleset ends with its
+/// part of the scene dispatcher ([`remote`](crate::remote)); on a stateless disc both
+/// keys go back to the entry scene. Return does nothing. See `docs/dvd-limits.md`.
 pub fn compile(
     disc: &Disc,
     overrides: &AdjacencyOverrides,
@@ -383,8 +396,16 @@ pub fn compile(
         .map(|allocation| Code { disc, allocation });
     let layouts = layout_disc(disc, overrides)?;
     let none = SceneOverrides::default();
+    // A disc with state has the remote's menus, and its scenes store their number.
+    let (screen_scenes, screen_stills) = match &code {
+        Some(_) => {
+            let (scenes, stills) = screens(disc);
+            (scenes.to_vec(), stills)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
     let mut scenes = Vec::new();
-    for scene in &disc.scenes {
+    for (scene, n) in disc.scenes.iter().zip(1usize..) {
         let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
             CompileError::EmptyStill {
                 scene: scene.id,
@@ -399,6 +420,12 @@ pub fn compile(
                 });
             }
         }
+        let number = match code {
+            Some(_) => Some(u16::try_from(n).map_err(|_| CompileError::TooManyScenes {
+                scenes: disc.scenes.len(),
+            })?),
+            None => None,
+        };
         let scene_overrides = overrides.scenes.get(&scene.id).unwrap_or(&none);
         scenes.push(SceneMenus::build(
             scene,
@@ -408,15 +435,54 @@ pub fn compile(
             &layouts[&scene.id],
             scene_overrides,
             &geometry,
+            number,
         )?);
     }
+    for scene in &screen_scenes {
+        let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
+            CompileError::EmptyStill {
+                scene: scene.id,
+                source,
+            }
+        })?;
+        // The first item is the one selected.
+        let first = SceneOverrides {
+            default: Some(scene.buttons[0].id),
+            ..SceneOverrides::default()
+        };
+        let layout = layout_with(scene, &first)?;
+        let mut menus =
+            SceneMenus::build(scene, disc, code, limits, &layout, &first, &geometry, None)?;
+        if let (SceneId::TITLE_MENU, Some(allocation)) = (scene.id, &allocation) {
+            // New game: every register of the game state to its value at the start,
+            // then on as the button's move to the entry scene goes.
+            let button = menus.menus[0]
+                .buttons
+                .iter_mut()
+                .find(|b| b.source == NEW_GAME)
+                .expect("the title menu has New game");
+            let start = allocation.state_gprms().iter().map(|g| {
+                Command::Set(Set::constant(
+                    g,
+                    SetOp::Mov,
+                    allocation.initial[usize::from(g)],
+                ))
+            });
+            button.before.splice(0..0, start);
+        }
+        scenes.push(menus);
+    }
+    let remote = !screen_scenes.is_empty();
+    let scene_groups = disc.scenes.len();
 
-    // Place the menus; move the commands of buttons out of any menu they overfill,
-    // and place them again, until every menu fits.
+    // Place the menus, then each titleset's dispatcher after its menus; move the
+    // commands of buttons out of any menu they overfill, and keep room for the
+    // dispatchers, and place them again, until everything fits.
+    let mut reserve = 0;
     let (titlesets, entries) = loop {
         let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
-        let places = place(&weights, limits)?;
-        let entries: BTreeMap<SceneId, MenuRef> = scenes
+        let places = place(&weights, limits, reserve)?;
+        let mut entries: BTreeMap<SceneId, MenuRef> = scenes
             .iter()
             .zip(&places)
             .map(|(s, &(titleset, first))| {
@@ -424,6 +490,22 @@ pub fn compile(
                 (s.menus[0].scene, MenuRef { titleset, menu })
             })
             .collect();
+        let count = places.last().map_or(0, |&(t, _)| t as usize);
+        let mut sizes = vec![0usize; count];
+        for (&w, &(t, _)) in weights.iter().zip(&places) {
+            sizes[t as usize - 1] += w;
+        }
+        let home = entries.get(&SceneId::PAUSE_MENU).map(|at| at.titleset);
+        if let Some(home) = home {
+            let menu = u32::try_from(sizes[home as usize - 1] + 1).expect("few menus");
+            entries.insert(
+                SceneId::DISPATCHER,
+                MenuRef {
+                    titleset: home,
+                    menu,
+                },
+            );
+        }
         let mut titlesets: Vec<Titleset> = Vec::new();
         for (s, &(titleset, first)) in scenes.iter().zip(&places) {
             if titlesets.len() < titleset as usize {
@@ -443,6 +525,33 @@ pub fn compile(
                     b.command = resolve(&b.command);
                 }
                 menus.push(menu);
+            }
+        }
+        if let Some(home) = home {
+            let resumable: Vec<Resumable> = scenes[..scene_groups]
+                .iter()
+                .zip(&places)
+                .zip(1u16..)
+                .map(|((s, &(titleset, first)), number)| Resumable {
+                    number,
+                    at: MenuRef {
+                        titleset,
+                        menu: first + u32::try_from(s.resume).expect("few menus") - 1,
+                    },
+                })
+                .collect();
+            let chains = dispatchers(&resumable, &sizes, home, limits)?;
+            for (t, chains) in titlesets.iter_mut().zip(chains) {
+                t.menus.extend(chains);
+            }
+            let over = titlesets
+                .iter()
+                .map(|t| t.menus.len().saturating_sub(limits.menus_per_titleset))
+                .max()
+                .unwrap_or(0);
+            if over > 0 {
+                reserve += over;
+                continue;
             }
         }
         let mut spilled = false;
@@ -513,16 +622,27 @@ pub fn compile(
             .into_iter()
             .collect(),
     };
-    Ok(CompiledDisc {
-        standard,
-        first_play,
-        remote: RemoteKeys {
+    let key = |screen: SceneId| Some(Command::JumpMenu(entries[&screen]));
+    let remote = if remote {
+        RemoteKeys {
+            title: key(SceneId::TITLE_MENU),
+            menu: key(SceneId::PAUSE_MENU),
+            r#return: None,
+        }
+    } else {
+        RemoteKeys {
             title: Some(Command::JumpMenu(entry)),
             menu: Some(Command::JumpMenu(entry)),
             r#return: None,
-        },
+        }
+    };
+    Ok(CompiledDisc {
+        standard,
+        first_play,
+        remote,
         titlesets,
         gprms_used,
+        screens: screen_stills,
     })
 }
 
@@ -548,14 +668,19 @@ fn resolve(
 
 /// Where each scene's menus go, given how many each has (`weights`, in scene ID
 /// order): the titleset (from 1) and the number of its first menu there. The scenes
-/// are split over as few titlesets as the limits allow, each taking scenes in order up
-/// to an even share of the menus, the larger shares first, and the last the rest.
-fn place(weights: &[usize], limits: &Limits) -> Result<Vec<(u32, u32)>, CompileError> {
+/// are split over as few titlesets as the limits allow, keeping `reserve` menus of each
+/// free, each taking scenes in order up to an even share of the menus, the larger
+/// shares first, and the last the rest.
+fn place(
+    weights: &[usize],
+    limits: &Limits,
+    reserve: usize,
+) -> Result<Vec<(u32, u32)>, CompileError> {
     let total: usize = weights.iter().sum();
-    let cap = limits.menus_per_titleset;
+    let cap = limits.menus_per_titleset.saturating_sub(reserve);
     let too_many = || CompileError::TooManyMenus {
         menus: total,
-        menus_per_titleset: cap,
+        menus_per_titleset: limits.menus_per_titleset,
         titlesets: limits.titlesets,
     };
     if cap == 0 || weights.iter().any(|&w| w > cap) {

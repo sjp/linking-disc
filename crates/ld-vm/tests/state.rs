@@ -1,14 +1,20 @@
 //! The synthetic disc with state, compiled and played by `ld-vm`: every state the
-//! machine reaches shows what the IR's own semantics say, the checks pass apart from
-//! the menus the compiler makes for states no play gives, and a scripted key sequence
-//! reaches the dial room, which only the lever opens.
+//! machine reaches shows what the IR's own semantics say, the title menu's *New game*
+//! starts play over, the pause menu's *Resume* goes back to where play was, the checks
+//! pass apart from the menus the compiler makes for states no play gives, and a
+//! scripted key sequence reaches the dial room, which only the lever opens.
 
 use std::collections::{BTreeSet, VecDeque};
 
-use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{ButtonId, Disc, Life, SceneId, VideoStandard};
+use ld_compile::{
+    AdjacencyOverrides, CompiledDisc, Limits, MenuRef, ProgramRegister, allocate, compile,
+};
+use ld_ir::{
+    Action, Button, ButtonHint, ButtonId, Condition, Disc, Effect, Life, Scene, SceneId,
+    SourceRect, SourceSize, Variable, Variant, VideoStandard,
+};
 use ld_testkit::state::{LEVER, Model, stateful_disc, still};
-use ld_vm::{Finding, FindingKind, Key, Options, State, Vm, check};
+use ld_vm::{Finding, FindingKind, Key, Options, Registers, State, Vm, check};
 
 fn program(disc: &Disc, limits: &Limits) -> CompiledDisc {
     compile(
@@ -20,10 +26,17 @@ fn program(disc: &Disc, limits: &Limits) -> CompiledDisc {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The limits the program is compiled under: both backends', and program chains so
-/// small that every list of commands is split over several.
+/// The limits the program is compiled under: both backends', titlesets so small that
+/// the scenes are spread over several, and program chains so small that every list of
+/// commands is split over several.
 fn all_limits() -> Vec<Limits> {
     let mut all = vec![Limits::NATIVE, Limits::DVDAUTHOR];
+    for base in [Limits::NATIVE, Limits::DVDAUTHOR] {
+        all.push(Limits {
+            menus_per_titleset: 10,
+            ..base
+        });
+    }
     for commands_per_pgc in [3, 4, 6] {
         all.push(Limits {
             commands_per_pgc,
@@ -87,12 +100,23 @@ fn every_state_the_machine_reaches_plays_as_the_ir_says() {
                     queue.push_back((next, next_model));
                 }
             }
-            // The remote's Title and Menu keys start the entry scene over.
-            for key in [Key::Title, Key::Menu] {
-                let next = vm.press(state, key).unwrap();
-                let mut next_model = model.clone();
-                let here = next_model.scene;
-                next_model.enter(&disc, disc.entry, Some(here));
+            // The Title key shows the title menu, whose first item, New game, starts
+            // play over; the Menu key shows the pause menu, whose first item, Resume,
+            // goes back to the scene in the same state.
+            for (key, screen) in [
+                (Key::Title, SceneId::TITLE_MENU),
+                (Key::Menu, SceneId::PAUSE_MENU),
+            ] {
+                let shown = vm.press(state, key).unwrap();
+                let menu = program.menu(shown.menu).unwrap();
+                assert_eq!(menu.scene, screen);
+                assert_eq!(shown.registers, state.registers, "{key}");
+                assert_eq!(shown.button, 1);
+                let next = vm.press(shown, Key::Enter).unwrap();
+                let next_model = match key {
+                    Key::Title => Model::start(&disc),
+                    _ => model.clone(),
+                };
                 shows(&disc, &program, &limits, &next, &next_model);
                 if seen.insert(next_model.clone()) {
                     queue.push_back((next, next_model));
@@ -145,7 +169,12 @@ fn the_checks_pass_but_for_menus_no_play_uses() {
         // Every look but that one has a path, which names it.
         let looks = program.menus().filter(|(_, m)| m.still.is_some()).count();
         assert_eq!(report.paths.len(), looks - 1);
-        assert!(report.paths.iter().all(|p| p.look.is_some()));
+        // The scenes' paths name their look; the title and pause menus have one each.
+        let (screens, scenes): (Vec<_>, Vec<_>) =
+            report.paths.iter().partition(|p| p.scene.is_screen());
+        assert!(scenes.iter().all(|p| p.look.is_some()));
+        let screens: Vec<SceneId> = screens.iter().map(|p| p.scene).collect();
+        assert_eq!(screens, [SceneId::TITLE_MENU, SceneId::PAUSE_MENU]);
         assert!(report.paths.iter().all(|p| p.gprms.is_some()));
         let text = report.paths_text();
         assert!(
@@ -154,6 +183,216 @@ fn the_checks_pass_but_for_menus_no_play_uses() {
             ),
             "{text}"
         );
+    }
+}
+
+/// Every state the machine reaches from first play with any keys.
+fn reachable(vm: &Vm<'_>) -> BTreeSet<State> {
+    let start = vm.start().unwrap();
+    let mut seen = BTreeSet::from([start]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(state) = queue.pop_front() {
+        for key in Key::ALL {
+            let next = vm.press(state, key).unwrap();
+            if seen.insert(next) {
+                queue.push_back(next);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn menu_then_resume_is_the_identity_on_every_reachable_state() {
+    let disc = stateful_disc();
+    let scratch = 1 << ProgramRegister::Scratch.gprm();
+    // The registers but the scratch register, which nothing keeps from one menu to the
+    // next.
+    let kept = |r: Registers| {
+        let mut gprms = r.gprms;
+        gprms[usize::from(ProgramRegister::Scratch.gprm())] = 0;
+        (gprms, r.written & !scratch)
+    };
+    for limits in all_limits() {
+        let program = program(&disc, &limits);
+        let vm = Vm::new(&program);
+        let states = reachable(&vm);
+        let mut scenes = 0;
+        for &state in &states {
+            let menu = program.menu(state.menu).unwrap();
+            if menu.scene.is_screen() {
+                continue;
+            }
+            scenes += 1;
+            let paused = vm.press(state, Key::Menu).unwrap();
+            let pause = program.menu(paused.menu).unwrap();
+            assert_eq!(pause.scene, SceneId::PAUSE_MENU);
+            let resume = pause.button(paused.button).unwrap();
+            assert_eq!(resume.source, ld_compile::remote::RESUME);
+            let back = vm.press(paused, Key::Enter).unwrap();
+            assert_eq!(back.menu, state.menu, "{limits:?}: {state:?}");
+            assert_eq!(back.button, menu.default_button);
+            assert_eq!(
+                kept(back.registers),
+                kept(state.registers),
+                "{limits:?}: {state:?}"
+            );
+            // Twice over is the same.
+            let again = vm
+                .press(vm.press(back, Key::Menu).unwrap(), Key::Enter)
+                .unwrap();
+            assert_eq!(again.menu, state.menu);
+        }
+        assert!(scenes > 50, "{limits:?}: {scenes} states on scenes");
+    }
+}
+
+#[test]
+fn the_dispatcher_spans_titlesets_and_chains() {
+    let disc = stateful_disc();
+    for limits in all_limits() {
+        let program = program(&disc, &limits);
+        let chains: Vec<MenuRef> = program
+            .menus()
+            .filter(|(_, m)| m.scene == SceneId::DISPATCHER)
+            .map(|(at, _)| at)
+            .collect();
+        // One dispatcher in each titleset, after its menus, split where the chains are
+        // small.
+        let titlesets: BTreeSet<u32> = chains.iter().map(|at| at.titleset).collect();
+        assert_eq!(titlesets.len(), program.titlesets.len(), "{limits:?}");
+        for at in &chains {
+            let menus = program.titlesets[at.titleset as usize - 1].menus.len();
+            let last = chains
+                .iter()
+                .filter(|c| c.titleset == at.titleset)
+                .map(|c| c.menu)
+                .max()
+                .unwrap();
+            assert_eq!(last as usize, menus, "{limits:?}");
+        }
+        if limits.menus_per_titleset == 10 {
+            assert!(program.titlesets.len() > 1, "{limits:?}");
+        }
+        let report = check(
+            &program,
+            &Options {
+                allow: [FindingKind::UnusedMenu].into(),
+                ..Options::default()
+            },
+        );
+        assert!(report.passed(), "{limits:?}: {:?}", report.findings);
+    }
+}
+
+/// A ring of `scenes` scenes, each going on to the next and back to the one before,
+/// with a lever at the entry that changes the entry's still.
+fn ring(scenes: u32) -> Disc {
+    let button = |id, left, to: Option<u32>, hint, effects| Button {
+        id: ButtonId(id),
+        rect: SourceRect {
+            left,
+            top: 100,
+            right: left + 100,
+            bottom: 200,
+        },
+        action: Action {
+            effects,
+            go_to: to.map(SceneId),
+        },
+        hint,
+        when: None,
+    };
+    let scenes = (0..scenes)
+        .map(|n| {
+            let mut buttons = vec![
+                button(
+                    0,
+                    20,
+                    Some((n + scenes - 1) % scenes),
+                    ButtonHint::Left,
+                    vec![],
+                ),
+                button(1, 420, Some((n + 1) % scenes), ButtonHint::Right, vec![]),
+            ];
+            let mut variants = Vec::new();
+            if n == 0 {
+                let toggle = Effect::Toggle { variable: LEVER };
+                buttons.push(button(2, 220, None, ButtonHint::Use, vec![toggle]));
+                variants.push(Variant {
+                    when: Condition::equals(LEVER, 1),
+                    still: still(1),
+                });
+            }
+            Scene {
+                id: SceneId(n),
+                still: still(0),
+                variants,
+                on_enter: Vec::new(),
+                buttons,
+                source_size: SourceSize {
+                    width: 544,
+                    height: 333,
+                },
+            }
+        })
+        .collect();
+    Disc {
+        scenes,
+        entry: SceneId(0),
+        variables: vec![Variable {
+            id: LEVER,
+            values: 2,
+            initial: 0,
+            life: Life::Game,
+        }],
+    }
+}
+
+#[test]
+fn menu_then_resume_finds_every_scene_of_a_disc_over_several_titlesets() {
+    let disc = ring(300);
+    for limits in [
+        Limits {
+            menus_per_titleset: 64,
+            commands_per_pgc: 16,
+            ..Limits::NATIVE
+        },
+        Limits {
+            menus_per_titleset: 98,
+            ..Limits::DVDAUTHOR
+        },
+    ] {
+        let program = program(&disc, &limits);
+        assert!(program.titlesets.len() > 3, "{limits:?}");
+        let chains = program
+            .menus()
+            .filter(|(_, m)| m.scene == SceneId::DISPATCHER)
+            .count();
+        // With small chains, each titleset's dispatcher takes several.
+        if limits.commands_per_pgc == 16 {
+            assert!(chains > program.titlesets.len(), "{limits:?}");
+        }
+        let vm = Vm::new(&program);
+        let states = reachable(&vm);
+        let mut scenes = BTreeSet::new();
+        for &state in &states {
+            let menu = program.menu(state.menu).unwrap();
+            if menu.scene.is_screen() {
+                continue;
+            }
+            scenes.insert(menu.scene);
+            let paused = vm.press(state, Key::Menu).unwrap();
+            let back = vm.press(paused, Key::Enter).unwrap();
+            assert_eq!(back.menu, state.menu, "{limits:?}: {state:?}");
+            assert_eq!(back.registers.gprms, state.registers.gprms);
+        }
+        assert_eq!(scenes.len(), 300);
+        let report = check(&program, &Options::default());
+        assert!(report.passed(), "{limits:?}: {:?}", report.findings);
+        for (at, n) in program.command_counts(limits.authoring) {
+            assert!(n <= limits.commands_per_pgc, "{at}: {n}");
+        }
     }
 }
 

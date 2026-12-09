@@ -25,6 +25,7 @@ pub mod lower;
 pub mod nav;
 mod program;
 mod registers;
+pub mod remote;
 mod scene;
 
 pub use adjacency::{
@@ -40,3 +41,4 @@ pub use program::{
 pub use registers::{
     Allocation, Field, GPRMS, Gprms, Operand, ProgramRegister, Set, SetOp, allocate,
 };
+pub use remote::ScreenStill;

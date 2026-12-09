@@ -14,6 +14,7 @@ use common::{encode_stills, picture, scratch, three_scene_program, three_scenes,
 use ld_cache::Cache;
 use ld_compile::lower::lower;
 use ld_compile::nav::{Link, NavCommand};
+use ld_compile::remote::{pause_screen, title_screen};
 use ld_compile::{
     AdjacencyOverrides, Authoring, Command, CompiledDisc, Limits, MenuRef, Operand, Set, SetOp,
     Test, compile,
@@ -181,13 +182,20 @@ fn stateful_stills(
         refs.push(scene.still);
         refs.extend(scene.variants.iter().map(|v| v.still));
     }
-    refs.into_iter()
+    let mut stills: BTreeMap<MediaRef, std::path::PathBuf> = refs
+        .into_iter()
         .map(|r| {
             let picture = picture(u32::from(r.hash.0[0]));
             let encoded = ld_media::encode_still(cache, ffmpeg, &picture, standard).unwrap();
             (r, encoded.path)
         })
-        .collect()
+        .collect();
+    // The title and pause menus.
+    for screen in [title_screen(), pause_screen()] {
+        let encoded = ld_media::encode_still(cache, ffmpeg, &screen.render(), standard).unwrap();
+        stills.insert(screen.still(), encoded.path);
+    }
+    stills
 }
 
 /// Checks that every program chain of `program`'s menus authored at `dir` holds the
@@ -223,7 +231,7 @@ fn a_disc_with_state_authors_with_both_backends_and_makes_an_image() {
             (Authoring::Native, Limits::NATIVE),
         ] {
             let limits = Limits {
-                menus_per_titleset: 8,
+                menus_per_titleset: 10,
                 ..base
             };
             let program =

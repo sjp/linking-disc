@@ -10,7 +10,7 @@ use ld_compile::lower::native_menu;
 use ld_compile::nav::{Instruction, Link, NavCommand};
 use ld_compile::{
     AdjacencyOverrides, Allocation, Authoring, Command, CompileError, CompiledDisc, Limits, Menu,
-    MenuRef, Operand, Pgc, allocate, compile,
+    MenuRef, Operand, Pgc, Set, SetOp, allocate, compile,
 };
 use ld_ir::{
     Action, AtEnd, Button, ButtonHint, ButtonId, Disc, Effect, Life, SceneId, SourceRect,
@@ -332,8 +332,35 @@ fn stateless_scenes_of_a_disc_with_state_have_one_menu() {
         &Limits::NATIVE,
     )
     .unwrap();
-    assert_eq!(program.menus().count(), 3);
-    assert!(program.menus().all(|(_, m)| m.pre.is_empty()));
+    // One menu per scene, each storing the scene's number in g0, then the title and
+    // pause menus and the dispatcher's one chain.
+    let scenes: Vec<&Menu> = program
+        .menus()
+        .map(|(_, m)| m)
+        .filter(|m| !m.scene.is_screen())
+        .collect();
+    assert_eq!(scenes.len(), 3);
+    for (m, n) in scenes.iter().zip(1..) {
+        let store = Set {
+            gprm: 0,
+            op: SetOp::Mov,
+            operand: Operand::Constant(n),
+        };
+        assert_eq!(m.pre, [Command::Set(store)]);
+    }
+    let screens: Vec<SceneId> = program
+        .menus()
+        .map(|(_, m)| m.scene)
+        .filter(|s| s.is_screen())
+        .collect();
+    assert_eq!(
+        screens,
+        [
+            SceneId::TITLE_MENU,
+            SceneId::PAUSE_MENU,
+            SceneId::DISPATCHER
+        ]
+    );
 }
 
 /// A disc of two scenes whose first runs `toggles` toggles of one variable on entry.

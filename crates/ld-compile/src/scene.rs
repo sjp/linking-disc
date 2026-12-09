@@ -15,6 +15,7 @@ use crate::adjacency::{Adjacency, Direction, Links, SceneOverrides, layout_with}
 use crate::code::Code;
 use crate::limits::{Limits, menu_commands};
 use crate::program::{Command, CompileError, Menu, MenuButton, MenuRef, Pgc};
+use crate::registers::{ProgramRegister, Set, SetOp};
 
 /// The provisional titleset of a jump to one of the scene's own menus.
 pub const LOCAL: u32 = 0;
@@ -59,13 +60,23 @@ pub struct SceneMenus<'a> {
     pub menus: Vec<Menu>,
     /// The menu that entering the scene shows, counted from 1.
     pub entry: usize,
+    /// The menu that shows the scene again without entering it, in whatever look the
+    /// state gives, counted from 1: the one look's menu, or the chain that picks the
+    /// look without running `on_enter`. The pause menu goes back to it.
+    pub resume: usize,
     looks: Vec<Look>,
 }
 
 impl<'a> SceneMenus<'a> {
     /// The menus of `scene` of `disc`, whose state is in `code` (none for a stateless
     /// disc), laid out from `full` (the layout of all its buttons) with `overrides`
-    /// and `geometry`.
+    /// and `geometry`. With a `number`, each look's menu first stores it in the scene
+    /// register (`g0`), and the scene has a [`resume`](Self::resume) menu that does
+    /// not run `on_enter`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each is one input of the scene's menus"
+    )]
     pub fn build(
         scene: &'a Scene,
         disc: &'a Disc,
@@ -74,6 +85,7 @@ impl<'a> SceneMenus<'a> {
         full: &Adjacency,
         overrides: &SceneOverrides,
         geometry: &FrameGeometry,
+        number: Option<u16>,
     ) -> Result<Self, CompileError> {
         let looks = looks(scene, disc)?;
         let mut built = SceneMenus {
@@ -83,13 +95,16 @@ impl<'a> SceneMenus<'a> {
             limits,
             menus: Vec::new(),
             entry: 1,
+            resume: 1,
             looks,
         };
+        let store = number
+            .map(|n| Command::Set(Set::constant(ProgramRegister::Scene.gprm(), SetOp::Mov, n)));
         for look in &built.looks {
             let still = look
                 .variant
                 .map_or(scene.still, |v| scene.variants[v].still);
-            let mut menu = commands_only(scene, Vec::new());
+            let mut menu = commands_only(scene, store.into_iter().collect());
             menu.still = Some(still);
             built.menus.push(menu);
         }
@@ -98,8 +113,9 @@ impl<'a> SceneMenus<'a> {
             Some(code) => code.effects(&scene.on_enter)?,
             None => Vec::new(),
         };
-        let (entry, show) = if built.looks.len() == 1 && on_enter.is_empty() {
-            (1, 1)
+        let resumes = number.is_some();
+        let (entry, show, resume) = if built.looks.len() == 1 && on_enter.is_empty() {
+            (1, 1, 1)
         } else {
             let select = if built.looks.len() > 1 {
                 let all: Vec<usize> = (0..built.looks.len()).collect();
@@ -111,18 +127,19 @@ impl<'a> SceneMenus<'a> {
             first.extend(select.iter().copied());
             let entry = built.chain(first)?;
             let effects_only = scene.buttons.iter().any(|b| b.action.go_to.is_none());
-            let show = if on_enter.is_empty() {
-                entry
+            if on_enter.is_empty() {
+                (entry, entry, entry)
             } else if built.looks.len() == 1 {
-                1
-            } else if effects_only {
-                built.chain(select)?
+                (entry, 1, 1)
+            } else if effects_only || resumes {
+                let picks = built.chain(select)?;
+                (entry, if effects_only { picks } else { entry }, picks)
             } else {
-                entry
-            };
-            (entry, show)
+                (entry, entry, entry)
+            }
         };
         built.entry = entry;
+        built.resume = resume;
 
         for index in 0..built.looks.len() {
             let look = built.looks[index].clone();
