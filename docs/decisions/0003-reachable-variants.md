@@ -1,7 +1,6 @@
 # 0003: Reachable variants, the authoring backend and the save-code screens
 
-- **Status:** accepted for the backend and the save-code screens; proposed for the
-  combination panels
+- **Status:** accepted
 - **Date:** 2026-12-09
 - **Affects:** `ld-dvd`, `ld-compile`, `ld-media` (authoring), `ld-myst` (lowering of
   variants), save codes
@@ -59,15 +58,16 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
    `g13`–`g15` to the game: 16 registers instead of 13.
 2. **Save codes are shown one symbol per screen**: 32 × the code's length screens (160
    to 192), whatever the number of states. One still per state would need 589,888.
-3. **Proposed, for the user to confirm: combination panels show one control at a
-   time.** The panel's card shows its controls at rest; each control (a row of the
+3. **Combination panels show one control at a time.** The panel's card shows its controls at rest; each control (a row of the
    fireplace grid, a slider, a shape of the code lock) has a close-up whose stills show
    only that control's state, and the check uses the stored state as before. On these
    numbers that is 6 × 256 = 1,536 stills for the grid by rows (96 by buttons), 5 × 36 =
    180 for the rocket, 5 × 10 = 50 for the sound lock and 4 × 10 = 40 for the code
    lock, about 1,800 in all. The cabin safe (2,000) and the generator (3,072) fit
-   without it but could use it too (30 and 20 or so).
-4. **Not taken now:** merging visually near-identical variants (the clock's time seen
+   without it but may use it too (30 and 20 or so).
+4. **Zip mode is never shown on the disc**, as in the original's default: the zip-mode
+   hotspots become no button, so they add no menus.
+5. **Not taken now:** merging visually near-identical variants (the clock's time seen
    from far away, 144 stills on each of several cards). It stays a lever for the size
    budget once movies are measured in Phase 4.
 
@@ -89,8 +89,8 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
      writer packs them; `g13`–`g15` handed to the register allocation.
   5. **Backend parity test**: the dvdauthor and native backends play the synthetic disc
      alike in `ld-vm` and in libdvdnav, before `build` switches to the native backend.
-- The lowering of variants works per card from these counts; zip-mode buttons, which
-  the count leaves out, are a question for it.
+- The lowering of variants works per card from these counts, with the panels' close-ups
+  in place of their combinations and no zip-mode buttons.
 - The size budget holds at 4 and 5 Mbit/s movies but not with an ambient loop in every
   menu; Phase 4 chooses movie bitrates and where loops go with these menu counts.
 - A titleset of thousands of menus has not been tried on a player; the backend should

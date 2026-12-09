@@ -136,9 +136,8 @@ The count is an **upper bound**:
   counts twice.
 - Sounds, cursors and movies are not looks; movies that end on a card (Phase 4) are.
 
-Not counted: the zip-mode hotspots (530 on the disc) are taken as either always or
-never there; if a zip button appears only once its destination has been visited, every
-card with one gains a factor per zip button.
+Not counted: the zip-mode hotspots (530 on the disc), which are never shown on the disc
+([decision 0003](decisions/0003-reachable-variants.md)).
 
 The rules for state that does not fit the registers (every age but Myst Island reset on
 entry, single-card dials reset on entering their card) change no count: every value of
@@ -151,7 +150,9 @@ From the archives of the known disc, by the ignored test
 the fireplace grid (card 4162, 48 buttons: 2⁴⁸ looks), the rocket's five sliders (4530:
 36⁵ looks, twice as many menus), the sound lock's five sliders (1147: 10⁵) and
 Mechanical's code lock (6267: 10⁴). Each shows the combination of several controls at
-once, and no backend can give each combination a still.
+once, and no backend can give each combination a still; on the disc each control gets a
+close-up of its own instead, about 1,800 stills for the four
+([decision 0003](decisions/0003-reachable-variants.md)).
 
 | Archive | Cards | Cards that vary | Stills | Menus |
 |---|---:|---:|---:|---:|
