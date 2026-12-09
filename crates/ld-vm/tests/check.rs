@@ -510,6 +510,7 @@ fn four_scenes() -> CompiledDisc {
             ),
         ],
         entry: SceneId(10),
+        checkpoints: None,
     };
     let limits = Limits {
         menus_per_titleset: 2,
@@ -557,6 +558,7 @@ fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
             })
             .collect(),
         entry: SceneId(1),
+        checkpoints: None,
     };
     let compile_with = |limits: &Limits| {
         compile(

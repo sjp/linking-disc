@@ -331,6 +331,7 @@ mod tests {
             scenes: Vec::new(),
             entry: ld_ir::SceneId(0),
             variables,
+            checkpoints: None,
         }
     }
 

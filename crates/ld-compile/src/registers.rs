@@ -770,6 +770,7 @@ mod tests {
             scenes: (0..scenes).map(scene).collect(),
             entry: SceneId(0),
             variables,
+            checkpoints: None,
         }
     }
 

@@ -2,9 +2,9 @@
 //! rejects unknown fields; a stateless disc's JSON is unchanged.
 
 use ld_ir::{
-    Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
-    Life, MediaKind, MediaRef, Scene, SceneId, SourceRect, SourceSize, Variable, VariableId,
-    Variant,
+    Action, AtEnd, Button, ButtonHint, ButtonId, Checkpoints, Comparison, Condition, ContentHash,
+    Disc, Effect, Kept, Life, MediaKind, MediaRef, Place, Problem, Restore, Scene, SceneId,
+    SourceRect, SourceSize, Variable, VariableId, Variant,
 };
 use serde_json::{Value, json};
 
@@ -118,6 +118,7 @@ fn lever_room() -> Disc {
                 life: Life::Local(vec![SceneId(5)]),
             },
         ],
+        checkpoints: None,
     }
 }
 
@@ -272,4 +273,134 @@ fn state_picks_the_still_and_buttons() {
     };
     assert_eq!(shown(0, 0), [0, 1]);
     assert_eq!(shown(1, 0), [1, 2]);
+}
+
+fn with_checkpoints(kept: Vec<Kept>, restore: Vec<Restore>) -> Disc {
+    let mut disc = lever_room();
+    disc.variables.push(Variable {
+        id: PAGES,
+        values: 8,
+        initial: 0,
+        life: Life::Progress,
+    });
+    disc.checkpoints = Some(Checkpoints {
+        scenes: vec![SceneId(5)],
+        kept,
+        restore,
+    });
+    disc
+}
+
+const PAGES: VariableId = VariableId(3);
+
+#[test]
+fn checkpoints_round_trip_and_are_valid() {
+    let disc = with_checkpoints(
+        vec![Kept {
+            variable: PAGES,
+            low: 0,
+            width: 2,
+        }],
+        vec![Restore {
+            when: Condition::equals(PAGES, 3),
+            effect: Effect::Add {
+                variable: PAGES,
+                amount: 4,
+                at_end: AtEnd::Clamp,
+            },
+        }],
+    );
+    assert_eq!(disc.validate(), Ok(()));
+    let text = disc.to_json();
+    assert_eq!(Disc::from_json(&text).unwrap(), disc);
+    let value = json_of(&disc);
+    assert_eq!(
+        value["checkpoints"],
+        json!({
+            "kept": [{ "low": 0, "variable": 3, "width": 2 }],
+            "restore": [{
+                "effect": { "add": { "amount": 4, "at_end": "clamp", "variable": 3 } },
+                "when": { "compare": { "op": "eq", "value": 3, "variable": 3 } },
+            }],
+            "scenes": [5],
+        })
+    );
+    // Without kept bits or rules, only the scenes are written.
+    let plain = with_checkpoints(Vec::new(), Vec::new());
+    assert_eq!(json_of(&plain)["checkpoints"], json!({ "scenes": [5] }));
+    assert!(json_of(&lever_room()).get("checkpoints").is_none());
+}
+
+#[test]
+fn bad_checkpoints_are_reported() {
+    let mut disc = with_checkpoints(
+        vec![
+            Kept {
+                variable: DIAL,
+                low: 0,
+                width: 1,
+            },
+            Kept {
+                variable: PAGES,
+                low: 2,
+                width: 2,
+            },
+            Kept {
+                variable: PAGES,
+                low: 0,
+                width: 0,
+            },
+        ],
+        vec![Restore {
+            when: Condition::equals(PAGES, 9),
+            effect: Effect::Set {
+                variable: DIAL,
+                value: 1,
+            },
+        }],
+    );
+    disc.checkpoints
+        .as_mut()
+        .unwrap()
+        .scenes
+        .extend([SceneId(5), SceneId(6)]);
+    let place = Place::Restore(0);
+    assert_eq!(
+        disc.validate().unwrap_err().0,
+        [
+            Problem::DuplicateCheckpointScene(SceneId(5)),
+            Problem::UnknownCheckpointScene(SceneId(6)),
+            Problem::KeptNotProgress(DIAL),
+            Problem::KeptOutOfRange {
+                variable: PAGES,
+                low: 2,
+                width: 2,
+                values: 8,
+            },
+            Problem::DuplicateKept(PAGES),
+            Problem::KeptOutOfRange {
+                variable: PAGES,
+                low: 0,
+                width: 0,
+                values: 8,
+            },
+            Problem::ValueOutOfRange {
+                place,
+                variable: PAGES,
+                value: 9,
+                values: 8,
+            },
+            Problem::RestoreNotProgress {
+                place,
+                variable: DIAL,
+            },
+        ]
+    );
+    disc.checkpoints.as_mut().unwrap().scenes.clear();
+    assert!(
+        disc.validate()
+            .unwrap_err()
+            .0
+            .contains(&Problem::NoCheckpointScenes)
+    );
 }

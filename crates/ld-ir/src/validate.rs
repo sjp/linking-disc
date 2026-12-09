@@ -5,7 +5,10 @@ use std::fmt;
 
 use thiserror::Error;
 
-use crate::{ButtonId, Condition, Disc, Effect, Life, Scene, SceneId, Variable, VariableId};
+use crate::{
+    ButtonId, Checkpoints, Condition, Disc, Effect, Life, Scene, SceneId, Variable, VariableId,
+    bits_for,
+};
 
 /// The most states of a scene's variables that [`Disc::validate`] tries when checking
 /// that every state shows a button ([`Problem::NoWayOut`]).
@@ -37,6 +40,8 @@ pub enum Place {
         /// The button.
         button: ButtonId,
     },
+    /// One of the checkpoints' restore rules, by its index in the list, counted from 0.
+    Restore(usize),
 }
 
 impl fmt::Display for Place {
@@ -46,6 +51,7 @@ impl fmt::Display for Place {
             Place::Variant { scene, index } => write!(f, "{scene}, variant {index}"),
             Place::When { scene, button } => write!(f, "{scene}: {button}'s condition"),
             Place::Action { scene, button } => write!(f, "{scene}: {button}'s effects"),
+            Place::Restore(index) => write!(f, "checkpoint restore rule {index}"),
         }
     }
 }
@@ -244,6 +250,50 @@ pub enum Problem {
     /// An `and` or `or` has nothing to combine.
     #[error("{0} has an empty `and` or `or`")]
     EmptyCondition(Place),
+
+    /// The checkpoints list no scene.
+    #[error("the checkpoints list no scene")]
+    NoCheckpointScenes,
+
+    /// A checkpoint scene does not exist.
+    #[error("checkpoint {0} does not exist")]
+    UnknownCheckpointScene(SceneId),
+
+    /// A checkpoint scene is listed more than once.
+    #[error("checkpoint {0} appears more than once")]
+    DuplicateCheckpointScene(SceneId),
+
+    /// The checkpoints keep bits of a variable that does not exist or is not progress.
+    #[error("the checkpoints keep bits of {0}, which is not a progress variable")]
+    KeptNotProgress(VariableId),
+
+    /// The checkpoints list a variable's kept bits more than once.
+    #[error("the checkpoints keep bits of {0} more than once")]
+    DuplicateKept(VariableId),
+
+    /// The checkpoints keep no bits of a variable, or bits its range never sets.
+    #[error(
+        "the checkpoints keep {width} bits from bit {low} of {variable}, which has {values} values"
+    )]
+    KeptOutOfRange {
+        /// The variable.
+        variable: VariableId,
+        /// The lowest bit kept.
+        low: u8,
+        /// The number of bits kept.
+        width: u8,
+        /// The variable's number of values.
+        values: u16,
+    },
+
+    /// A checkpoint restore rule changes a variable that is not progress.
+    #[error("{place} changes {variable}, which is not a progress variable")]
+    RestoreNotProgress {
+        /// The rule.
+        place: Place,
+        /// The variable.
+        variable: VariableId,
+    },
 }
 
 /// Every problem found in a disc, in a fixed order: disc-wide problems first, then each
@@ -281,8 +331,9 @@ impl Disc {
     /// order within their scene, every button does something and leads only to scenes
     /// that exist, variables are unique, in order and start within their ranges, every
     /// condition and effect names a variable that exists and stays within its range,
-    /// and no scene is left without a button in a state that can be checked
-    /// ([`Problem::NoWayOut`]).
+    /// no scene is left without a button in a state that can be checked
+    /// ([`Problem::NoWayOut`]), and the checkpoints, if any, name scenes that exist and
+    /// keep and restore only bits of progress variables.
     pub fn validate(&self) -> Result<(), Invalid> {
         let mut problems = Vec::new();
         if self.scenes.is_empty() {
@@ -375,10 +426,66 @@ impl Disc {
                 });
             }
         }
+        if let Some(checkpoints) = &self.checkpoints {
+            self.check_checkpoints(checkpoints, &ids, &variables, &mut problems);
+        }
         if problems.is_empty() {
             Ok(())
         } else {
             Err(Invalid(problems))
+        }
+    }
+
+    fn check_checkpoints(
+        &self,
+        checkpoints: &Checkpoints,
+        ids: &BTreeSet<SceneId>,
+        variables: &BTreeMap<VariableId, u16>,
+        problems: &mut Vec<Problem>,
+    ) {
+        if checkpoints.scenes.is_empty() {
+            problems.push(Problem::NoCheckpointScenes);
+        }
+        let mut seen = BTreeSet::new();
+        for &scene in &checkpoints.scenes {
+            if !ids.contains(&scene) {
+                problems.push(Problem::UnknownCheckpointScene(scene));
+            } else if !seen.insert(scene) {
+                problems.push(Problem::DuplicateCheckpointScene(scene));
+            }
+        }
+        let progress = |id: VariableId| self.variable(id).is_some_and(|v| v.life == Life::Progress);
+        let mut kept = BTreeSet::new();
+        for k in &checkpoints.kept {
+            if !progress(k.variable) {
+                problems.push(Problem::KeptNotProgress(k.variable));
+                continue;
+            }
+            if !kept.insert(k.variable) {
+                problems.push(Problem::DuplicateKept(k.variable));
+            }
+            let values = variables[&k.variable];
+            if k.width == 0 || u32::from(k.low) + u32::from(k.width) > u32::from(bits_for(values)) {
+                problems.push(Problem::KeptOutOfRange {
+                    variable: k.variable,
+                    low: k.low,
+                    width: k.width,
+                    values,
+                });
+            }
+        }
+        for (index, rule) in checkpoints.restore.iter().enumerate() {
+            let place = Place::Restore(index);
+            let mut check = Checker {
+                variables,
+                problems,
+            };
+            check.condition(place, &rule.when);
+            check.effects(place, std::slice::from_ref(&rule.effect));
+            let variable = rule.effect.variable();
+            if variables.contains_key(&variable) && !progress(variable) {
+                problems.push(Problem::RestoreNotProgress { place, variable });
+            }
         }
     }
 }

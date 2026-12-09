@@ -328,6 +328,7 @@ fn disc() -> Disc {
         scenes: vec![forward(&[(0, rect(0, 0, 10, 10))]), second],
         entry: SceneId(1),
         variables: Vec::new(),
+        checkpoints: None,
     }
 }
 

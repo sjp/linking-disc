@@ -48,6 +48,7 @@ fn ring() -> Disc {
         ],
         entry: SceneId(1),
         variables: Vec::new(),
+        checkpoints: None,
     }
 }
 
@@ -69,6 +70,7 @@ fn no_scenes() {
         scenes: vec![],
         entry: SceneId(1),
         variables: Vec::new(),
+        checkpoints: None,
     };
     assert_eq!(
         problems(&disc),

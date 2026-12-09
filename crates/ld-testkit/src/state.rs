@@ -215,6 +215,7 @@ pub fn stateful_disc() -> Disc {
             variable(STEPS, 4, 0, Life::Local(vec![SceneId(30)])),
             variable(FLAGS, 8, 0, Life::Game),
         ],
+        checkpoints: None,
     }
 }
 

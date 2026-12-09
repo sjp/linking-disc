@@ -10,7 +10,7 @@ use std::fmt;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{Condition, Effect, Variable, VariableId, Variant};
+use crate::{Checkpoints, Condition, Effect, Variable, VariableId, Variant};
 
 /// The ID of a scene. IDs are chosen by the lowering stage, are stable from one run to
 /// the next, and order scenes deterministically.
@@ -74,6 +74,10 @@ pub struct Disc {
     /// The game state, in ID order once validated; empty for a stateless disc.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variables: Vec<Variable>,
+    /// What a save code keeps and where loading one puts play; `None` for a disc
+    /// without save codes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoints: Option<Checkpoints>,
 }
 
 impl Disc {

@@ -26,13 +26,20 @@
 //! - activating a button applies its effects in order, then either goes to its target
 //!   (which enters it, as above, even when the target is the same scene) or, with no
 //!   target, shows the same scene again in the new state without running `on_enter`.
+//!
+//! A disc with state may have [`Checkpoints`]: the scenes a save code can put play in,
+//! and how loading a code sets the variables (the [`checkpoint`] module's
+//! documentation gives the steps). Every variable a code does not keep takes its
+//! initial value.
 
+pub mod checkpoint;
 mod ir;
 mod json;
 mod standard;
 mod state;
 mod validate;
 
+pub use checkpoint::{Checkpoints, Kept, Restore, bits_for};
 pub use ir::{
     Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
     SourceRect, SourceSize,
