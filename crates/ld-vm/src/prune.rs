@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_compile::savecode::SaveCodes;
 use ld_compile::{
-    AdjacencyOverrides, CompileError, CompiledDisc, KeptLooks, Limits, ShownLook, compile_keeping,
+    AdjacencyOverrides, CompileError, CompiledDisc, GPRMS, KeptLooks, Limits, ProgramRegister,
+    ShownLook, allocate, compile_keeping,
 };
-use ld_ir::{Disc, Life, SceneId, VariableId, VideoStandard};
+use ld_ir::{Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
-use crate::check::{Finding, FindingKind, Options, Report, check};
+use crate::check::{Finding, FindingKind, Options, Region, Report, check};
+use crate::machine::Bits;
 
 /// The most times a disc is compiled again without what the last check did not reach.
 const MAX_ROUNDS: usize = 4;
@@ -27,6 +29,7 @@ pub struct Pruned {
     /// The menus left out, over every round: those of looks no play shows, and those
     /// of scenes no play reaches.
     pub menus_pruned: usize,
+
     /// The scenes no play reaches, left out of the disc, in ID order.
     pub scenes_pruned: Vec<SceneId>,
     /// The number of times the disc was compiled.
@@ -48,6 +51,114 @@ pub fn checkpoint_codes(disc: &Disc) -> Vec<Vec<u8>> {
         .filter_map(|&scene| codes.spell(scene, &values).ok())
         .map(|code| code.0)
         .collect()
+}
+
+/// The variables a scene reads or changes.
+fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
+    let mut used = BTreeSet::new();
+    for v in &scene.variants {
+        v.when.variables(&mut used);
+    }
+    used.extend(scene.on_enter.iter().map(|e| e.variable()));
+    for b in &scene.buttons {
+        if let Some(c) = &b.when {
+            c.variables(&mut used);
+        }
+        used.extend(b.action.effects.iter().map(|e| e.variable()));
+    }
+    used
+}
+
+/// `options` with what lets the exploration of `disc`'s program, compiled under
+/// `limits`, take its state apart, from where the disc keeps its variables:
+///
+/// - in each scene, the bits of the variables local to other scenes, which play
+///   resets on entering them, and the scratch register are dead
+///   ([`Options::dead`]);
+/// - each checkpoint region whose scenes use no game-long variable but those kept in
+///   save codes (an age that resets its own state on entry, say) is a [`Region`] whose
+///   frame is every other game-long variable;
+/// - the disc's own screens shown outside those regions read only the variables a
+///   save code keeps and the pages': the rest is their frame
+///   ([`Options::screen_frame`]);
+/// - states are told apart by menu ([`Options::by_menu`]).
+///
+/// Each of these only lets the exploration visit fewer states for the same menus:
+/// [`Region`] says why a frame is exact, and a dead bit read is a finding.
+pub fn exploration_options(
+    disc: &Disc,
+    limits: &Limits,
+    options: &Options,
+) -> Result<Options, CompileError> {
+    let mut options = options.clone();
+    options.by_menu = true;
+    let allocation = allocate(disc, limits)?;
+    let bits = |variables: &mut dyn Iterator<Item = VariableId>| {
+        let mut bits: Bits = [0; GPRMS as usize];
+        for v in variables {
+            if let Some(f) = allocation.field(v) {
+                bits[usize::from(f.gprm)] |= f.mask();
+            }
+        }
+        bits
+    };
+    let scratch = usize::from(ProgramRegister::Scratch.gprm());
+    let accumulators = (
+        usize::from(ProgramRegister::SaveCode.gprm()),
+        usize::from(ProgramRegister::SaveCodeRest.gprm()),
+    );
+    for scene in &disc.scenes {
+        let live = bits(&mut disc.variables.iter().filter_map(|v| match &v.life {
+            Life::Local(scenes) if !scenes.contains(&scene.id) => None,
+            _ => Some(v.id),
+        }));
+        let mut dead: Bits = [0; GPRMS as usize];
+        for g in allocation.game.iter() {
+            dead[usize::from(g)] = !live[usize::from(g)];
+        }
+        // The scratch register, and the save code's registers outside the screens.
+        for g in [scratch, accumulators.0, accumulators.1] {
+            dead[g] = u16::MAX;
+        }
+        options.dead.insert(scene.id, dead);
+    }
+
+    let game_long: BTreeSet<VariableId> = disc
+        .variables
+        .iter()
+        .filter(|v| v.life == Life::Game)
+        .map(|v| v.id)
+        .collect();
+    let scenes: BTreeMap<SceneId, &Scene> = disc.scenes.iter().map(|s| (s.id, s)).collect();
+    for region in disc.checkpoints.iter().flat_map(|c| &c.regions) {
+        let used: BTreeSet<VariableId> = region
+            .scenes
+            .iter()
+            .filter_map(|s| scenes.get(s))
+            .flat_map(|s| used_in(s))
+            .collect();
+        if used.is_disjoint(&game_long) {
+            options.regions.push(Region {
+                scenes: region.scenes.iter().copied().collect(),
+                frame: bits(&mut game_long.iter().copied()),
+            });
+        }
+    }
+
+    let mut read_by_screens: BTreeSet<VariableId> = disc
+        .variables
+        .iter()
+        .filter(|v| v.life == Life::Progress)
+        .map(|v| v.id)
+        .collect();
+    if let Some(pages) = &disc.pages {
+        read_by_screens.insert(pages.carried);
+        read_by_screens.extend(pages.books.iter().map(|b| b.variable));
+    }
+    let read = bits(&mut read_by_screens.into_iter());
+    let all = bits(&mut disc.variables.iter().map(|v| v.id));
+    options.screen_frame = std::array::from_fn(|g| all[g] & !read[g]);
+    Ok(options)
 }
 
 /// Compiles `disc` as [`ld_compile::compile`] does and checks the program with
@@ -79,6 +190,7 @@ pub fn compile_pruned(
     let mut keep = KeptLooks::default();
     let mut scenes_pruned = BTreeSet::new();
     let mut first_menus = None;
+
     let mut rounds = 0;
     loop {
         rounds += 1;
@@ -156,6 +268,7 @@ pub fn compile_pruned(
                 program,
                 report,
                 menus_pruned: first - menus,
+
                 scenes_pruned: scenes_pruned.into_iter().collect(),
                 rounds,
             });

@@ -2,17 +2,26 @@
 //! report what cannot be reached or left.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[allow(
+    clippy::disallowed_types,
+    reason = "the exploration's hash sets and maps are only looked up, never iterated"
+)]
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
 use std::str::FromStr;
 
 use ld_compile::enter_code::{ACCUMULATORS, typed_words};
 use ld_compile::savecode::SYMBOLS_PER_WORD;
-use ld_compile::{Command, CompiledDisc, GPRMS, Gprms, Menu, MenuRef, ProgramRegister};
+use ld_compile::{
+    Command, CompiledDisc, GPRMS, Gprms, Menu, MenuButton, MenuRef, Operand, ProgramRegister, Set,
+    SetOp,
+};
 use ld_ir::{ButtonId, MediaRef, SceneId};
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::machine::{Fault, Key, Note, Origin, State, Vm};
+use crate::machine::{Bits, Fault, Key, Note, Origin, Recall, Registers, State, Taint, Vm};
 
 /// What refers to a button by number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -133,6 +142,15 @@ pub enum Finding {
         /// The register written.
         gprm: u8,
     },
+    /// A key press reads register bits the exploration was told no play from the
+    /// menu's scene reads before writing them ([`Options::dead`]), or leaves their
+    /// value where play goes on to read it, so states it took as one may differ.
+    DeadRead {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+    },
     /// The exploration stopped at the most states it may visit, so states, and the
     /// findings in them, may be missing.
     StateBound {
@@ -156,6 +174,7 @@ impl Finding {
             Finding::RunsPastEnd { .. } => FindingKind::RunsPastEnd,
             Finding::UnwrittenRead { .. } => FindingKind::UnwrittenRead,
             Finding::Overflow { .. } => FindingKind::Overflow,
+            Finding::DeadRead { .. } => FindingKind::DeadRead,
             Finding::StateBound { .. } => FindingKind::StateBound,
         }
     }
@@ -221,6 +240,10 @@ impl fmt::Display for Finding {
                 f,
                 "command {command} of {from} takes g{gprm} out of range or divides by 0"
             ),
+            Finding::DeadRead { menu, scene } => write!(
+                f,
+                "{menu} ({scene}): a key press reads register bits taken as dead there"
+            ),
             Finding::StateBound { states } => {
                 write!(f, "the exploration stopped after {states} states")
             }
@@ -254,13 +277,15 @@ pub enum FindingKind {
     UnwrittenRead,
     /// [`Finding::Overflow`].
     Overflow,
+    /// [`Finding::DeadRead`].
+    DeadRead,
     /// [`Finding::StateBound`].
     StateBound,
 }
 
 impl FindingKind {
     /// Every kind.
-    pub const ALL: [FindingKind; 12] = [
+    pub const ALL: [FindingKind; 13] = [
         FindingKind::NoStart,
         FindingKind::DanglingCommand,
         FindingKind::MissingButton,
@@ -272,6 +297,7 @@ impl FindingKind {
         FindingKind::RunsPastEnd,
         FindingKind::UnwrittenRead,
         FindingKind::Overflow,
+        FindingKind::DeadRead,
         FindingKind::StateBound,
     ];
 
@@ -289,6 +315,7 @@ impl FindingKind {
             FindingKind::RunsPastEnd => "runs_past_end",
             FindingKind::UnwrittenRead => "unwritten_read",
             FindingKind::Overflow => "overflow",
+            FindingKind::DeadRead => "dead_read",
             FindingKind::StateBound => "state_bound",
         }
     }
@@ -347,6 +374,48 @@ pub struct Options {
     /// as above). Otherwise each is explored once for every state the Title key is
     /// pressed in.
     pub keypad_once: bool,
+    /// Register bits, by scene, that no play from the scene reads before writing them
+    /// (the state of other scenes, which play resets on entering them): states that
+    /// differ only in them are not told apart. The disc's own screens take the bits of
+    /// the scene play was last in, as the scene register says. A key press that reads
+    /// them anyway is a [`Finding::DeadRead`]. None by default.
+    pub dead: BTreeMap<SceneId, Bits>,
+    /// Parts of the game explored apart, each with its frame: see [`Region`]. None by
+    /// default.
+    pub regions: Vec<Region>,
+    /// The frame of the disc's own screens shown from a scene outside every region:
+    /// the register bits they leave alone but for going back to the game. None by
+    /// default.
+    pub screen_frame: Bits,
+    /// Whether states are told apart by menu rather than by the button selected: a
+    /// state stands for every state of its menu with the same registers and a button
+    /// the arrow keys select from its own and select it back, and the exploration
+    /// presses Enter on each button the arrow keys select. Off by default.
+    pub by_menu: bool,
+}
+
+/// A part of the game the exploration explores once for all the values of some
+/// register bits, its *frame*, that play in it neither reads nor changes: the state of
+/// the rest of the game, say, while play is in a part that resets its own state on
+/// entry.
+///
+/// A state of the region is told apart from others without its frame. From each new
+/// one, the exploration follows the key presses that keep the frame as it is and
+/// depend on nothing in it, as the machine follows them bit by bit: the region's
+/// moves. Any other key press is a way out. Each time play enters the region with a frame not met
+/// before, the ways out the region's moves lead to from there are replayed with that
+/// frame: so the region's states are explored once, and what play does past them for
+/// every frame, as if every frame had been explored. A way out whose result does not
+/// depend on the frame is followed once.
+///
+/// The disc's own screens belong to the region of the scene play was last in, as the
+/// scene register says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Region {
+    /// The scenes.
+    pub scenes: BTreeSet<SceneId>,
+    /// The frame.
+    pub frame: Bits,
 }
 
 /// The registers a save code is typed into.
@@ -365,6 +434,10 @@ impl Default for Options {
             untracked: accumulators(),
             codes: Vec::new(),
             keypad_once: true,
+            dead: BTreeMap::new(),
+            regions: Vec::new(),
+            screen_frame: [0; GPRMS as usize],
+            by_menu: false,
         }
     }
 }
@@ -378,7 +451,8 @@ pub struct Look {
     pub buttons: Vec<ButtonId>,
 }
 
-/// The shortest sequence of key presses from first play that shows a menu.
+/// A sequence of key presses from first play that shows a menu: the shortest, unless
+/// the exploration took the state apart (see [`check`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MenuPath {
     /// The menu.
@@ -474,7 +548,9 @@ impl Report {
 ///
 /// The exploration is breadth first over (menu, selected button, registers) states,
 /// trying the keys in [`Key::ALL`] order, so each path is a shortest one and the same
-/// disc always gives the same paths. It only visits register values the program
+/// disc always gives the same paths. With [`Options::by_menu`], [`Options::regions`]
+/// or a screen frame, a path is the arrow keys and presses of the way the exploration
+/// found, played out: it is still the same on every run, but may not be the shortest. It only visits register values the program
 /// produces from first play, up to `options.max_states` states, and does not tell
 /// states apart by the values of `options.untracked`.
 pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
@@ -549,7 +625,7 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
             // is tried from the state it was first shown in.
             explored.way_out.contains(&menu)
                 || explored.shown.get(&menu).is_some_and(|&node| {
-                    let state = explored.nodes[node].0;
+                    let state = explored.nodes[node].state;
                     selectable.iter().any(|&button| {
                         vm.press(State { button, ..state }, Key::Enter)
                             .is_ok_and(|s| s.menu != menu)
@@ -579,12 +655,12 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
         .iter()
         .map(|(&menu, &node)| {
             let m = disc.menu(menu).expect("reached menus exist");
-            let state = explored.nodes[node].0;
+            let (keys, state) = explored.path(&vm, node);
             MenuPath {
                 menu,
                 scene: m.scene,
                 look: look(disc, menu),
-                keys: explored.keys(node),
+                keys,
                 gprms: (!stateless).then_some(state.registers.gprms),
             }
         })
@@ -711,64 +787,468 @@ fn selectable(menu: &Menu) -> BTreeSet<u32> {
     seen
 }
 
+/// How a node of the exploration came about.
+#[derive(Clone, Copy, Debug)]
+enum Parent {
+    /// The state first play leads to.
+    Start,
+    /// `key` pressed in node `from`'s state with button `button` selected (which the
+    /// arrow keys select from the button selected there).
+    Press { from: usize, button: u32, key: Key },
+    /// An exit of a region replayed for another value of its frame: node `entry`'s
+    /// state has the same key as node `via` but another frame; from it, the keys that
+    /// lead within the region from `via` to node `exit`, then `key` with `button`
+    /// selected.
+    Replay {
+        entry: usize,
+        via: usize,
+        exit: usize,
+        button: u32,
+        key: Key,
+    },
+}
+
+/// A state the exploration visited.
+#[derive(Clone, Copy, Debug)]
+struct Node {
+    state: State,
+    parent: Parent,
+}
+
 /// What the exploration from first play found.
 struct Explored {
     /// The state first play leads to.
     start: Result<State, Fault>,
-    /// Every state visited, in the order first reached, with the state and key it was
-    /// first reached from.
-    nodes: Vec<(State, Option<(usize, Key)>)>,
+    /// Every state visited, in the order first reached.
+    nodes: Vec<Node>,
     /// For each menu shown, the first state visited on it.
     shown: BTreeMap<MenuRef, usize>,
     /// Every menu entered, shown or not.
     entered: BTreeSet<MenuRef>,
     /// The menus on which some button leads to another menu.
     way_out: BTreeSet<MenuRef>,
+    /// The moves within each region from each of its states: the button selected, the
+    /// key and the state it leads to.
+    edges: BTreeMap<usize, Vec<(u32, Key, usize)>>,
+    /// Whether the exploration explored menu by menu, so that paths need the arrow
+    /// keys that select each button.
+    by_menu: bool,
 }
 
 impl Explored {
-    /// The keys that first reach node `node` from first play.
-    fn keys(&self, mut node: usize) -> Vec<Key> {
-        let mut keys = Vec::new();
-        while let Some((from, key)) = self.nodes[node].1 {
-            keys.push(key);
-            node = from;
+    /// The buttons selected and keys pressed that first reach node `node` from first
+    /// play, first pressed first.
+    fn steps(&self, mut node: usize) -> (Vec<(u32, Key)>, bool) {
+        let mut steps = Vec::new();
+        let mut replayed = false;
+        loop {
+            match self.nodes[node].parent {
+                Parent::Start => break,
+                Parent::Press { from, button, key } => {
+                    steps.push((button, key));
+                    node = from;
+                }
+                Parent::Replay {
+                    entry,
+                    via,
+                    exit,
+                    button,
+                    key,
+                } => {
+                    steps.push((button, key));
+                    steps.extend(self.within(via, exit).into_iter().rev());
+                    replayed = true;
+                    node = entry;
+                }
+            }
         }
-        keys.reverse();
-        keys
+        steps.reverse();
+        (steps, replayed)
+    }
+
+    /// The moves that lead within a region from node `from` to node `to`, breadth
+    /// first.
+    fn within(&self, from: usize, to: usize) -> Vec<(u32, Key)> {
+        let mut back = BTreeMap::from([(from, None)]);
+        let mut queue = VecDeque::from([from]);
+        while let Some(n) = queue.pop_front() {
+            if n == to {
+                break;
+            }
+            for &(button, key, next) in self.edges.get(&n).into_iter().flatten() {
+                if let std::collections::btree_map::Entry::Vacant(e) = back.entry(next) {
+                    e.insert(Some((n, button, key)));
+                    queue.push_back(next);
+                }
+            }
+        }
+        let mut moves = Vec::new();
+        let mut n = to;
+        while let Some(&Some((from, button, key))) = back.get(&n) {
+            moves.push((button, key));
+            n = from;
+        }
+        moves.reverse();
+        moves
+    }
+
+    /// The keys that first reach node `node` from first play, and the state they lead
+    /// to.
+    fn path(&self, vm: &Vm<'_>, node: usize) -> (Vec<Key>, State) {
+        let (steps, replayed) = self.steps(node);
+        let start = self.start.expect("a node is reached from the start");
+        if !self.by_menu && !replayed {
+            return (
+                steps.into_iter().map(|(_, k)| k).collect(),
+                self.nodes[node].state,
+            );
+        }
+        // Play the steps again, with the arrow keys that select each button.
+        let mut state = start;
+        let mut keys = Vec::new();
+        for (button, key) in steps {
+            if state.button != button {
+                let menu = vm.disc().menu(state.menu).expect("reached menus exist");
+                keys.extend(arrows(menu, state.button, button));
+                state.button = button;
+            }
+            keys.push(key);
+            state = vm.press(state, key).expect("a path replays as explored");
+        }
+        (keys, state)
     }
 }
 
-/// Explores every state the keys reach from first play, breadth first, visiting at
-/// most `options.max_states` and telling states apart by every register but
-/// `options.untracked`, and adds to `found` what goes wrong on the way: chains that
-/// run past their end, entry loops, reads of unwritten registers and overflows.
-fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Explored {
-    let max_states = options.max_states;
-    let disc = vm.disc();
-    // The keypads, by menu, with the number of symbols typed on each, and the "code
-    // not recognised" screen's menus (`None`).
-    let typing: BTreeMap<MenuRef, Option<usize>> = disc
-        .menus()
-        .filter_map(|(at, m)| {
-            let typed = (0..=SceneId::SAVE_CODE_SYMBOLS).find(|&t| SceneId::keypad(t) == m.scene);
-            (typed.is_some() || m.scene == SceneId::CODE_NOT_RECOGNISED).then_some((at, typed))
-        })
-        .collect();
-    // The words a prefix of each code given leaves in the save code's registers.
-    let prefixes: BTreeSet<(usize, [u16; ACCUMULATORS.len()])> = options
-        .codes
-        .iter()
-        .flat_map(|code| (0..=code.len()).map(move |t| (t, typed_words(&code[..t]))))
-        .collect();
-    let accumulators = ACCUMULATORS.map(|r| usize::from(r.gprm()));
-    // The state as the exploration tells it apart from others: untracked registers
-    // at 0 (but whether they were written, kept), and on the keypads, if they are
-    // explored once, every register but the save code's at 0, and those at 0 unless
-    // they hold a prefix of a code given.
-    let tracked = |mut state: State| {
+/// The arrow keys that select button `to` of `menu` from button `from`: the fewest,
+/// trying the keys in [`Key::ARROWS`] order.
+fn arrows(menu: &Menu, from: u32, to: u32) -> Vec<Key> {
+    let mut back = BTreeMap::from([(from, None)]);
+    let mut queue = VecDeque::from([from]);
+    while let Some(number) = queue.pop_front() {
+        if number == to {
+            break;
+        }
+        let Some(b) = menu.button(number) else {
+            continue;
+        };
+        for (key, next) in Key::ARROWS.into_iter().zip([b.up, b.down, b.left, b.right]) {
+            if menu.button(next).is_some()
+                && let std::collections::btree_map::Entry::Vacant(e) = back.entry(next)
+            {
+                e.insert(Some((number, key)));
+                queue.push_back(next);
+            }
+        }
+    }
+    let mut keys = Vec::new();
+    let mut n = to;
+    while let Some(&Some((from, key))) = back.get(&n) {
+        keys.push(key);
+        n = from;
+    }
+    keys.reverse();
+    keys
+}
+
+/// No bits.
+const NO_BITS: Bits = [0; GPRMS as usize];
+
+/// How the exploration treats a state: the region it is in, if that region has a
+/// frame, and the bits that do not tell states apart.
+#[derive(Clone, Copy, Debug)]
+struct Context {
+    /// The region, as its index in [`Options::regions`], or one past the last for the
+    /// disc's own screens shown from a scene outside every region.
+    region: Option<usize>,
+    /// The region's frame; none outside a region.
+    frame: Bits,
+    /// The dead bits.
+    dead: Bits,
+}
+
+impl Context {
+    /// The registers wholly dead, as bits (bit `n` for `gn`): whether they were
+    /// written does not matter either.
+    fn dead_registers(&self) -> u16 {
+        (0..GPRMS)
+            .filter(|&g| self.dead[usize::from(g)] == u16::MAX)
+            .fold(0, |bits, g| bits | 1 << g)
+    }
+}
+
+/// The first jump a key press makes, with the registers then but for the frame.
+type Jump = (MenuRef, Registers);
+
+/// A way out of a region to replay: the region state, the button selected and the
+/// key, and the jump it makes first if it keeps the frame until then.
+type Replay = (usize, u32, Key, Option<Jump>);
+
+/// What tells replays apart: the jump, which with the same frame leads to the same
+/// state, or else the way out itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Replayed {
+    Jump(MenuRef, Registers),
+    Exit(usize, u32, Key),
+}
+
+/// A way out of a region from one of its states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Exit {
+    /// Its result depends on the frame: it is replayed for each value of the frame.
+    Replayed,
+    /// Its result does not depend on the frame, or it leaves a keypad explored once:
+    /// it is followed once.
+    Once,
+}
+
+/// What the exploration notes as it goes.
+#[derive(Default)]
+struct Notes {
+    entered: BTreeSet<MenuRef>,
+    found: BTreeSet<Finding>,
+    faults: Vec<Fault>,
+    way_out: BTreeSet<MenuRef>,
+}
+
+impl Notes {
+    fn note(&mut self, n: Note) {
+        match n {
+            Note::Entered(menu) => {
+                self.entered.insert(menu);
+            }
+            Note::UnwrittenRead {
+                from,
+                command,
+                gprm,
+            } => {
+                self.found.insert(Finding::UnwrittenRead {
+                    from,
+                    command,
+                    gprm,
+                });
+            }
+            Note::Overflow {
+                from,
+                command,
+                gprm,
+            } => {
+                self.found.insert(Finding::Overflow {
+                    from,
+                    command,
+                    gprm,
+                });
+            }
+        }
+    }
+}
+
+/// The exploration's work in progress.
+#[allow(
+    clippy::disallowed_types,
+    reason = "the hash sets and maps are only looked up, never iterated"
+)]
+struct Explorer<'a, 'o> {
+    vm: Vm<'a>,
+    options: &'o Options,
+    /// The keypads, by menu, with the number of symbols typed on each, and the "code
+    /// not recognised" screen's menus (`None`).
+    typing: BTreeMap<MenuRef, Option<usize>>,
+    /// The words a prefix of each code given leaves in the save code's registers.
+    prefixes: BTreeSet<(usize, [u16; ACCUMULATORS.len()])>,
+    /// The scene of each value the scene register takes on a scene's menus.
+    scene_of_number: HashMap<u16, SceneId>,
+    /// The region of each scene in one.
+    region_of_scene: HashMap<SceneId, usize>,
+    /// The context of each scene's menus.
+    scene_contexts: HashMap<SceneId, Context>,
+    /// The context of the screens, by the value of the scene register.
+    screen_contexts: HashMap<u16, Context>,
+    /// For each menu, titleset by titleset, the buttons the arrow keys select from
+    /// each of its buttons, as bits in button order, when exploring menu by menu.
+    reach: Vec<Vec<Vec<u64>>>,
+    nodes: Vec<Node>,
+    shown: BTreeMap<MenuRef, usize>,
+    /// The keys of the states visited outside regions.
+    seen: HashSet<State>,
+    /// The states visited in each region, by region and key.
+    region_nodes: HashMap<(usize, State), usize>,
+    /// The node each entry into a region starts from, by region and entry key: the key
+    /// of [`Explorer::entry_key`], which tells apart entries that the region's moves
+    /// may not take alike.
+    entries: HashMap<(usize, State), usize>,
+    /// The moves within its region from each region state.
+    edges: BTreeMap<usize, Vec<(u32, Key, usize)>>,
+    /// The ways out of its region from each region state: the button selected and the
+    /// key.
+    exits: HashMap<usize, Vec<(u32, Key, Option<Jump>)>>,
+    /// The ways out to replay from the region state each entry reaches first.
+    replays: HashMap<usize, Rc<Vec<Replay>>>,
+    /// The (region, key, frame) of every entry into a region followed.
+    pairs: HashSet<(usize, State, Bits)>,
+    /// The ways out replayed, with their frame, for the state outside the regions being
+    /// expanded: its keys may enter the screens in several places that lead to the
+    /// same ways out.
+    replayed: HashSet<Replayed>,
+    /// The frame those ways out were replayed with.
+    replayed_frame: Bits,
+    /// The states outside regions waiting to be expanded.
+    queue: VecDeque<usize>,
+    /// The states waiting to be followed, with their context and how they came about.
+    pending: VecDeque<(State, Context, Parent)>,
+    notes: Notes,
+    /// Where the jumps of the ways out replayed for one entry led.
+    recall: Recall,
+    bounded: bool,
+}
+
+impl<'a, 'o> Explorer<'a, 'o> {
+    fn new(vm: Vm<'a>, options: &'o Options) -> Self {
+        let disc = vm.disc();
+        let typing = disc
+            .menus()
+            .filter_map(|(at, m)| {
+                let typed =
+                    (0..=SceneId::SAVE_CODE_SYMBOLS).find(|&t| SceneId::keypad(t) == m.scene);
+                (typed.is_some() || m.scene == SceneId::CODE_NOT_RECOGNISED).then_some((at, typed))
+            })
+            .collect();
+        let prefixes = options
+            .codes
+            .iter()
+            .flat_map(|code| (0..=code.len()).map(move |t| (t, typed_words(&code[..t]))))
+            .collect();
+        // Each scene's menus first store its number in the scene register.
+        let scene_register = ProgramRegister::Scene.gprm();
+        let scene_of_number = disc
+            .menus()
+            .filter(|(_, m)| !m.scene.is_screen())
+            .filter_map(|(_, m)| match m.pre.first() {
+                Some(Command::Set(Set {
+                    gprm,
+                    op: SetOp::Mov,
+                    operand: Operand::Constant(n),
+                })) if *gprm == scene_register => Some((*n, m.scene)),
+                _ => None,
+            })
+            .collect();
+        let region_of_scene = options
+            .regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.frame != NO_BITS)
+            .flat_map(|(i, r)| r.scenes.iter().map(move |&s| (s, i)))
+            .collect();
+        let reach = if options.by_menu {
+            disc.titlesets
+                .iter()
+                .map(|ts| ts.menus.iter().map(reach).collect())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut explorer = Explorer {
+            vm,
+            options,
+            typing,
+            prefixes,
+            scene_of_number,
+            region_of_scene,
+            scene_contexts: Default::default(),
+            screen_contexts: Default::default(),
+            reach,
+            nodes: Vec::new(),
+            shown: BTreeMap::new(),
+            seen: Default::default(),
+            region_nodes: Default::default(),
+            entries: Default::default(),
+            edges: BTreeMap::new(),
+            exits: Default::default(),
+            replays: Default::default(),
+            pairs: Default::default(),
+            replayed: Default::default(),
+            replayed_frame: NO_BITS,
+            queue: VecDeque::new(),
+            pending: VecDeque::new(),
+            notes: Notes::default(),
+            recall: Recall::default(),
+            bounded: false,
+        };
+        let scenes: BTreeSet<SceneId> = disc.menus().map(|(_, m)| m.scene).collect();
+        explorer.scene_contexts = scenes
+            .into_iter()
+            .filter(|s| !s.is_screen())
+            .map(|s| (s, explorer.make_context(false, Some(s))))
+            .collect();
+        explorer.screen_contexts = explorer
+            .scene_of_number
+            .iter()
+            .map(|(&n, &s)| (n, explorer.make_context(true, Some(s))))
+            .collect();
+        explorer
+    }
+
+    /// The region of the screens shown from a scene outside every region.
+    fn screen_region(&self) -> usize {
+        self.options.regions.len()
+    }
+
+    fn context(&self, state: &State) -> Context {
+        let scene = self
+            .vm
+            .disc()
+            .menu(state.menu)
+            .expect("reached menus exist")
+            .scene;
+        if scene.is_screen() {
+            // The disc's own screens go with the scene play was last in.
+            let number = state.registers.gprms[usize::from(ProgramRegister::Scene.gprm())];
+            match self.screen_contexts.get(&number) {
+                Some(context) => *context,
+                None => self.make_context(true, None),
+            }
+        } else {
+            match self.scene_contexts.get(&scene) {
+                Some(context) => *context,
+                None => self.make_context(false, Some(scene)),
+            }
+        }
+    }
+
+    /// The context of a scene's menus, or of a screen shown from scene `home`.
+    fn make_context(&self, screen: bool, home: Option<SceneId>) -> Context {
+        let mut dead = home
+            .and_then(|s| self.options.dead.get(&s).copied())
+            .unwrap_or(NO_BITS);
+        if screen {
+            // The screens keep the save code in its registers.
+            for r in ACCUMULATORS {
+                dead[usize::from(r.gprm())] = 0;
+            }
+        }
+        let (region, frame) = match home.and_then(|s| self.region_of_scene.get(&s)) {
+            Some(&r) => (Some(r), self.options.regions[r].frame),
+            None if screen && self.options.screen_frame != NO_BITS => {
+                (Some(self.screen_region()), self.options.screen_frame)
+            }
+            None => (None, NO_BITS),
+        };
+        Context {
+            region,
+            frame,
+            dead,
+        }
+    }
+
+    /// The state as the exploration tells it apart from others: untracked registers
+    /// at 0 (but whether they were written, kept), and on the keypads, if they are
+    /// explored once, every register but the save code's at 0, and those at 0 unless
+    /// they hold a prefix of a code given; dead and frame bits at 0; and when
+    /// exploring menu by menu, the button as the first of those the arrow keys select
+    /// from it that select it back.
+    fn key(&self, mut state: State, context: &Context) -> State {
+        let accumulators = ACCUMULATORS.map(|r| usize::from(r.gprm()));
         let gprms = &mut state.registers.gprms;
-        let typed = typing.get(&state.menu);
+        let typed = self.typing.get(&state.menu);
         let words = typed.copied().flatten().map(|t| {
             let mut words = accumulators.map(|g| gprms[g]);
             for (w, word) in words.iter_mut().enumerate() {
@@ -778,112 +1258,493 @@ fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Exp
             }
             (t, words)
         });
-        let keep = words.filter(|w| prefixes.contains(w));
-        if options.keypad_once && typed.is_some() {
+        let keep = words.filter(|w| self.prefixes.contains(w));
+        if self.options.keypad_once && typed.is_some() {
             for (g, value) in gprms.iter_mut().enumerate() {
                 if !accumulators.contains(&g) {
                     *value = 0;
                 }
             }
         }
-        for g in options.untracked.iter() {
+        for g in self.options.untracked.iter() {
             let g = usize::from(g);
             gprms[g] = match (&keep, accumulators.iter().position(|&a| a == g)) {
                 (Some((_, words)), Some(w)) => words[w],
                 _ => 0,
             };
         }
-        state
-    };
-    let mut entered = BTreeSet::new();
-    let mut noted = BTreeSet::new();
-    let mut note = |n: Note| match n {
-        Note::Entered(menu) => {
-            entered.insert(menu);
+        for (g, value) in gprms.iter_mut().enumerate() {
+            *value &= !(context.dead[g] | context.frame[g]);
         }
-        Note::UnwrittenRead {
-            from,
-            command,
-            gprm,
-        } => {
-            noted.insert(Finding::UnwrittenRead {
-                from,
-                command,
-                gprm,
-            });
-        }
-        Note::Overflow {
-            from,
-            command,
-            gprm,
-        } => {
-            noted.insert(Finding::Overflow {
-                from,
-                command,
-                gprm,
-            });
-        }
-    };
-    let mut faults = Vec::new();
-    let start = vm.start_noting(&mut note);
-    let mut nodes = Vec::new();
-    let mut shown = BTreeMap::new();
-    let mut way_out = BTreeSet::new();
-    match start {
-        Ok(first) => {
-            let mut seen = BTreeSet::from([tracked(first)]);
-            nodes.push((first, None));
-            shown.insert(first.menu, 0);
-            let mut next_node = 0;
-            'explore: while next_node < nodes.len() {
-                let (state, _) = nodes[next_node];
-                for key in Key::ALL {
-                    // A key whose command fails for a missing menu or button is
-                    // reported by the static checks.
-                    let next = match vm.press_noting(state, key, &mut note) {
-                        Ok(next) => next,
-                        Err(fault) => {
-                            faults.push(fault);
-                            continue;
-                        }
-                    };
-                    if key == Key::Enter && next.menu != state.menu {
-                        way_out.insert(state.menu);
-                    }
-                    if seen.contains(&tracked(next)) {
-                        continue;
-                    }
-                    if nodes.len() >= max_states {
-                        found.insert(Finding::StateBound { states: max_states });
-                        break 'explore;
-                    }
-                    seen.insert(tracked(next));
-                    shown.entry(next.menu).or_insert(nodes.len());
-                    nodes.push((next, Some((next_node, key))));
-                }
-                next_node += 1;
+        state.registers.written &= !context.dead_registers();
+        if let Some(reach) = self.reach_of(state.menu) {
+            let menu = self
+                .vm
+                .disc()
+                .menu(state.menu)
+                .expect("reached menus exist");
+            if let Some(i) = menu.buttons.iter().position(|b| b.number == state.button) {
+                let first = (0..reach.len())
+                    .find(|&j| reach[i] & 1 << j != 0 && reach[j] & 1 << i != 0)
+                    .expect("a button selects itself");
+                state.button = menu.buttons[first].number;
             }
         }
-        Err(fault) => faults.push(fault),
+        state
     }
-    found.append(&mut noted);
-    for fault in faults {
-        let menu = match fault {
-            Fault::NoStill(menu) => menu,
-            Fault::JumpLoop(menu) => menu,
-            _ => continue,
+
+    /// The key of an entry into a region: the state without its dead and frame bits,
+    /// and with the button as [`Explorer::key`] gives it, but with every other register
+    /// as it is, so that the moves from the region state the entry is taken as lead
+    /// the same way from it.
+    fn entry_key(&self, mut state: State, context: &Context) -> State {
+        let button = self.key(state, context).button;
+        for (g, value) in state.registers.gprms.iter_mut().enumerate() {
+            *value &= !(context.dead[g] | context.frame[g]);
+        }
+        state.registers.written &= !context.dead_registers();
+        state.button = button;
+        state
+    }
+
+    fn reach_of(&self, at: MenuRef) -> Option<&Vec<u64>> {
+        self.reach
+            .get(usize::try_from(at.titleset).ok()?.checked_sub(1)?)?
+            .get(usize::try_from(at.menu).ok()?.checked_sub(1)?)
+    }
+
+    /// The moves to try from `state`: the button to select (by the arrow keys from the
+    /// one selected) and the key to press.
+    fn moves(&self, state: &State) -> Vec<(u32, Key)> {
+        let menu = self
+            .vm
+            .disc()
+            .menu(state.menu)
+            .expect("reached menus exist");
+        let position = menu.buttons.iter().position(|b| b.number == state.button);
+        let (Some(reach), Some(i)) = (self.reach_of(state.menu), position) else {
+            return Key::ALL.map(|k| (state.button, k)).to_vec();
         };
-        let scene = disc.menu(menu).expect("entered menus exist").scene;
-        found.insert(match fault {
-            Fault::NoStill(_) => Finding::RunsPastEnd { menu, scene },
-            _ => Finding::JumpLoop { menu, scene },
-        });
+        // Enter on every button the arrow keys select, and the arrow keys only where
+        // they select a button from which this one cannot be selected back.
+        let reached: Vec<&MenuButton> = (0..menu.buttons.len())
+            .filter(|&j| reach[i] & 1 << j != 0)
+            .map(|j| &menu.buttons[j])
+            .collect();
+        let mut moves: Vec<(u32, Key)> = reached.iter().map(|b| (b.number, Key::Enter)).collect();
+        for b in &reached {
+            for (key, to) in Key::ARROWS.into_iter().zip([b.up, b.down, b.left, b.right]) {
+                let back = menu
+                    .buttons
+                    .iter()
+                    .position(|t| t.number == to)
+                    .is_some_and(|j| reach[j] & 1 << i == 0);
+                if back {
+                    moves.push((b.number, key));
+                }
+            }
+        }
+        moves.extend([Key::Title, Key::Menu, Key::Return].map(|k| (state.button, k)));
+        moves
     }
-    Explored {
-        start,
-        nodes,
-        shown,
-        entered,
-        way_out,
+
+    /// Adds a node, unless the exploration is at its bound.
+    fn push(&mut self, state: State, parent: Parent) -> Option<usize> {
+        if self.nodes.len() >= self.options.max_states {
+            self.bounded = true;
+            return None;
+        }
+        let n = self.nodes.len();
+        self.nodes.push(Node { state, parent });
+        self.shown.entry(state.menu).or_insert(n);
+        Some(n)
     }
+
+    /// Presses `key` in `state`, in context `context`: the state it leads to, with its
+    /// context and what the press did with the frame.
+    fn press(
+        &mut self,
+        state: State,
+        key: Key,
+        context: &Context,
+    ) -> Option<(State, Context, Taint)> {
+        let mut taint = Taint::new(&context.frame, &context.dead);
+        let traced = context.frame != NO_BITS || context.dead != NO_BITS;
+        let notes = &mut self.notes;
+        let mut note = |n: Note| notes.note(n);
+        let result = if traced {
+            self.vm.press_tainted(state, key, &mut note, &mut taint)
+        } else {
+            self.vm.press_noting(state, key, &mut note)
+        };
+        let next = match result {
+            Ok(next) => next,
+            Err(fault) => {
+                // A key whose command fails for a missing menu or button is reported
+                // by the static checks.
+                self.notes.faults.push(fault);
+                return None;
+            }
+        };
+        if key == Key::Enter && next.menu != state.menu {
+            self.notes.way_out.insert(state.menu);
+        }
+        let to = self.context(&next);
+        // Dead bits left in an untracked register are as untracked as its value.
+        let mut kept_dead = to.dead;
+        for g in self.options.untracked.iter() {
+            kept_dead[usize::from(g)] = u16::MAX;
+        }
+        if traced && taint.uses_dead(&kept_dead) {
+            let scene = self
+                .vm
+                .disc()
+                .menu(state.menu)
+                .expect("reached menus exist")
+                .scene;
+            self.notes.found.insert(Finding::DeadRead {
+                menu: state.menu,
+                scene,
+            });
+        }
+        Some((next, to, taint))
+    }
+
+    /// The frame bits of `state` in `context`.
+    fn frame(state: &State, context: &Context) -> Bits {
+        std::array::from_fn(|g| state.registers.gprms[g] & context.frame[g])
+    }
+
+    /// Whether a state reached is one followed already.
+    fn known(&self, state: State, context: &Context) -> bool {
+        match context.region {
+            None => self.seen.contains(&self.key(state, context)),
+            Some(r) => self.pairs.contains(&(
+                r,
+                self.entry_key(state, context),
+                Self::frame(&state, context),
+            )),
+        }
+    }
+
+    /// Follows `state`, reached as `parent` says: outside regions, visits it if it is
+    /// new; in a region, explores the region from it if its key is new, and replays
+    /// the region's ways out for its frame. `from_outside` is set for a state reached
+    /// by a key pressed outside every region, which is pressed once.
+    fn follow(&mut self, state: State, context: Context, parent: Parent, from_outside: bool) {
+        let key = self.key(state, &context);
+        let Some(region) = context.region else {
+            if !self.seen.contains(&key)
+                && let Some(n) = self.push(state, parent)
+            {
+                self.seen.insert(key);
+                self.queue.push_back(n);
+            }
+            return;
+        };
+        let frame = Self::frame(&state, &context);
+        let entry_key = self.entry_key(state, &context);
+        // The screens are entered once from each state outside the regions, so their
+        // entries need no record.
+        if !(from_outside && region == self.screen_region())
+            && !self.pairs.insert((region, entry_key, frame))
+        {
+            return;
+        }
+        let via = match self.entries.get(&(region, entry_key)) {
+            Some(&via) => via,
+            None => {
+                let Some(via) = self.push(state, parent) else {
+                    return;
+                };
+                self.entries.insert((region, entry_key), via);
+                // An entry taken as a region state met before (but for registers the
+                // exploration does not track) still has its own moves.
+                self.region_nodes.entry((region, key)).or_insert(via);
+                self.explore_region(region, via, &context);
+                via
+            }
+        };
+        let replays = self.replays_from(via);
+        if !from_outside {
+            self.recall.clear();
+        }
+        let mut entry = (self.nodes[via].state == state).then_some(via);
+        for &(exit, button, key, jump) in replays.iter() {
+            if self.bounded {
+                return;
+            }
+            if from_outside && self.replayed_frame != frame {
+                self.replayed.clear();
+                self.replayed_frame = frame;
+            }
+            let replayed = match jump {
+                Some((at, registers)) => Replayed::Jump(at, registers),
+                None => Replayed::Exit(exit, button, key),
+            };
+            if from_outside && !self.replayed.insert(replayed) {
+                continue;
+            }
+            let mut from = self.nodes[exit].state;
+            from.button = button;
+            for (g, value) in from.registers.gprms.iter_mut().enumerate() {
+                *value = *value & !context.frame[g] | frame[g];
+            }
+            let notes = &mut self.notes;
+            let next =
+                match self
+                    .vm
+                    .press_recalling(from, key, &mut |n| notes.note(n), &mut self.recall)
+                {
+                    Ok(next) => next,
+                    Err(fault) => {
+                        self.notes.faults.push(fault);
+                        continue;
+                    }
+                };
+            let to = self.context(&next);
+            if self.known(next, &to) {
+                continue;
+            }
+            let entry = match entry {
+                Some(n) => n,
+                None => {
+                    let Some(n) = self.push(state, parent) else {
+                        return;
+                    };
+                    entry = Some(n);
+                    n
+                }
+            };
+            self.pending.push_back((
+                next,
+                to,
+                Parent::Replay {
+                    entry,
+                    via,
+                    exit,
+                    button,
+                    key,
+                },
+            ));
+        }
+    }
+
+    /// Explores region `region` from node `start`, which is in it, as far as moves
+    /// that keep its frame `context.frame` lead, noting its ways out. Ways out
+    /// followed once are queued.
+    fn explore_region(&mut self, region: usize, start: usize, context: &Context) {
+        let frame = context.frame;
+        let mut queue = VecDeque::from([start]);
+        while let Some(n) = queue.pop_front() {
+            let state = self.nodes[n].state;
+            let here = self.context(&state);
+            let keypad = self.options.keypad_once && self.typing.contains_key(&state.menu);
+            let mut edges = Vec::new();
+            let mut exits = Vec::new();
+            for (button, key) in self.moves(&state) {
+                let Some((next, to, taint)) = self.press(State { button, ..state }, key, &here)
+                else {
+                    continue;
+                };
+                // A keypad explored once is left once, whatever the state it was entered
+                // in: its moves stay on the keypads.
+                let leaves_keypad = keypad && !self.typing.contains_key(&next.menu);
+                if to.region == Some(region) && taint.keeps(&frame) && !leaves_keypad {
+                    let next_key = self.key(next, &to);
+                    let target = match self.region_nodes.get(&(region, next_key)) {
+                        Some(&t) => t,
+                        None => {
+                            let Some(t) = self.push(
+                                next,
+                                Parent::Press {
+                                    from: n,
+                                    button,
+                                    key,
+                                },
+                            ) else {
+                                return;
+                            };
+                            self.region_nodes.insert((region, next_key), t);
+                            queue.push_back(t);
+                            t
+                        }
+                    };
+                    edges.push((button, key, target));
+                    continue;
+                }
+                // A keypad explored once leaves it once, whatever the frame.
+                let exit = if keypad || taint.forgets(&to.dead) {
+                    Exit::Once
+                } else {
+                    Exit::Replayed
+                };
+                match exit {
+                    Exit::Once => self.pending.push_back((
+                        next,
+                        to,
+                        Parent::Press {
+                            from: n,
+                            button,
+                            key,
+                        },
+                    )),
+                    Exit::Replayed => {
+                        // Ways out that jump to the same menu with the same registers but
+                        // for the frame, which they keep, lead to the same state.
+                        let jump = taint.jump.map(|(at, mut registers)| {
+                            for (g, value) in registers.gprms.iter_mut().enumerate() {
+                                *value &= !frame[g];
+                            }
+                            (at, registers)
+                        });
+                        exits.push((button, key, jump));
+                    }
+                }
+            }
+            self.edges.insert(n, edges);
+            self.exits.insert(n, exits);
+        }
+    }
+
+    /// The ways out to replay for an entry that first reaches region node `via`:
+    /// those of every node its region's moves lead to from there.
+    fn replays_from(&mut self, via: usize) -> Rc<Vec<Replay>> {
+        if let Some(replays) = self.replays.get(&via) {
+            return Rc::clone(replays);
+        }
+        let mut seen = BTreeSet::from([via]);
+        let mut queue = VecDeque::from([via]);
+        let mut replays = Vec::new();
+        let mut jumps = BTreeSet::new();
+        while let Some(n) = queue.pop_front() {
+            for &(button, key, jump) in self.exits.get(&n).into_iter().flatten() {
+                if jump.is_none_or(|j| jumps.insert(j)) {
+                    replays.push((n, button, key, jump));
+                }
+            }
+            for &(_, _, next) in self.edges.get(&n).into_iter().flatten() {
+                if seen.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+        let replays = Rc::new(replays);
+        self.replays.insert(via, Rc::clone(&replays));
+        replays
+    }
+
+    fn run(mut self) -> (Explored, BTreeSet<Finding>) {
+        let vm = self.vm;
+        let start = {
+            let notes = &mut self.notes;
+            vm.start_noting(&mut |n| notes.note(n))
+        };
+        match start {
+            Ok(first) => {
+                let context = self.context(&first);
+                self.follow(first, context, Parent::Start, false);
+            }
+            Err(fault) => self.notes.faults.push(fault),
+        }
+        'explore: loop {
+            while let Some((state, context, parent)) = self.pending.pop_front() {
+                if self.bounded {
+                    break 'explore;
+                }
+                self.follow(state, context, parent, false);
+            }
+            if self.bounded {
+                break;
+            }
+            let Some(n) = self.queue.pop_front() else {
+                break;
+            };
+            let state = self.nodes[n].state;
+            let context = self.context(&state);
+            self.replayed.clear();
+            self.recall.clear();
+            for (button, key) in self.moves(&state) {
+                if self.bounded {
+                    break 'explore;
+                }
+                let Some((next, to, _)) = self.press(State { button, ..state }, key, &context)
+                else {
+                    continue;
+                };
+                self.follow(
+                    next,
+                    to,
+                    Parent::Press {
+                        from: n,
+                        button,
+                        key,
+                    },
+                    true,
+                );
+            }
+        }
+        let mut found = std::mem::take(&mut self.notes.found);
+        if self.bounded {
+            found.insert(Finding::StateBound {
+                states: self.options.max_states,
+            });
+        }
+        let disc = vm.disc();
+        for fault in &self.notes.faults {
+            let menu = match *fault {
+                Fault::NoStill(menu) => menu,
+                Fault::JumpLoop(menu) => menu,
+                _ => continue,
+            };
+            let scene = disc.menu(menu).expect("entered menus exist").scene;
+            found.insert(match fault {
+                Fault::NoStill(_) => Finding::RunsPastEnd { menu, scene },
+                _ => Finding::JumpLoop { menu, scene },
+            });
+        }
+        let explored = Explored {
+            start,
+            nodes: self.nodes,
+            shown: self.shown,
+            entered: self.notes.entered,
+            way_out: self.notes.way_out,
+            edges: self.edges,
+            by_menu: self.options.by_menu,
+        };
+        (explored, found)
+    }
+}
+
+/// For each button of `menu`, in button order, the buttons the arrow keys select from
+/// it, as bits in button order.
+fn reach(menu: &Menu) -> Vec<u64> {
+    let index = |number: u32| menu.buttons.iter().position(|b| b.number == number);
+    (0..menu.buttons.len())
+        .map(|i| {
+            let mut bits = 1u64 << i;
+            let mut queue = VecDeque::from([i]);
+            while let Some(j) = queue.pop_front() {
+                let b = &menu.buttons[j];
+                for to in [b.up, b.down, b.left, b.right] {
+                    if let Some(k) = index(to)
+                        && bits & 1 << k == 0
+                    {
+                        bits |= 1 << k;
+                        queue.push_back(k);
+                    }
+                }
+            }
+            bits
+        })
+        .collect()
+}
+
+/// Explores every state the keys reach from first play, as [`check`] describes, and
+/// adds to `found` what goes wrong on the way: chains that run past their end, entry
+/// loops, reads of unwritten registers, overflows and reads of dead bits.
+fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Explored {
+    let (explored, mut noted) = Explorer::new(*vm, options).run();
+    found.append(&mut noted);
+    explored
 }

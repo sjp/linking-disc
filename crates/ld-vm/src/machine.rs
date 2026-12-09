@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
-use ld_compile::{Command, CompiledDisc, GPRMS, MenuRef, Operand, ProgramRegister, Set, SetOp};
+use ld_compile::{
+    Command, CompiledDisc, GPRMS, MenuRef, Operand, ProgramRegister, Set, SetOp, Test,
+};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -264,6 +266,7 @@ impl<'a> Vm<'a> {
             &self.disc.first_play,
             &mut registers,
             note,
+            &mut (),
         ) {
             Some(at) => self.enter_noting(registers, at, note),
             None => Err(Fault::NoStart),
@@ -282,12 +285,46 @@ impl<'a> Vm<'a> {
         key: Key,
         note: &mut dyn FnMut(Note),
     ) -> Result<State, Fault> {
+        self.press_shadowed(state, key, note, &mut ())
+    }
+
+    /// The state after `key` is pressed in `state`, as [`Vm::press`] gives it, with
+    /// what the commands run did with the bits `taint` starts with.
+    pub(crate) fn press_tainted(
+        &self,
+        state: State,
+        key: Key,
+        note: &mut dyn FnMut(Note),
+        taint: &mut Taint,
+    ) -> Result<State, Fault> {
+        self.press_shadowed(state, key, note, taint)
+    }
+
+    /// The state after `key` is pressed in `state`, as [`Vm::press`] gives it, taking
+    /// from `recall` where the jumps it makes led before.
+    pub(crate) fn press_recalling(
+        &self,
+        state: State,
+        key: Key,
+        note: &mut dyn FnMut(Note),
+        recall: &mut Recall,
+    ) -> Result<State, Fault> {
+        self.press_shadowed(state, key, note, recall)
+    }
+
+    fn press_shadowed(
+        &self,
+        state: State,
+        key: Key,
+        note: &mut dyn FnMut(Note),
+        shadow: &mut impl Shadow,
+    ) -> Result<State, Fault> {
         let menu = self
             .disc
             .menu(state.menu)
             .ok_or(Fault::NoSuchMenu(state.menu))?;
-        let remote = |command: Option<Command>, note: &mut dyn FnMut(Note)| match command {
-            Some(c) => self.follow(state, Origin::Remote { key }, &[c], note),
+        let mut remote = |command: Option<Command>, note: &mut dyn FnMut(Note)| match command {
+            Some(c) => self.follow(state, Origin::Remote { key }, &[c], note, shadow),
             None => Ok(state),
         };
         match key {
@@ -322,7 +359,7 @@ impl<'a> Vm<'a> {
                     menu: state.menu,
                     button: state.button,
                 };
-                self.follow(state, from, &button.commands(), note)
+                self.follow(state, from, &button.commands(), note, shadow)
             }
             Key::Title | Key::Menu | Key::Return => unreachable!("remote keys are handled above"),
         }
@@ -336,10 +373,19 @@ impl<'a> Vm<'a> {
         from: Origin,
         commands: &[Command],
         note: &mut dyn FnMut(Note),
+        shadow: &mut impl Shadow,
     ) -> Result<State, Fault> {
         let mut registers = state.registers;
-        match self.execute(from, commands, &mut registers, note) {
-            Some(at) => self.enter_noting(registers, at, note),
+        match self.execute(from, commands, &mut registers, note, shadow) {
+            Some(at) => {
+                shadow.jumping(at, &registers);
+                if let Some(entered) = shadow.recall(at, &registers) {
+                    return entered;
+                }
+                let entered = self.enter_shadowed(registers, at, note, shadow);
+                shadow.remember(at, registers, entered);
+                entered
+            }
             None => Ok(State { registers, ..state }),
         }
     }
@@ -352,9 +398,19 @@ impl<'a> Vm<'a> {
 
     pub(crate) fn enter_noting(
         &self,
+        registers: Registers,
+        at: MenuRef,
+        note: &mut dyn FnMut(Note),
+    ) -> Result<State, Fault> {
+        self.enter_shadowed(registers, at, note, &mut ())
+    }
+
+    fn enter_shadowed(
+        &self,
         mut registers: Registers,
         at: MenuRef,
         note: &mut dyn FnMut(Note),
+        shadow: &mut impl Shadow,
     ) -> Result<State, Fault> {
         // A chain may come back to a menu with other values in the registers (to count
         // something round, say); only the same menu with the same registers is a loop.
@@ -367,7 +423,7 @@ impl<'a> Vm<'a> {
             let menu = self.disc.menu(current).ok_or(Fault::NoSuchMenu(current))?;
             note(Note::Entered(current));
             let from = Origin::Pre { menu: current };
-            match self.execute(from, &menu.pre, &mut registers, note) {
+            match self.execute(from, &menu.pre, &mut registers, note, shadow) {
                 Some(next) => current = next,
                 None if menu.still.is_none() => return Err(Fault::NoStill(current)),
                 None if menu.buttons.is_empty() => {
@@ -402,6 +458,7 @@ impl<'a> Vm<'a> {
         commands: &[Command],
         registers: &mut Registers,
         note: &mut dyn FnMut(Note),
+        shadow: &mut impl Shadow,
     ) -> Option<MenuRef> {
         let mut i = 0;
         while i < commands.len() {
@@ -425,6 +482,7 @@ impl<'a> Vm<'a> {
                             gprm: set.gprm,
                         });
                     }
+                    shadow.set(set, &registers.gprms);
                     set.apply(&mut registers.gprms);
                     registers.written |= 1 << set.gprm;
                     if let (SetOp::Swap, Operand::Gprm(g)) = (set.op, set.operand) {
@@ -442,6 +500,7 @@ impl<'a> Vm<'a> {
                             gprm: test.gprm,
                         });
                     }
+                    shadow.test(test);
                     if !test.holds(&registers.gprms) {
                         i += usize::from(then);
                     }
@@ -450,6 +509,283 @@ impl<'a> Vm<'a> {
             i += 1;
         }
         None
+    }
+}
+
+/// Bits of the registers, one mask per register, `g0` first.
+pub type Bits = [u16; GPRMS as usize];
+
+/// What follows the values of some register bits through the commands run, alongside
+/// the machine.
+trait Shadow {
+    /// `set` is about to run on registers holding `gprms`.
+    fn set(&mut self, set: Set, gprms: &[u16; GPRMS as usize]);
+    /// `test` is about to be made.
+    fn test(&mut self, test: Test);
+    /// What jumping to `at` with `registers` led to before, if it is known.
+    fn recall(&self, _at: MenuRef, _registers: &Registers) -> Option<Result<State, Fault>> {
+        None
+    }
+    /// Jumping to `at` with `registers` led to `entered`.
+    fn remember(&mut self, _at: MenuRef, _registers: Registers, _entered: Result<State, Fault>) {}
+    /// The commands of a key press jump to `at` with `registers`.
+    fn jumping(&mut self, _at: MenuRef, _registers: &Registers) {}
+}
+
+/// Follows nothing.
+impl Shadow for () {
+    fn set(&mut self, _: Set, _: &[u16; GPRMS as usize]) {}
+    fn test(&mut self, _: Test) {}
+}
+
+/// Remembers where jumps led, for key presses that make the same jumps with the same
+/// registers: their notes are made only the first time.
+#[derive(Debug, Default)]
+pub(crate) struct Recall {
+    jumps: Vec<(MenuRef, Registers, Result<State, Fault>)>,
+}
+
+impl Recall {
+    /// Forgets every jump.
+    pub fn clear(&mut self) {
+        self.jumps.clear();
+    }
+}
+
+impl Shadow for Recall {
+    fn set(&mut self, _: Set, _: &[u16; GPRMS as usize]) {}
+    fn test(&mut self, _: Test) {}
+    fn recall(&self, at: MenuRef, registers: &Registers) -> Option<Result<State, Fault>> {
+        self.jumps
+            .iter()
+            .find(|(a, r, _)| *a == at && r == registers)
+            .map(|&(_, _, entered)| entered)
+    }
+    fn remember(&mut self, at: MenuRef, registers: Registers, entered: Result<State, Fault>) {
+        // A few jumps are all a key press's ways out make again.
+        if self.jumps.len() >= 64 {
+            self.jumps.clear();
+        }
+        self.jumps.push((at, registers, entered));
+    }
+}
+
+/// Where the values of two sets of register bits go as commands run: the *frame*,
+/// bits whose values the exploration does not tell states apart by but keeps, and the
+/// *dead* bits, whose values it takes no play to read.
+///
+/// The machine runs with the bits' actual values; the taint tells whether other
+/// values would have run the same way and where they would have ended up. It is
+/// conservative: anything it cannot follow bit by bit counts as a read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Taint {
+    /// The frame bits still holding their own value, in their own place.
+    pub kept: Bits,
+    /// The bits whose value was made from frame bits some other way.
+    pub derived: Bits,
+    /// The bits whose value comes from dead bits.
+    pub dead: Bits,
+    /// Whether a test or arithmetic depended on frame bits.
+    pub reads_frame: bool,
+    /// Whether a test or arithmetic depended on dead bits.
+    pub reads_dead: bool,
+    /// The frame the taint started with.
+    frame: Bits,
+    /// The first jump the commands of the key made, with the registers then, if the
+    /// frame was kept as it was until then.
+    pub jump: Option<(MenuRef, Registers)>,
+    /// Whether the first jump was made.
+    jumped: bool,
+}
+
+impl Taint {
+    /// A taint of the bits of `frame`, and of the bits of `dead` outside it.
+    pub fn new(frame: &Bits, dead: &Bits) -> Self {
+        Taint {
+            kept: *frame,
+            derived: [0; GPRMS as usize],
+            dead: std::array::from_fn(|g| dead[g] & !frame[g]),
+            reads_frame: false,
+            reads_dead: false,
+            frame: *frame,
+            jump: None,
+            jumped: false,
+        }
+    }
+
+    /// Whether the run kept the frame `frame` as it was, and nothing else depends on
+    /// it: then any values of it would have run the same way and been kept.
+    pub fn keeps(&self, frame: &Bits) -> bool {
+        !self.reads_frame && self.derived == [0; GPRMS as usize] && self.kept == *frame
+    }
+
+    /// Whether nothing in the result outside `dead` depends on the frame: any values
+    /// of it would have given the same result, but for those bits.
+    pub fn forgets(&self, dead: &Bits) -> bool {
+        !self.reads_frame
+            && (0..GPRMS as usize).all(|g| (self.kept[g] | self.derived[g]) & !dead[g] == 0)
+    }
+
+    /// Whether the run read dead bits, or left their values outside `dead`.
+    pub fn uses_dead(&self, dead: &Bits) -> bool {
+        self.reads_dead || (0..GPRMS as usize).any(|g| self.dead[g] & !dead[g] != 0)
+    }
+
+    fn frame(&self, g: usize) -> u16 {
+        self.kept[g] | self.derived[g]
+    }
+
+    /// Notes a read of register `g`'s bits `bits`.
+    fn read(&mut self, g: usize, bits: u16) {
+        if self.frame(g) & bits != 0 {
+            self.reads_frame = true;
+        }
+        if self.dead[g] & bits != 0 {
+            self.reads_dead = true;
+        }
+    }
+
+    /// Register `g` now holds a value made from everything it held and `extra`.
+    fn mix(&mut self, g: usize, extra: (u16, u16)) {
+        let frame = self.frame(g) | extra.0;
+        self.derived[g] = if frame == 0 { 0 } else { u16::MAX };
+        self.kept[g] = 0;
+        self.dead[g] = if self.dead[g] | extra.1 == 0 {
+            0
+        } else {
+            u16::MAX
+        };
+    }
+}
+
+impl Shadow for Taint {
+    fn set(&mut self, set: Set, gprms: &[u16; GPRMS as usize]) {
+        let d = usize::from(set.gprm);
+        // A register operand whose value depends on no tainted bit is a constant.
+        let operand = match set.operand {
+            Operand::Constant(c) => Ok(c),
+            Operand::Gprm(g) => {
+                let g = usize::from(g);
+                if self.frame(g) | self.dead[g] == 0 {
+                    Ok(gprms[g])
+                } else {
+                    Err(g)
+                }
+            }
+        };
+        match (set.op, operand) {
+            (SetOp::Mov, Ok(_)) => {
+                self.kept[d] = 0;
+                self.derived[d] = 0;
+                self.dead[d] = 0;
+            }
+            (SetOp::Mov, Err(g)) if g == d => {}
+            (SetOp::Mov, Err(g)) => {
+                self.derived[d] = self.frame(g);
+                self.kept[d] = 0;
+                self.dead[d] = self.dead[g];
+            }
+            (SetOp::Swap, Ok(_)) => {
+                // A swap with a register whose value depends on nothing tainted.
+                let g = match set.operand {
+                    Operand::Gprm(g) => usize::from(g),
+                    Operand::Constant(_) => d,
+                };
+                let moved = (self.frame(d), self.dead[d]);
+                self.kept[d] = 0;
+                self.derived[d] = 0;
+                self.dead[d] = 0;
+                if g != d {
+                    self.kept[g] = 0;
+                    self.derived[g] = moved.0;
+                    self.dead[g] = moved.1;
+                }
+            }
+            (SetOp::Swap, Err(g)) => {
+                if g != d {
+                    let ours = (self.frame(d), self.dead[d]);
+                    self.derived[d] = self.frame(g);
+                    self.dead[d] = self.dead[g];
+                    self.kept[d] = 0;
+                    self.derived[g] = ours.0;
+                    self.dead[g] = ours.1;
+                    self.kept[g] = 0;
+                }
+            }
+            (SetOp::And, Ok(c)) => {
+                self.kept[d] &= c;
+                self.derived[d] &= c;
+                self.dead[d] &= c;
+            }
+            (SetOp::Or, Ok(c)) => {
+                self.kept[d] &= !c;
+                self.derived[d] &= !c;
+                self.dead[d] &= !c;
+            }
+            (SetOp::Xor, Ok(c)) => {
+                self.derived[d] |= self.kept[d] & c;
+                self.kept[d] &= !c;
+            }
+            (SetOp::And | SetOp::Or | SetOp::Xor, Err(g)) => {
+                // Bit by bit: each bit of the result is made from the same bit of both.
+                let extra = (self.frame(g), self.dead[g]);
+                self.derived[d] |= self.kept[d] | extra.0;
+                self.kept[d] = 0;
+                self.dead[d] |= extra.1;
+            }
+            (SetOp::Add | SetOp::Sub, Ok(c)) => {
+                let tainted = self.frame(d) | self.dead[d];
+                if tainted == 0 {
+                    return;
+                }
+                // The bits from the lowest tainted one up are left alone when the
+                // constant has none of them and nothing carries or borrows into them.
+                let low = (1u16 << tainted.trailing_zeros()) - 1;
+                let (a, b) = (gprms[d] & low, c & low);
+                let alone = c & !low == 0
+                    && match set.op {
+                        SetOp::Add => u32::from(a) + u32::from(b) <= u32::from(low),
+                        _ => a >= b,
+                    };
+                if !alone {
+                    self.read(d, u16::MAX);
+                    self.mix(d, (0, 0));
+                }
+            }
+            (_, operand) => {
+                // Multiplication and division, or addition of tainted values.
+                let extra = match operand {
+                    Ok(_) => (0, 0),
+                    Err(g) => {
+                        self.read(g, u16::MAX);
+                        (self.frame(g), self.dead[g])
+                    }
+                };
+                self.read(d, u16::MAX);
+                if self.frame(d) | self.dead[d] | extra.0 | extra.1 != 0 {
+                    self.mix(d, extra);
+                }
+            }
+        }
+    }
+
+    fn test(&mut self, test: Test) {
+        self.read(usize::from(test.gprm), u16::MAX);
+    }
+
+    fn recall(&self, _: MenuRef, _: &Registers) -> Option<Result<State, Fault>> {
+        None
+    }
+
+    fn remember(&mut self, _: MenuRef, _: Registers, _: Result<State, Fault>) {}
+
+    fn jumping(&mut self, at: MenuRef, registers: &Registers) {
+        if !self.jumped {
+            self.jumped = true;
+            if self.keeps(&self.frame.clone()) {
+                self.jump = Some((at, *registers));
+            }
+        }
     }
 }
 
