@@ -122,6 +122,32 @@ fn the_save_code_s_symbols_have_ids_of_their_own() {
 }
 
 #[test]
+fn entering_a_save_code_has_ids_of_its_own() {
+    let mut ids: BTreeSet<SceneId> = (0..SceneId::SAVE_CODE_SYMBOLS)
+        .map(SceneId::save_code)
+        .chain([
+            SceneId::TITLE_MENU,
+            SceneId::PAUSE_MENU,
+            SceneId::DISPATCHER,
+        ])
+        .collect();
+    for id in [SceneId::CODE_NOT_RECOGNISED, SceneId::LOAD_CODE]
+        .into_iter()
+        .chain((0..=SceneId::SAVE_CODE_SYMBOLS).map(SceneId::keypad))
+    {
+        assert!(id.is_screen() && ids.insert(id), "{id}");
+    }
+    assert_eq!(
+        SceneId::keypad(2).to_string(),
+        "the keypad with 2 symbols typed"
+    );
+    assert_eq!(
+        SceneId::CODE_NOT_RECOGNISED.to_string(),
+        "the code not recognised screen"
+    );
+}
+
+#[test]
 fn dangling_target() {
     let mut disc = ring();
     disc.scenes[1].buttons[1].action = Action::go_to(SceneId(4));

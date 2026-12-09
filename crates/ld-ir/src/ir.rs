@@ -31,10 +31,16 @@ impl SceneId {
     pub const PAUSE_MENU: SceneId = SceneId(0xffff_ff01);
     /// The scene dispatcher, which goes back to the scene play was in.
     pub const DISPATCHER: SceneId = SceneId(0xffff_ff02);
+    /// The screen that says an entered save code is not one.
+    pub const CODE_NOT_RECOGNISED: SceneId = SceneId(0xffff_ff03);
+    /// The commands that check an entered save code and load it.
+    pub const LOAD_CODE: SceneId = SceneId(0xffff_ff04);
     /// The ID of the save code's first symbol, [`SceneId::save_code`].
     const SAVE_CODE: u32 = 0xffff_ff40;
     /// The most symbols a save code's IDs leave room for.
     pub const SAVE_CODE_SYMBOLS: usize = 64;
+    /// The ID of the keypad with no symbol typed yet, [`SceneId::keypad`].
+    const KEYPAD: u32 = 0xffff_ff80;
 
     /// Whether the ID is kept for one of the disc's own screens.
     pub fn is_screen(self) -> bool {
@@ -58,6 +64,23 @@ impl SceneId {
         let position = self.0.checked_sub(SceneId::SAVE_CODE)?;
         ((position as usize) < SceneId::SAVE_CODE_SYMBOLS).then_some(position)
     }
+
+    /// The keypad a save code is typed on once `typed` of its symbols are in, from 0
+    /// to the whole code.
+    ///
+    /// # Panics
+    ///
+    /// If `typed` is above [`SceneId::SAVE_CODE_SYMBOLS`].
+    pub fn keypad(typed: usize) -> SceneId {
+        assert!(typed <= SceneId::SAVE_CODE_SYMBOLS, "{typed} symbols typed");
+        SceneId(SceneId::KEYPAD + typed as u32)
+    }
+
+    /// The number of symbols typed on the keypad the ID is kept for.
+    fn keypad_typed(self) -> Option<u32> {
+        let typed = self.0.checked_sub(SceneId::KEYPAD)?;
+        ((typed as usize) <= SceneId::SAVE_CODE_SYMBOLS).then_some(typed)
+    }
 }
 
 impl fmt::Display for SceneId {
@@ -66,8 +89,13 @@ impl fmt::Display for SceneId {
             SceneId::TITLE_MENU => f.write_str("the title menu"),
             SceneId::PAUSE_MENU => f.write_str("the pause menu"),
             SceneId::DISPATCHER => f.write_str("the scene dispatcher"),
+            SceneId::CODE_NOT_RECOGNISED => f.write_str("the code not recognised screen"),
+            SceneId::LOAD_CODE => f.write_str("the save code loader"),
             _ if let Some(position) = self.save_code_position() => {
                 write!(f, "the save code's symbol {}", position + 1)
+            }
+            _ if let Some(typed) = self.keypad_typed() => {
+                write!(f, "the keypad with {typed} symbols typed")
             }
             SceneId(id) if self.is_screen() => {
                 write!(f, "screen {}", id - SceneId::FIRST_SCREEN.0)
