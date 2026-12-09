@@ -9,7 +9,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ld_compile::{AdjacencyOverrides, Allocation, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{Disc, Life, SceneId, VariableId, VideoStandard};
+use ld_ir::{Button, Disc, Life, SceneId, VariableId, VideoStandard};
 use ld_myst::BUTTON_ID_STEP;
 use ld_vm::{Key, State, Vm};
 
@@ -122,6 +122,23 @@ impl Player {
     /// presses Enter; `false`, with nothing pressed, if the scene shows none.
     pub fn try_use(&mut self, index: u32) -> bool {
         let Some((mut keys, _)) = self.select(self.state, |s| self.hotspot(s) == index) else {
+            return false;
+        };
+        keys.push(Key::Enter);
+        self.press(keys);
+        true
+    }
+
+    /// Selects a button of the scene shown for which `wanted` holds, and presses Enter;
+    /// `false`, with nothing pressed, if the scene shows none.
+    pub fn try_use_where(&mut self, wanted: impl Fn(&Button) -> bool) -> bool {
+        let found = self.select(self.state, |s| {
+            let menu = self.program.menu(s.menu).unwrap();
+            let source = menu.button(s.button).unwrap().source;
+            let scene = self.disc.scene(menu.scene).unwrap();
+            scene.buttons.iter().any(|b| b.id == source && wanted(b))
+        });
+        let Some((mut keys, _)) = found else {
             return false;
         };
         keys.push(Key::Enter);
