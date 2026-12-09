@@ -17,6 +17,7 @@
 //! [`Variants`] counts the distinct stills and menus each card needs for the state it
 //! can be in, and [`Checkpoints`] the progress states a save code has to tell apart.
 
+mod actions;
 mod catalogue;
 mod checkpoints;
 mod error;

@@ -38,6 +38,25 @@
         },
         {
           "action": {
+            "effects": [
+              {
+                "toggle": {
+                  "variable": 2
+                }
+              }
+            ]
+          },
+          "hint": "use",
+          "id": 4,
+          "rect": {
+            "bottom": 2,
+            "left": 2,
+            "right": 4,
+            "top": 0
+          }
+        },
+        {
+          "action": {
             "go_to": 4
           },
           "hint": "forward",
@@ -226,6 +245,26 @@
               "value": 1,
               "variable": 11
             }
+          }
+        },
+        {
+          "action": {
+            "effects": [
+              {
+                "set": {
+                  "value": 1,
+                  "variable": 11
+                }
+              }
+            ]
+          },
+          "hint": "use",
+          "id": 3,
+          "rect": {
+            "bottom": 6,
+            "left": 6,
+            "right": 8,
+            "top": 0
           }
         }
       ],

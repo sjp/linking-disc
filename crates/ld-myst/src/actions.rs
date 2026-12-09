@@ -1,0 +1,287 @@
+//! What the age handlers that the lowering carries to the disc do, as changes to
+//! catalogue numbers under conditions on them, and which puzzle each handler that it
+//! does not carry belongs to. `docs/lowering.md` (Actions) describes the rules and
+//! `docs/handlers.md` the handlers.
+
+use std::collections::BTreeSet;
+
+use ld_mohawk::ScriptEntry;
+
+use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
+use crate::variants::SCRATCH;
+
+/// A condition on the values of catalogue numbers read on the card, all of which must
+/// hold: each number's value is one of its set.
+pub(crate) type When = Vec<(u16, BTreeSet<u16>)>;
+
+/// A change to a catalogue number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Write {
+    /// Set it to the value.
+    Set(u16, u16),
+    /// Flip it between 0 and 1.
+    Toggle(u16),
+    /// Add the amount, a bit that is known to be clear.
+    AddBit(u16, u16),
+}
+
+/// What a script entry does in the states where `when` holds, in the state the entry
+/// runs in: its changes, in order, and the card it goes to, if it goes to one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Case {
+    pub when: When,
+    pub writes: Vec<Write>,
+    pub to: Option<u16>,
+}
+
+impl Case {
+    fn new(when: When, writes: Vec<Write>) -> Self {
+        Self {
+            when,
+            writes,
+            to: None,
+        }
+    }
+
+    fn always(writes: Vec<Write>) -> Self {
+        Self::new(Vec::new(), writes)
+    }
+}
+
+/// Why a hotspot that changes state gets no button for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Left {
+    /// It is part of a puzzle that is lowered on its own, often after a redesign for
+    /// the remote.
+    Puzzle(&'static str),
+    /// It links to another age.
+    Link,
+    /// What it does is not understood, or not expressed yet.
+    Unknown,
+}
+
+impl Left {
+    /// The name the report gives it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Left::Puzzle(name) => name,
+            Left::Link => "links to other ages",
+            Left::Unknown => "unknown",
+        }
+    }
+}
+
+fn one(value: u16) -> BTreeSet<u16> {
+    BTreeSet::from([value])
+}
+
+/// Myst Island's marker switches, the dock's first.
+const DOCK_SWITCH: u16 = 4;
+const OTHER_SWITCHES: [u16; 7] = [2, 3, 5, 6, 7, 8, 9];
+/// The dock vault: shut, open and empty, open with the white page.
+const DOCK_VAULT: u16 = 41;
+const VAULT_SHUT: u16 = 0;
+const VAULT_EMPTY: u16 = 1;
+const VAULT_WITH_PAGE: u16 = 2;
+/// The bookcase just moved.
+const BOOKCASE_MOVED: u16 = 303;
+/// The match: 2 is none held.
+const MATCH: u16 = 70;
+const NO_MATCH: u16 = 2;
+/// The variable words that name the red and the blue book to handler 115.
+const RED_BOOK: u16 = 100;
+const BLUE_BOOK: u16 = 101;
+
+/// What a page in its place reads as, for `TakePage`: the page, by the catalogue
+/// number of its place. The pages read through a formula are in `state.rs`.
+pub(crate) fn vault_page(stack: &str, number: u16) -> Option<u16> {
+    (stack == "myst" && number == DOCK_VAULT).then_some(WHITE_PAGE)
+}
+
+/// The cases of `TakePage` on a place that is a stored value: the dock vault, which
+/// holds the page while it is open with it.
+pub(crate) fn take_from_vault(page: u16) -> Vec<Case> {
+    vec![
+        Case::new(
+            vec![(DOCK_VAULT, one(VAULT_WITH_PAGE))],
+            vec![
+                Write::Set(DOCK_VAULT, VAULT_EMPTY),
+                Write::Set(HELD_PAGE, page),
+            ],
+        ),
+        Case::new(
+            vec![(DOCK_VAULT, one(VAULT_EMPTY)), (HELD_PAGE, one(page))],
+            vec![
+                Write::Set(DOCK_VAULT, VAULT_WITH_PAGE),
+                Write::Set(HELD_PAGE, 0),
+            ],
+        ),
+    ]
+}
+
+/// The cases of `TakePage` on a place read through a formula, read as `number`: take
+/// the page while it is there, put it back while it is held.
+pub(crate) fn take_page(number: u16, page: u16) -> Vec<Case> {
+    vec![
+        Case::new(vec![(number, one(1))], vec![Write::Set(HELD_PAGE, page)]),
+        Case::new(
+            vec![(number, one(0)), (HELD_PAGE, one(page))],
+            vec![Write::Set(HELD_PAGE, 0)],
+        ),
+    ]
+}
+
+/// The cases of a handler the lowering carries to the disc, in the state the handler
+/// runs in, `None` for any other handler. States that no case covers change nothing.
+pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Option<Vec<Case>> {
+    Some(match (stack, number) {
+        // The dock switch just turned off: the vault opens if the seven others are on,
+        // with the white page in it unless it is held or the books are gone.
+        ("myst", 113) => {
+            let mut open: When = vec![(DOCK_SWITCH, one(0))];
+            open.extend(OTHER_SWITCHES.iter().map(|&n| (n, one(1))));
+            let with = |extra: When, value| {
+                let mut when = open.clone();
+                when.extend(extra);
+                Case::new(when, vec![Write::Set(DOCK_VAULT, value)])
+            };
+            let pages: BTreeSet<u16> = (0..WHITE_PAGE).collect();
+            let endings: BTreeSet<u16> = (0..BOOKS_GONE).collect();
+            vec![
+                with(
+                    vec![(HELD_PAGE, pages.clone()), (ENDING, endings)],
+                    VAULT_WITH_PAGE,
+                ),
+                with(
+                    vec![(HELD_PAGE, pages), (ENDING, one(BOOKS_GONE))],
+                    VAULT_EMPTY,
+                ),
+                with(vec![(HELD_PAGE, one(WHITE_PAGE))], VAULT_EMPTY),
+            ]
+        }
+        // The dock switch just turned on: the vault shuts if all eight are on.
+        ("myst", 114) => {
+            let mut all: When = vec![(DOCK_SWITCH, one(1))];
+            all.extend(OTHER_SWITCHES.iter().map(|&n| (n, one(1))));
+            vec![Case::new(all, vec![Write::Set(DOCK_VAULT, VAULT_SHUT)])]
+        }
+        // Leaving the dock with the vault open turns its switch back on and shuts it.
+        ("myst", 198) => vec![Case::new(
+            vec![(DOCK_VAULT, [VAULT_EMPTY, VAULT_WITH_PAGE].into())],
+            vec![
+                Write::Set(DOCK_SWITCH, 1),
+                Write::Set(DOCK_VAULT, VAULT_SHUT),
+            ],
+        )],
+        // Putting the held page in a brother's book: one of its five age pages goes
+        // in, the fireplace page ends the game on the losing card (the first
+        // argument), anything else changes nothing; each but the ending then shows the
+        // book's cover (the second argument).
+        ("myst", 115) => {
+            let (book, first) = match entry.var {
+                RED_BOOK => (RED_PAGES, 7),
+                BLUE_BOOK => (BLUE_PAGES, 1),
+                _ => return None,
+            };
+            let (&losing, &cover) = (entry.args.first()?, entry.args.get(1)?);
+            let mut cases: Vec<Case> = (0..5)
+                .map(|bit| Case {
+                    when: vec![(HELD_PAGE, one(first + bit))],
+                    writes: vec![Write::AddBit(book, 1 << bit), Write::Set(HELD_PAGE, 0)],
+                    to: Some(cover),
+                })
+                .collect();
+            cases.push(Case {
+                when: vec![(HELD_PAGE, one(first + 5))],
+                writes: Vec::new(),
+                to: Some(losing),
+            });
+            cases.push(Case {
+                when: vec![(
+                    HELD_PAGE,
+                    (0..14)
+                        .filter(|p| !(first..first + 6).contains(p))
+                        .collect(),
+                )],
+                writes: Vec::new(),
+                to: Some(cover),
+            });
+            cases
+        }
+        // Leaving the cabin drops the match, lit or not.
+        ("myst", 169) => vec![Case::always(vec![Write::Set(MATCH, NO_MATCH)])],
+        // Card entry: the dock forechamber's door and the rocket's book start at 0.
+        ("myst", 203 | 220) => vec![Case::always(vec![Write::Set(SCRATCH, 0)])],
+        // Card entry: the bookcase's movie has been seen.
+        ("myst", 209) => vec![Case::always(vec![Write::Set(BOOKCASE_MOVED, 0)])],
+        _ => return None,
+    })
+}
+
+/// The puzzles that the handlers left to them belong to, by archive and handler.
+const PUZZLES: &[(&str, &[u16], &str)] = &[
+    ("myst", &[101, 102, 200], "library journals"),
+    ("myst", &[100, 180, 190, 191], "combination book"),
+    ("myst", &[103, 211], "fireplace grid"),
+    ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
+    ("myst", &[106, 107, 108, 202], "tower rotation"),
+    ("myst", &[109, 117, 118, 199, 208], "imager"),
+    (
+        "myst",
+        &[116, 186, 187, 188, 189],
+        "clock tower wheels and bridge",
+    ),
+    ("myst", &[120, 210, 307], "generator"),
+    ("myst", &[121, 122, 123, 124], "cabin safe"),
+    (
+        "myst",
+        &[126, 127, 138, 139, 140, 144, 145, 212, 302],
+        "clock tower gears and weight",
+    ),
+    (
+        "myst",
+        &[
+            128, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156, 167, 168,
+        ],
+        "boiler, basement valve and tree",
+    ),
+    ("myst", &[147, 181, 182, 185], "match and pilot light"),
+    (
+        "myst",
+        &[
+            129, 130, 131, 132, 133, 134, 135, 136, 137, 170, 171, 172, 173, 174, 175, 176, 177,
+            192, 193, 194, 195, 196, 197, 214,
+        ],
+        "observatory",
+    ),
+    ("myst", &[141, 142, 143], "circuit breakers"),
+    ("myst", &[157, 161, 162, 205], "rocket piano"),
+    (
+        "myst",
+        &[158, 159, 160, 163, 164, 165, 166, 219, 308],
+        "rocket sliders and the Selenitic book",
+    ),
+];
+
+/// The puzzle a handler that the lowering does not carry belongs to.
+pub(crate) fn puzzle_of(stack: &str, handler: u16) -> Option<&'static str> {
+    PUZZLES
+        .iter()
+        .find(|(s, list, _)| *s == stack && list.contains(&handler))
+        .map(|(_, _, name)| *name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_handler_left_has_one_puzzle() {
+        let mut seen = BTreeSet::new();
+        for (stack, list, _) in PUZZLES {
+            for &n in *list {
+                assert!(seen.insert((*stack, n)), "{stack} {n}");
+            }
+        }
+    }
+}

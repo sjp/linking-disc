@@ -10,14 +10,17 @@ use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
 use crate::{Card, Kind, Life, Stack, VariableIndex, lookup};
 
 /// The value of the ending (var 106) once Atrus has come back and the books are gone.
-const BOOKS_GONE: u16 = 4;
+pub(crate) const BOOKS_GONE: u16 = 4;
 /// The ending.
-const ENDING: u16 = 106;
-/// The page held.
-const HELD_PAGE: u16 = 1000;
+pub(crate) const ENDING: u16 = 106;
+/// The page held: 0 none, 1 to 6 the blue pages and 7 to 12 the red ones (library,
+/// Selenitic, Mechanical, Stoneship, Channelwood, fireplace), 13 the white page.
+pub(crate) const HELD_PAGE: u16 = 1000;
+/// The white page, as held.
+pub(crate) const WHITE_PAGE: u16 = 13;
 /// The red and blue books' pages, one bit per page.
-const RED_PAGES: u16 = 1001;
-const BLUE_PAGES: u16 = 1002;
+pub(crate) const RED_PAGES: u16 = 1001;
+pub(crate) const BLUE_PAGES: u16 = 1002;
 /// Myst Island's courtyard boxes, one bit per box.
 const COURTYARD_BOXES: u16 = 1107;
 
@@ -434,6 +437,19 @@ impl<'a> StateModel<'a> {
         }
     }
 
+    /// The IR variable that holds `number` on `card`, if it is stored state.
+    pub(crate) fn variable(&mut self, card: &Card, number: u16) -> Option<VariableId> {
+        self.stored(card, number)
+    }
+
+    /// The page whose presence in its place a read gives, for a read of a page's place.
+    pub(crate) fn page_of(&self, read: &Read) -> Option<u16> {
+        match read.source {
+            Source::Computed(Formula::PagePresent { page, .. }) => Some(page),
+            _ => None,
+        }
+    }
+
     /// The IR variable of a stored number already made, read on `card`.
     fn id(&self, card: Option<u16>, number: u16) -> VariableId {
         let id = if number == SCRATCH {
@@ -617,6 +633,25 @@ impl StateModel<'_> {
                 Some(eval(&values))
             }
             _ => None,
+        }
+    }
+
+    /// The value any read gives when each stored value is what `value` says.
+    pub(crate) fn eval_any(&self, read: &Read, value: &impl Fn(VariableId) -> u16) -> u16 {
+        match read.source {
+            Source::Computed(Formula::PagePresent { book, mask, page }) => u16::from(
+                value(self.id(None, ENDING)) != BOOKS_GONE
+                    && value(self.id(None, book)) & mask == 0
+                    && value(self.id(None, HELD_PAGE)) != page,
+            ),
+            Source::Box { card, mask } => {
+                if value(self.id(Some(card), SCRATCH)) == 0 {
+                    0
+                } else {
+                    1 + u16::from(value(self.id(None, COURTYARD_BOXES)) & mask != 0)
+                }
+            }
+            _ => self.eval(read, value).expect("a read of stored state"),
         }
     }
 

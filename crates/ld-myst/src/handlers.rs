@@ -18,7 +18,7 @@ use crate::{ScriptPlace, Stack};
 /// Hotspot kinds that are draggable controls.
 const CONTROL_KINDS: [u16; 3] = [10, 11, 12];
 /// Hotspot kind of a hover area.
-const HOVER_KIND: u16 = 13;
+pub(crate) const HOVER_KIND: u16 = 13;
 /// The image ID word of an image-list entry that stands for the whole hotspot: the entry
 /// then has no rectangle.
 const WHOLE_HOTSPOT: u16 = 0xFFFF;
@@ -250,7 +250,7 @@ impl HandlerIndex {
 /// The mouse-down, drag and mouse-up handler words of a draggable control, from the
 /// words after its switch branches: an image list (a variable, a count and the entries),
 /// then ten fixed words of which these are the last three.
-fn control_handlers(rest: &[u16]) -> Option<[u16; 3]> {
+pub(crate) fn control_handlers(rest: &[u16]) -> Option<[u16; 3]> {
     let count = *rest.get(1)?;
     let mut at = 2;
     for _ in 0..count {

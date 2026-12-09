@@ -11,7 +11,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use ld_cache::fs::sorted_dir_entries;
-use ld_ir::Problem;
+use ld_ir::{Effect, Problem, SceneId, VariableId};
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, Variants, lower_stack_with_state, start_card};
 
@@ -76,7 +76,21 @@ fn myst_island_lowers_with_its_state() {
         stateless.difference(&lowered).collect::<Vec<_>>()
     );
 
-    // Scenes may show no button only in states that a hotspot that changes state
+    // The dock's marker switch, a step from the start: a button flips it, and the card
+    // shows it flipped.
+    let dock = lowering.disc.scene(SceneId(4143)).unwrap();
+    let initial = |id| lowering.disc.variable(id).unwrap().initial;
+    let switch = VariableId(4);
+    let flip = dock
+        .buttons
+        .iter()
+        .find(|b| b.action.effects == [Effect::Toggle { variable: switch }] && b.shown_in(&initial))
+        .expect("a button that flips the dock switch");
+    assert_eq!(flip.action.go_to, None);
+    let flipped = |id| if id == switch { 1 } else { initial(id) };
+    assert_ne!(dock.still_in(&flipped), dock.still_in(&initial));
+
+    // Scenes may show no button only in states that a hotspot left without a button
     // could leave, which the report lists.
     let waiting = &lowering.report.state.as_ref().unwrap().waiting;
     if let Err(invalid) = lowering.disc.validate() {

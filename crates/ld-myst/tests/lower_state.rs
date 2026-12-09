@@ -264,10 +264,10 @@ fn image_lists_are_composited_and_named_by_their_inputs() {
 }
 
 #[test]
-fn zip_mode_and_actions_give_no_button_and_the_cards_behind_them_are_left_out() {
+fn zip_mode_gives_no_button_and_the_cards_behind_it_are_left_out() {
     let lowering = lower();
     assert!(lowering.disc.scene(SceneId(5)).is_none());
     let state = lowering.report.state.unwrap();
     assert_eq!(state.zip_hotspots, 1);
-    assert_eq!(state.left_for_actions, 2);
+    assert_eq!(state.actions_lowered, 2);
 }

@@ -355,7 +355,18 @@ impl StateReport {
             .with("composited", count(self.composited))
             .with("zoom_copies", count(self.zoom_copies))
             .with("zip_hotspots", count(self.zip_hotspots))
-            .with("left_for_actions", count(self.left_for_actions))
+            .with(
+                "actions",
+                Json::object()
+                    .with("lowered", count(self.actions_lowered))
+                    .with(
+                        "left",
+                        self.actions_left
+                            .iter()
+                            .fold(Json::object(), |o, (n, &c)| o.with(*n, count(c))),
+                    )
+                    .with("unknown", count(self.actions_unknown)),
+            )
             .with("never_enabled", count(self.never_enabled))
             .with("dead_states", count(self.dead_states))
             .with(
