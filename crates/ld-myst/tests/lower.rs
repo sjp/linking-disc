@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use ld_cache::Digest;
 use ld_ir::{ContentHash, Disc};
 use ld_mohawk::{Archive, Tag};
-use ld_myst::{Error, HotspotClass, ImageRef, NavGraph, Stack, lower_stack};
+use ld_myst::{Error, HotspotClass, ImageRef, NavGraph, Stack, Still, lower_stack};
 use ld_testkit::hotspot::{SwitchPayload, script};
 use ld_testkit::picture::{bmp24, direct_pict, lz_bmp};
 use ld_testkit::{CardBuilder, CursorListBuilder, HotspotListBuilder, MohawkBuilder};
@@ -163,14 +163,14 @@ fn lowers_the_reachable_cards_to_scenes_and_edges_to_buttons() {
         lowering.report.to_json().to_pretty_string(),
         snapshot("lower-report.json")
     );
-    let image = |tag: &[u8; 4], id| ImageRef { tag: Tag(*tag), id };
+    let image = |tag: &[u8; 4], id| Still::image(ImageRef { tag: Tag(*tag), id });
     assert_eq!(lowering.stills.into_iter().collect::<Vec<_>>(), {
         let mut stills = vec![
             (hash(&pict_101()), image(b"PICT", 101)),
             (hash(&pict_103()), image(b"PICT", 103)),
             (hash(&wdib_102()), image(b"WDIB", 102)),
         ];
-        stills.sort();
+        stills.sort_by_key(|(hash, _)| *hash);
         stills
     });
 }

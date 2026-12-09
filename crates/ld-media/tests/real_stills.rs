@@ -51,7 +51,7 @@ fn every_myst_island_still_encodes() {
     let images: Vec<_> = lowering
         .stills
         .values()
-        .map(|image| decode_image(&archive.read(image.tag, image.id).unwrap()).unwrap())
+        .map(|image| decode_image(&archive.read(image.base.tag, image.base.id).unwrap()).unwrap())
         .collect();
 
     let root = std::env::temp_dir().join(format!("ld-media-real-stills-{}", std::process::id()));

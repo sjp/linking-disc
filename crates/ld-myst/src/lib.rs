@@ -29,7 +29,7 @@ pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lo
 pub use checkpoints::Checkpoints;
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
-pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, lower_stack};
+pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, lower_stack};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
 pub use variables::{Access, Place, ScriptPlace, Summary, Use, VariableIndex};

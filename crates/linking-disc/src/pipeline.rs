@@ -13,18 +13,20 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
+use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, compile};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
 use ld_ir::{MediaKind, MediaRef, VideoStandard};
-use ld_media::encode_still;
-use ld_mohawk::decode_image;
-use ld_myst::{NavGraph, Stack, lower_stack, start_card};
+use ld_media::{Layer, composite, encode_still};
+use ld_mohawk::{Archive, decode_image};
+use ld_myst::{ImageRef, NavGraph, Stack, Still, lower_stack, start_card};
 use ld_udf::{GenisoimageWriter, ImageWriter};
 
 use crate::PIPELINE_VERSION;
@@ -285,14 +287,10 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let mut still_keys = Vec::new();
     let mut still_hashes = Vec::new();
     let mut still_bytes = 0;
-    for (hash, image) in &lowering.stills {
-        let data = archive
-            .read(image.tag, image.id)
-            .with_context(|| format!("cannot read {} {}", image.tag, image.id))?;
-        let decoded = decode_image(&data)
-            .with_context(|| format!("cannot decode {} {}", image.tag, image.id))?;
+    for (hash, recipe) in &lowering.stills {
+        let decoded = render_still(&mut archive, recipe)?;
         let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
-            .with_context(|| format!("cannot encode {} {}", image.tag, image.id))?;
+            .with_context(|| format!("cannot encode still {hash}"))?;
         let still = MediaRef {
             hash: *hash,
             kind: MediaKind::Still,
@@ -413,6 +411,36 @@ fn adjacency_overrides(stack: &str) -> Result<(AdjacencyOverrides, Option<Digest
 }
 
 /// The SHA-256 of the file at `path`.
+/// The picture of a still: its image, with the parts of its layers drawn over it.
+fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Result<RgbImage> {
+    let mut decode = |image: ImageRef| -> Result<RgbImage> {
+        let data = archive
+            .read(image.tag, image.id)
+            .with_context(|| format!("cannot read {} {}", image.tag, image.id))?;
+        decode_image(&data).with_context(|| format!("cannot decode {} {}", image.tag, image.id))
+    };
+    let base = decode(still.base)?;
+    if still.layers.is_empty() {
+        return Ok(base);
+    }
+    let images = still
+        .layers
+        .iter()
+        .map(|layer| decode(layer.image))
+        .collect::<Result<Vec<_>>>()?;
+    let layers: Vec<Layer<'_>> = still
+        .layers
+        .iter()
+        .zip(&images)
+        .map(|(layer, image)| Layer {
+            image,
+            source: layer.source,
+            at: layer.at,
+        })
+        .collect();
+    Ok(composite(&base, &layers))
+}
+
 fn file_digest(path: &Path) -> Result<Digest> {
     let file = File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     let (digest, _) =

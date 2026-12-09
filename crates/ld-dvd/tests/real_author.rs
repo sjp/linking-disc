@@ -65,7 +65,9 @@ fn myst_island_authors_the_same_twice_for_both_standards() {
                 hash: *hash,
                 kind: MediaKind::Still,
             };
-            let decoded = decode_image(&archive.read(image.tag, image.id).unwrap()).unwrap();
+            assert!(image.layers.is_empty());
+            let decoded =
+                decode_image(&archive.read(image.base.tag, image.base.id).unwrap()).unwrap();
             (still, decoded)
         })
         .collect();

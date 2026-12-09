@@ -26,9 +26,11 @@ pub const MAX_BUTTONS: usize = 36;
 pub struct Lowering {
     /// The disc, sorted by ID.
     pub disc: Disc,
-    /// Where the media stage finds each still: the image resource whose bytes have the
-    /// hash. When several images have the same bytes, the first in type and ID order.
-    pub stills: BTreeMap<ContentHash, ImageRef>,
+    /// How the media stage makes each still. A still that is one image resource is
+    /// named by the hash of the resource's bytes and, when several images have the same
+    /// bytes, made from the first in type and ID order; a composited still is named by
+    /// the hash of its inputs ([`Still::hash`]).
+    pub stills: BTreeMap<ContentHash, Still>,
     /// What was left out.
     pub report: Report,
 }
@@ -40,6 +42,37 @@ pub struct ImageRef {
     pub tag: Tag,
     /// The resource ID.
     pub id: u16,
+}
+
+/// How to make a still: an image resource, with parts of other images drawn over it in
+/// order.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Still {
+    /// The image drawn first, whole.
+    pub base: ImageRef,
+    /// The parts drawn over it.
+    pub layers: Vec<StillLayer>,
+}
+
+/// A part of an image drawn over a still.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StillLayer {
+    /// The image the part is taken from.
+    pub image: ImageRef,
+    /// The part, in the image's pixels, top-down.
+    pub source: SourceRect,
+    /// Where it goes, in the still's pixels; the smaller of the two sizes is drawn.
+    pub at: SourceRect,
+}
+
+impl Still {
+    /// A still that is one image resource.
+    pub const fn image(base: ImageRef) -> Self {
+        Self {
+            base,
+            layers: Vec::new(),
+        }
+    }
 }
 
 /// What lowering left out, for checking by eye.
@@ -172,7 +205,7 @@ pub fn lower_stack<R: Read + Seek>(
         .collect();
     images.sort();
     for (image, hash) in images {
-        stills.entry(hash).or_insert(image);
+        stills.entry(hash).or_insert(Still::image(image));
     }
 
     let buttons: BTreeSet<(u16, u32)> = scenes
