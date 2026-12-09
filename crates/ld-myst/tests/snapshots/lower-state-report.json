@@ -1,0 +1,28 @@
+{
+  "buttons": 11,
+  "dead_ends": [],
+  "dropped": {
+    "action": 2,
+    "conditional": 0,
+    "navigation": 1,
+    "unknown": 1
+  },
+  "max_buttons": 3,
+  "scenes": 6,
+  "stack": "myst",
+  "start": 1,
+  "state": {
+    "composited": 2,
+    "dead_states": 0,
+    "guarded_buttons": 3,
+    "left_for_actions": 2,
+    "never_enabled": 0,
+    "unlowered": {},
+    "variables": 4,
+    "variants": 3,
+    "varying_scenes": 1,
+    "waiting": [],
+    "zip_hotspots": 1,
+    "zoom_copies": 1
+  }
+}

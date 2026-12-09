@@ -1,0 +1,1312 @@
+//! Lowering with game state: every card reachable in some state becomes a scene with a
+//! still for each look its state can give it, and every hotspot that goes to a card
+//! becomes one button per card it can go to, shown only in the states where it does.
+//! `docs/lowering.md` (Lowering state) describes the rules.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io::{Read, Seek};
+
+use ld_cache::Digest;
+use ld_ir::{
+    Action, Button, ButtonHint, ButtonId, Condition, ContentHash, Disc, Life, MediaKind, MediaRef,
+    Scene, SceneId, SourceRect, SourceSize, VariableId, Variant,
+};
+use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
+
+use crate::lower::{hint, read_still, source_rect};
+use crate::nav::{
+    HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
+};
+use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
+use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
+use crate::{
+    Card, Error, HotspotClass, ImageRef, Lowering, MAX_BUTTONS, NavGraph, Report, Stack, Still,
+    StillLayer, VariableIndex,
+};
+
+/// The most combinations of values that the reads of one card's look, or of one
+/// scene's buttons, may have.
+pub const MAX_STATES: usize = 1 << 16;
+
+/// What a further button of the same hotspot adds to the hotspot's position to make its
+/// ID.
+pub const BUTTON_ID_STEP: u32 = 100;
+
+/// The flag bit of a hotspot whose image list is drawn.
+const DRAWS_IMAGES: u16 = 1;
+/// The flag bit of a hotspot that can be clicked.
+const ENABLED: u16 = 2;
+/// The flag bit of a zip-mode hotspot.
+const ZIP_MODE: u16 = 8;
+/// The image ID in an image list that stands for the card's own image.
+const CARD_IMAGE: u16 = 0xFFFF;
+/// The image ID in an image list that draws nothing (*guess*: no image has it, and the
+/// tree's list uses it for the positions where the tree is out of sight).
+const NO_IMAGE: u16 = 0;
+
+/// How an `INIT` handler enables its target hotspot.
+#[derive(Clone, Copy, Debug)]
+enum Enables {
+    /// While the variable is not 0.
+    WhenSet(u16),
+    /// While the variable is within the handler's two arguments, inclusive.
+    InRange(u16),
+}
+
+/// `INIT` handlers that enable their target hotspot under a condition, by archive and
+/// handler: Myst Island's ship (204) and tree alcove (217).
+const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
+    ("myst", 204, Enables::WhenSet(10)),
+    ("myst", 217, Enables::InRange(72)),
+];
+
+/// A restriction of reads to sets of values, all of which must hold; `None` never holds.
+type Guard = Option<Vec<(ReadKey, BTreeSet<u16>)>>;
+
+fn and(a: &Guard, b: &Guard) -> Guard {
+    let (a, b) = (a.as_ref()?, b.as_ref()?);
+    let mut out = a.clone();
+    for (key, set) in b {
+        match out.iter_mut().find(|(k, _)| k == key) {
+            Some((_, have)) => {
+                *have = have.intersection(set).copied().collect();
+                if have.is_empty() {
+                    return None;
+                }
+            }
+            None => out.push((*key, set.clone())),
+        }
+    }
+    Some(out)
+}
+
+/// Where a hotspot leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum To {
+    /// To the card.
+    Card(u16),
+    /// To the card, remembering this one.
+    ZoomIn(u16),
+    /// Back to the card remembered.
+    Back,
+}
+
+/// A button a hotspot gives, before scenes are known.
+#[derive(Clone, Debug)]
+struct Planned {
+    index: u16,
+    rect: SourceRect,
+    hint: ButtonHint,
+    to: To,
+    guard: Vec<(ReadKey, BTreeSet<u16>)>,
+}
+
+/// What a script does when run, as far as moves go.
+enum Outcome {
+    /// It changes state: left for the lowering of actions.
+    ChangesState,
+    /// It goes to these places, each under a guard.
+    Moves(Vec<(Guard, To)>),
+}
+
+/// The buttons of one card, and what it left out.
+#[derive(Default)]
+struct CardPlan {
+    buttons: Vec<Planned>,
+    /// Whether a hotspot of the card changes state in some branch, or is a control
+    /// that the engine's handlers run.
+    mutable: bool,
+    zip: usize,
+    left_for_actions: usize,
+    never_enabled: usize,
+}
+
+/// The scene lists of a read's sources, when every one of them is reset on entering
+/// its list from outside.
+type ResetLists = Option<Vec<Vec<SceneId>>>;
+
+/// A scene: a card, and for a card zoomed into from several cards, the card it was
+/// zoomed into from.
+type SceneKey = (u16, Option<u16>);
+
+fn scene_id((card, origin): SceneKey) -> SceneId {
+    SceneId(origin.map_or(0, |o| u32::from(o) << 16) | u32::from(card))
+}
+
+/// What the stateful lowering adds to the report.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StateReport {
+    /// The IR variables.
+    pub variables: usize,
+    /// The buttons shown only when a condition holds.
+    pub guarded_buttons: usize,
+    /// The scenes with more than one still.
+    pub varying_scenes: usize,
+    /// The variants over all scenes: the stills each scene shows beyond its default.
+    pub variants: usize,
+    /// The distinct stills drawn over with parts of other images.
+    pub composited: usize,
+    /// The scenes added for cards zoomed into from several cards: one per card beyond
+    /// the first.
+    pub zoom_copies: usize,
+    /// The zip-mode hotspots of the lowered cards, which become no button.
+    pub zip_hotspots: usize,
+    /// The hotspots and switch branches of the lowered cards that change state, which
+    /// become no button yet.
+    pub left_for_actions: usize,
+    /// The hotspots of the lowered cards that are disabled and that nothing the
+    /// lowering follows enables.
+    pub never_enabled: usize,
+    /// The states of the scenes' button variables in which no button is shown, over
+    /// every combination of their values: states that only a hotspot that changes
+    /// state could leave.
+    pub dead_states: usize,
+    /// The scenes with such states, in ID order.
+    pub waiting: Vec<SceneId>,
+    /// The computed variables read at their initial value, as the lowering cannot yet
+    /// express them, with the number of places that read each.
+    pub unlowered: BTreeMap<u16, usize>,
+}
+
+/// An image resource read for a still.
+#[derive(Clone, Copy)]
+struct ImageInfo {
+    image: ImageRef,
+    hash: ContentHash,
+    size: SourceSize,
+}
+
+struct Lowerer<'a, R> {
+    stack: &'a Stack,
+    archive: &'a mut Archive<R>,
+    model: StateModel<'a>,
+    reads: BTreeMap<ReadKey, crate::state::Read>,
+    images: BTreeMap<u16, ImageInfo>,
+    stills: BTreeMap<ContentHash, Still>,
+}
+
+impl<R: Read + Seek> Lowerer<'_, R> {
+    fn read(&mut self, card: &Card, number: u16) -> (ReadKey, crate::state::Read) {
+        let key = self.model.key(card.id, number);
+        if let Some(read) = self.reads.get(&key) {
+            return (key, *read);
+        }
+        let read = self.model.read(card, number);
+        self.reads.insert(key, read);
+        (key, read)
+    }
+
+    /// A guard that a read gives one of `set`; `Some(empty)` if the read is fixed and
+    /// gives one, `None` if it is fixed and does not.
+    fn guard(&mut self, card: &Card, number: u16, set: BTreeSet<u16>) -> Guard {
+        let (key, read) = self.read(card, number);
+        match read.source {
+            crate::state::Source::Fixed(value) => set.contains(&value).then(Vec::new),
+            _ => {
+                let set: BTreeSet<u16> = set.into_iter().filter(|&v| v < read.values).collect();
+                (!set.is_empty()).then(|| vec![(key, set)])
+            }
+        }
+    }
+
+    fn image(&mut self, card: u16, id: u16) -> Result<ImageInfo, Error> {
+        if let Some(info) = self.images.get(&id) {
+            return Ok(*info);
+        }
+        let (image, hash, size) = read_still(self.archive, card, id)?;
+        let info = ImageInfo { image, hash, size };
+        self.images.insert(id, info);
+        Ok(info)
+    }
+
+    /// Where a script goes, when it changes no state.
+    fn outcome(&mut self, card: &Card, destination: u16, entries: &[ScriptEntry]) -> Outcome {
+        if entries.iter().any(|e| changes_state(&self.stack.name, e)) {
+            return Outcome::ChangesState;
+        }
+        let Some(change) = first_change(entries) else {
+            return Outcome::Moves(Vec::new());
+        };
+        let zoom = entries
+            .iter()
+            .find(|e| e.card_change().is_some())
+            .is_some_and(|e| e.opcode == Opcode::ZoomIn);
+        let exists = |c: u16| self.stack.cards.contains_key(&c);
+        let moves = match change.target {
+            CardTarget::Destination => vec![(Some(Vec::new()), destination)],
+            CardTarget::Card(to) => vec![(Some(Vec::new()), to)],
+            CardTarget::Remembered => return Outcome::Moves(vec![(Some(Vec::new()), To::Back)]),
+            CardTarget::DestinationOr {
+                variable,
+                card: other,
+            } => {
+                let (_, read) = self.read(card, variable);
+                let rest: BTreeSet<u16> = (1..read.values.max(2)).collect();
+                vec![
+                    (self.guard(card, variable, BTreeSet::from([0])), destination),
+                    (self.guard(card, variable, rest), other),
+                ]
+            }
+        };
+        Outcome::Moves(
+            moves
+                .into_iter()
+                .filter(|&(_, to)| exists(to))
+                .map(|(g, to)| (g, if zoom { To::ZoomIn(to) } else { To::Card(to) }))
+                .collect(),
+        )
+    }
+
+    /// The guard under which a hotspot is enabled, and whether it can never be.
+    fn enabled(&mut self, card: &Card, index: u16, flags: u16) -> Guard {
+        let mut on = flags & ENABLED != 0;
+        for entry in card.init.iter().flat_map(|s| &s.entries) {
+            if let Opcode::Handler(n) = entry.opcode
+                && entry.target == Some(index)
+                && let Some(&(_, _, how)) = HANDLER_ENABLES
+                    .iter()
+                    .find(|r| r.0 == self.stack.name && r.1 == n)
+            {
+                if on {
+                    return Some(Vec::new());
+                }
+                return match how {
+                    Enables::WhenSet(var) => {
+                        let (_, read) = self.read(card, var);
+                        self.guard(card, var, (1..read.values.max(2)).collect())
+                    }
+                    Enables::InRange(var) => {
+                        let low = entry.args.first().copied().unwrap_or(0);
+                        let high = entry.args.get(1).copied().unwrap_or(low);
+                        self.guard(card, var, (low..=high).collect())
+                    }
+                };
+            }
+            if let Some(effect) = switch_effect(entry, index, None) {
+                on = effect.apply(on);
+            }
+        }
+        // Scripts on the card that switch the hotspot, and the variable each sets.
+        let mut switches = Vec::new();
+        for hotspot in &card.hotspots {
+            let Ok(action) = &hotspot.action else {
+                continue;
+            };
+            for script in action.scripts() {
+                let effects: Vec<SwitchEffect> = script
+                    .entries
+                    .iter()
+                    .filter_map(|e| switch_effect(e, index, Some(hotspot.index())))
+                    .collect();
+                if let Some(&effect) = effects.last() {
+                    let set = script
+                        .entries
+                        .iter()
+                        .find(|e| e.opcode == Opcode::SetVariable)
+                        .and_then(|e| Some((e.var, *e.args.first()?)));
+                    switches.push((effect, set));
+                }
+            }
+        }
+        if switches.is_empty() {
+            return on.then(Vec::new);
+        }
+        let variable = switches[0].1.map(|(v, _)| v);
+        let tied = variable.is_some()
+            && switches
+                .iter()
+                .all(|(e, set)| *e != SwitchEffect::Toggle && set.map(|(v, _)| v) == variable);
+        let Some(variable) = variable.filter(|_| tied) else {
+            return on.then(Vec::new);
+        };
+        let (_, read) = self.read(card, variable);
+        let value_of = |effect| {
+            switches
+                .iter()
+                .filter(move |(e, _)| *e == effect)
+                .filter_map(|(_, set)| set.map(|(_, k)| k))
+        };
+        let set: BTreeSet<u16> = if on {
+            let off: BTreeSet<u16> = value_of(SwitchEffect::Off).collect();
+            (0..read.values).filter(|v| !off.contains(v)).collect()
+        } else {
+            value_of(SwitchEffect::On).collect()
+        };
+        self.guard(card, variable, set)
+    }
+
+    /// The buttons a card's hotspots give.
+    fn plan(&mut self, card: &Card) -> CardPlan {
+        let mut plan = CardPlan::default();
+        for hotspot in &card.hotspots {
+            let record = &hotspot.record;
+            if let Ok(action) = &hotspot.action
+                && record.flags & ZIP_MODE == 0
+                && (HANDLER_KINDS.contains(&record.kind)
+                    || matches!(action, HotspotAction::Words(_))
+                    || action
+                        .scripts()
+                        .iter()
+                        .any(|s| s.entries.iter().any(|e| changes_state(&self.stack.name, e))))
+            {
+                plan.mutable = true;
+            }
+            if record.flags & ZIP_MODE != 0 {
+                plan.zip += 1;
+                continue;
+            }
+            let Ok(action) = &hotspot.action else {
+                continue;
+            };
+            if HANDLER_KINDS.contains(&record.kind) {
+                plan.left_for_actions += 1;
+                continue;
+            }
+            let moves: Vec<(Guard, To)> = match action {
+                HotspotAction::None => record
+                    .go_to_card()
+                    .filter(|to| self.stack.cards.contains_key(to))
+                    .map(|to| (Some(Vec::new()), To::Card(to)))
+                    .into_iter()
+                    .collect(),
+                HotspotAction::Script(_) | HotspotAction::Movie { .. } => {
+                    match self.outcome(card, record.destination, entries(action)) {
+                        Outcome::ChangesState => {
+                            plan.left_for_actions += 1;
+                            continue;
+                        }
+                        Outcome::Moves(moves) => moves,
+                    }
+                }
+                HotspotAction::Switch {
+                    variable, branches, ..
+                } => {
+                    if *variable == NO_VARIABLE {
+                        match branches.as_slice() {
+                            [only] => match self.outcome(card, record.destination, entries(only)) {
+                                Outcome::ChangesState => {
+                                    plan.left_for_actions += 1;
+                                    continue;
+                                }
+                                Outcome::Moves(moves) => moves,
+                            },
+                            _ => continue,
+                        }
+                    } else {
+                        let (_, read) = self.read(card, *variable);
+                        let mut by_to: BTreeMap<To, (Guard, BTreeSet<u16>)> = BTreeMap::new();
+                        let mut changes = false;
+                        for value in read.domain() {
+                            let branch = if branches.len() == 1 {
+                                (value != 0).then(|| &branches[0])
+                            } else {
+                                branches.get(usize::from(value))
+                            };
+                            let Some(branch) = branch else { continue };
+                            match self.outcome(card, record.destination, entries(branch)) {
+                                Outcome::ChangesState => changes = true,
+                                Outcome::Moves(moves) => {
+                                    for (guard, to) in moves {
+                                        let slot = by_to
+                                            .entry(to)
+                                            .or_insert_with(|| (guard.clone(), BTreeSet::new()));
+                                        slot.1.insert(value);
+                                    }
+                                }
+                            }
+                        }
+                        if changes {
+                            plan.left_for_actions += 1;
+                        }
+                        let mut moves = Vec::new();
+                        for (to, (inner, values)) in by_to {
+                            let outer = self.guard(card, *variable, values);
+                            moves.push((and(&outer, &inner), to));
+                        }
+                        moves
+                    }
+                }
+                HotspotAction::Words(_) => {
+                    plan.left_for_actions += 1;
+                    continue;
+                }
+            };
+            if moves.is_empty() {
+                continue;
+            }
+            let enabled = self.enabled(card, hotspot.index(), record.flags);
+            if enabled.is_none() {
+                plan.never_enabled += 1;
+                continue;
+            }
+            let hint = hint(hotspot.cursor.as_ref().and_then(default_cursor));
+            for (guard, to) in moves {
+                if let Some(guard) = and(&enabled, &guard) {
+                    plan.buttons.push(Planned {
+                        index: hotspot.index(),
+                        rect: source_rect(record.rect),
+                        hint,
+                        to,
+                        guard,
+                    });
+                }
+            }
+        }
+        plan
+    }
+}
+
+/// What a script entry does to whether hotspot `index` is enabled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SwitchEffect {
+    On,
+    Off,
+    Toggle,
+}
+
+impl SwitchEffect {
+    fn apply(self, on: bool) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Toggle => !on,
+        }
+    }
+}
+
+/// The effect of `entry` on hotspot `index`, if it switches it; `owner` is the hotspot
+/// whose script the entry is in, which `0xFFFF` stands for.
+fn switch_effect(entry: &ScriptEntry, index: u16, owner: Option<u16>) -> Option<SwitchEffect> {
+    let effect = match entry.opcode {
+        Opcode::EnableHotspots => SwitchEffect::On,
+        Opcode::DisableHotspots => SwitchEffect::Off,
+        Opcode::ToggleHotspots => SwitchEffect::Toggle,
+        _ => return None,
+    };
+    let count = usize::from(*entry.args.first()?);
+    entry
+        .args
+        .iter()
+        .skip(1)
+        .take(count)
+        .any(|&t| (if t == THIS_HOTSPOT { owner } else { Some(t) }) == Some(index))
+        .then_some(effect)
+}
+
+/// One entry of an image list: the image and, if given, the part of it, counted from
+/// the image's bottom row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ListEntry {
+    image: u16,
+    rect: Option<[i16; 4]>,
+}
+
+/// The variable and entries of the image list that starts `rest`.
+fn image_list(rest: &[u16]) -> Option<(u16, Vec<ListEntry>)> {
+    let var = *rest.first()?;
+    let count = *rest.get(1)?;
+    let mut at = 2;
+    let mut list = Vec::new();
+    for _ in 0..count {
+        let image = *rest.get(at)?;
+        let left = *rest.get(at + 1)?;
+        if left == 0xFFFF {
+            list.push(ListEntry { image, rect: None });
+            at += 2;
+        } else {
+            let w = |i: usize| rest.get(at + 1 + i).map(|&v| v as i16);
+            list.push(ListEntry {
+                image,
+                rect: Some([w(0)?, w(1)?, w(2)?, w(3)?]),
+            });
+            at += 5;
+        }
+    }
+    Some((var, list))
+}
+
+/// A place of a card that depends on a read: the image block, or a drawn image list.
+enum LookPlace {
+    Base {
+        number: u16,
+        images: Vec<u16>,
+    },
+    List {
+        number: Option<u16>,
+        entries: Vec<ListEntry>,
+        at: SourceRect,
+    },
+}
+
+/// A dimension over which a card's looks are tried: one read, or one stored value that
+/// several reads are worked out from.
+#[derive(Clone, Copy, Debug)]
+enum FactorDim {
+    Read(usize),
+    Var(VariableId),
+}
+
+/// The most combinations of stored values over which reads that share them are tried
+/// together.
+const MAX_JOINT: usize = 1 << 12;
+
+/// The stills of a card: the default, the variants and the size of every one.
+struct CardLooks {
+    still: ContentHash,
+    variants: Vec<(Condition, ContentHash)>,
+    size: SourceSize,
+}
+
+impl<R: Read + Seek> Lowerer<'_, R> {
+    /// The looks a card's state can give it.
+    fn looks(&mut self, card: &Card) -> Result<CardLooks, Error> {
+        let default_image = card.default_image().ok_or(Error::NoImage(card.id))?;
+        let mut places = Vec::new();
+        if let CardImage::Conditional { variable, images } = &card.view.image {
+            places.push(LookPlace::Base {
+                number: *variable,
+                images: images.clone(),
+            });
+        }
+        for hotspot in &card.hotspots {
+            if let Ok(HotspotAction::Switch { rest, .. }) = &hotspot.action
+                && IMAGE_SWITCH_KINDS.contains(&hotspot.record.kind)
+                && hotspot.record.flags & DRAWS_IMAGES != 0
+                && let Some((var, entries)) = image_list(rest)
+                && !entries.is_empty()
+            {
+                places.push(LookPlace::List {
+                    number: (var != NO_VARIABLE).then_some(var),
+                    entries,
+                    at: source_rect(hotspot.record.rect),
+                });
+            }
+        }
+        // The reads, in order of first use, that are not fixed.
+        let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();
+        let mut place_values: Vec<Option<usize>> = Vec::new();
+        let mut fixed: Vec<u16> = Vec::new();
+        for place in &places {
+            let number = match place {
+                LookPlace::Base { number, .. } => Some(*number),
+                LookPlace::List { number, .. } => *number,
+            };
+            let Some(number) = number else {
+                place_values.push(None);
+                fixed.push(1);
+                continue;
+            };
+            let (key, read) = self.read(card, number);
+            if let crate::state::Source::Fixed(value) = read.source {
+                place_values.push(None);
+                fixed.push(value);
+                continue;
+            }
+            let at = match dims.iter().position(|(k, _)| *k == key) {
+                Some(at) => at,
+                None => {
+                    dims.push((key, read));
+                    dims.len() - 1
+                }
+            };
+            place_values.push(Some(at));
+            fixed.push(0);
+        }
+        // Reads that share stored state are tried together, over that state, when it is
+        // small enough and each of them can be worked out from it; otherwise each read
+        // is tried on its own, as if they were independent.
+        let sources: Vec<BTreeSet<VariableId>> = dims
+            .iter()
+            .map(|(_, r)| self.model.sources_of(r).into_iter().collect())
+            .collect();
+        let mut groups: Vec<(BTreeSet<VariableId>, Vec<usize>)> = Vec::new();
+        for (i, s) in sources.iter().enumerate() {
+            let mut merged = (s.clone(), vec![i]);
+            groups.retain(|(k, members)| {
+                if k.is_disjoint(&merged.0) {
+                    true
+                } else {
+                    merged.0.extend(k.iter().copied());
+                    merged.1.extend(members.iter().copied());
+                    false
+                }
+            });
+            groups.push(merged);
+        }
+        groups.sort_by_key(|(_, members)| members.iter().copied().min());
+        let mut factor_dims: Vec<FactorDim> = Vec::new();
+        let mut read_dim: Vec<Option<usize>> = vec![None; dims.len()];
+        for (vars, mut members) in groups {
+            members.sort_unstable();
+            let joint = vars.iter().fold(1usize, |n, &id| {
+                n.saturating_mul(self.model.range(id).0.into())
+            });
+            let evaluable = members
+                .iter()
+                .all(|&i| self.model.eval(&dims[i].1, &|_| 0).is_some());
+            if members.len() > 1 && evaluable && joint <= MAX_JOINT {
+                factor_dims.extend(vars.into_iter().map(FactorDim::Var));
+            } else {
+                for i in members {
+                    read_dim[i] = Some(factor_dims.len());
+                    factor_dims.push(FactorDim::Read(i));
+                }
+            }
+        }
+        let domains: Vec<Vec<u16>> = factor_dims
+            .iter()
+            .map(|d| match *d {
+                FactorDim::Read(i) => dims[i].1.domain(),
+                FactorDim::Var(id) => (0..self.model.range(id).0).collect(),
+            })
+            .collect();
+        let combinations = domains
+            .iter()
+            .fold(1usize, |n, d| n.saturating_mul(d.len()));
+        if combinations > MAX_STATES {
+            return Err(Error::TooManyStates {
+                card: card.id,
+                combinations,
+            });
+        }
+        let initial: Vec<u16> = factor_dims
+            .iter()
+            .zip(&domains)
+            .map(|(d, domain)| {
+                let initial = match *d {
+                    FactorDim::Read(i) => dims[i].1.initial,
+                    FactorDim::Var(id) => self.model.range(id).1,
+                };
+                if domain.contains(&initial) {
+                    initial
+                } else {
+                    domain[0]
+                }
+            })
+            .collect();
+        let mut by_still: Vec<(ContentHash, BTreeSet<Vec<u16>>)> = Vec::new();
+        let mut size = None;
+        let mut default = None;
+        for combination in product(&domains) {
+            let read_value = |r: usize| match read_dim[r] {
+                Some(d) => combination[d],
+                None => {
+                    let var = |id: VariableId| {
+                        let d = factor_dims
+                            .iter()
+                            .position(|f| matches!(f, FactorDim::Var(v) if *v == id))
+                            .expect("a source of the group");
+                        combination[d]
+                    };
+                    self.model
+                        .eval(&dims[r].1, &var)
+                        .expect("an evaluable read")
+                }
+            };
+            let values: Vec<u16> = (0..places.len())
+                .map(|i| match place_values[i] {
+                    Some(r) => read_value(r),
+                    None => fixed[i],
+                })
+                .collect();
+            let value = |i: usize| values[i];
+            let mut base = default_image;
+            let mut layers = Vec::new();
+            for (i, place) in places.iter().enumerate() {
+                match place {
+                    LookPlace::Base { images, .. } => {
+                        if let Some(&id) = images.get(usize::from(value(i))) {
+                            base = id;
+                        }
+                    }
+                    LookPlace::List { entries, at, .. } => {
+                        let v = value(i);
+                        let entry = if entries.len() == 1 {
+                            (v != 0).then_some(entries[0])
+                        } else {
+                            entries.get(usize::from(v)).copied()
+                        };
+                        if let Some(entry) = entry {
+                            layers.push((entry, *at));
+                        }
+                    }
+                }
+            }
+            let (hash, still_size) = self.still(card.id, base, &layers)?;
+            match size {
+                None => size = Some(still_size),
+                Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),
+                Some(_) => {}
+            }
+            if combination == initial {
+                default = Some(hash);
+            }
+            match by_still.iter_mut().find(|(h, _)| *h == hash) {
+                Some((_, rows)) => {
+                    rows.insert(combination);
+                }
+                None => by_still.push((hash, BTreeSet::from([combination]))),
+            }
+        }
+        let still = default.expect("the initial state is one of the combinations");
+        let mut variants = Vec::new();
+        for (hash, rows) in by_still {
+            if hash == still {
+                continue;
+            }
+            let leaf = |d: usize, set: &BTreeSet<u16>| match factor_dims[d] {
+                FactorDim::Read(i) => self.model.condition(&dims[i].1, set),
+                FactorDim::Var(id) => in_set(id, self.model.range(id).0, set),
+            };
+            if let Tri::When(when) = factor(&domains, &rows, &leaf) {
+                variants.push((when, hash));
+            }
+        }
+        Ok(CardLooks {
+            still,
+            variants,
+            size: size.expect("at least one combination"),
+        })
+    }
+
+    /// The still of image `base` with the image list entries drawn over it, its hash
+    /// and its size.
+    fn still(
+        &mut self,
+        card: u16,
+        base: u16,
+        entries: &[(ListEntry, SourceRect)],
+    ) -> Result<(ContentHash, SourceSize), Error> {
+        let base_info = self.image(card, base)?;
+        let mut layers = Vec::new();
+        let mut text = format!("still\n{}\n", base_info.hash);
+        for &(entry, at) in entries {
+            if entry.image == NO_IMAGE {
+                continue;
+            }
+            let id = if entry.image == CARD_IMAGE {
+                base
+            } else {
+                entry.image
+            };
+            let info = self.image(card, id)?;
+            let height = i32::try_from(info.size.height).unwrap_or(i32::MAX);
+            let source = match entry.rect {
+                Some([left, top, right, bottom]) => SourceRect {
+                    left: left.into(),
+                    top: height - i32::from(bottom),
+                    right: right.into(),
+                    bottom: height - i32::from(top),
+                },
+                None => at,
+            };
+            if id == base && source == at {
+                continue;
+            }
+            text.push_str(&format!(
+                "{} {} {} {} {} {} {} {} {}\n",
+                info.hash,
+                source.left,
+                source.top,
+                source.right,
+                source.bottom,
+                at.left,
+                at.top,
+                at.right,
+                at.bottom
+            ));
+            layers.push(StillLayer {
+                image: info.image,
+                source,
+                at,
+            });
+        }
+        let hash = if layers.is_empty() {
+            base_info.hash
+        } else {
+            ContentHash(Digest::of_bytes(text.as_bytes()).0)
+        };
+        self.stills.entry(hash).or_insert(Still {
+            base: base_info.image,
+            layers,
+        });
+        Ok((hash, base_info.size))
+    }
+}
+
+/// Every combination of one value from each domain, the last domain changing fastest.
+fn product(domains: &[Vec<u16>]) -> Vec<Vec<u16>> {
+    let mut out = vec![Vec::new()];
+    for domain in domains {
+        out = out
+            .into_iter()
+            .flat_map(|prefix| {
+                domain.iter().map(move |&v| {
+                    let mut next = prefix.clone();
+                    next.push(v);
+                    next
+                })
+            })
+            .collect();
+    }
+    out
+}
+
+/// A scene's buttons, resolved to scenes, before the dead states are taken out.
+struct SceneButton {
+    planned: Planned,
+    target: usize,
+}
+
+/// Lowers the stack to an IR disc with state, reading each still's images from
+/// `archive`, the stack's archive.
+///
+/// Every card reachable from the start card, in any state, becomes a scene; a card
+/// zoomed into from several cards becomes one scene per card it is zoomed into from.
+/// A scene's default still is its look in the state a new game starts in; each other
+/// look its state can give it is a variant. Every hotspot that goes to a card in some
+/// state becomes a button per card it goes to, shown only in those states. Hotspots
+/// that change state, zip-mode hotspots and hotspots that are never enabled become no
+/// button. Scenes and buttons are then taken out where no way on is left, over every
+/// state of the variables the buttons read.
+///
+/// Scene IDs are card IDs, with the card zoomed into from in the upper 16 bits for the
+/// copies of a zoomed card; button IDs are the hotspot's position in the card's `RLST`,
+/// plus [`BUTTON_ID_STEP`] for each further card the same hotspot goes to.
+///
+/// Fails as [`lower_stack`](crate::lower_stack) does, and if a card's look or a
+/// scene's buttons read more than [`MAX_STATES`] combinations of values, or a card's
+/// stills differ in size.
+pub fn lower_stack_with_state<R: Read + Seek>(
+    stack: &Stack,
+    graph: &NavGraph,
+    archive: &mut Archive<R>,
+) -> Result<Lowering, Error> {
+    let mut lowerer = Lowerer {
+        stack,
+        archive,
+        model: StateModel::new(stack),
+        reads: BTreeMap::new(),
+        images: BTreeMap::new(),
+        stills: BTreeMap::new(),
+    };
+
+    // The cards reachable in some state, and their buttons.
+    let mut plans: BTreeMap<u16, CardPlan> = BTreeMap::new();
+    let mut queue = VecDeque::from([graph.start]);
+    while let Some(id) = queue.pop_front() {
+        if plans.contains_key(&id) {
+            continue;
+        }
+        let plan = lowerer.plan(&stack.cards[&id]);
+        for button in &plan.buttons {
+            if let To::Card(to) | To::ZoomIn(to) = button.to
+                && !plans.contains_key(&to)
+            {
+                queue.push_back(to);
+            }
+        }
+        plans.insert(id, plan);
+    }
+
+    // The cards each card is zoomed into from.
+    let mut origins: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
+    for (&card, plan) in &plans {
+        for button in &plan.buttons {
+            if let To::ZoomIn(to) = button.to {
+                origins.entry(to).or_default().insert(card);
+            }
+        }
+    }
+    let all_sources = zoom_sources(stack);
+    let copied = |card: u16| origins.get(&card).is_some_and(|o| o.len() > 1);
+    let keys: Vec<SceneKey> = plans
+        .keys()
+        .flat_map(|&card| {
+            if copied(card) {
+                origins[&card].iter().map(|&o| (card, Some(o))).collect()
+            } else {
+                vec![(card, None)]
+            }
+        })
+        .collect();
+    let position: BTreeMap<SceneKey, usize> =
+        keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
+    let default_key = |card: u16| -> SceneKey {
+        if copied(card) {
+            (card, origins[&card].first().copied())
+        } else {
+            (card, None)
+        }
+    };
+    let mut buttons: Vec<Vec<SceneButton>> = Vec::new();
+    for &(card, origin) in &keys {
+        let mut list = Vec::new();
+        for planned in &plans[&card].buttons {
+            let target = match planned.to {
+                To::Card(to) => Some(default_key(to)),
+                To::ZoomIn(to) => Some(if copied(to) {
+                    (to, Some(card))
+                } else {
+                    (to, None)
+                }),
+                To::Back => origin
+                    .or_else(|| origins.get(&card).and_then(|o| o.first().copied()))
+                    .or_else(|| {
+                        all_sources
+                            .get(&card)?
+                            .iter()
+                            .copied()
+                            .find(|s| plans.contains_key(s))
+                    })
+                    .map(default_key),
+            };
+            if let Some(target) = target.and_then(|k| position.get(&k)) {
+                list.push(SceneButton {
+                    planned: planned.clone(),
+                    target: *target,
+                });
+            }
+        }
+        buttons.push(list);
+    }
+
+    // The life of each variable, for telling when a move resets it.
+    let index = VariableIndex::build(stack);
+    let mut scenes_of: BTreeMap<u16, Vec<SceneId>> = BTreeMap::new();
+    for &key in &keys {
+        scenes_of.entry(key.0).or_default().push(scene_id(key));
+    }
+    let every_variable: BTreeSet<_> = lowerer
+        .reads
+        .values()
+        .flat_map(|r| lowerer.model.sources_of(r))
+        .collect();
+    let lives: BTreeMap<_, _> = lowerer
+        .model
+        .variables(&every_variable, &scenes_of, &index)
+        .into_iter()
+        .map(|v| (v.id, v))
+        .collect();
+
+    // The variables each scene's buttons read, and their states.
+    let dims: Vec<Vec<ReadKey>> = buttons
+        .iter()
+        .map(|list| {
+            let mut keys: Vec<ReadKey> = Vec::new();
+            for b in list {
+                for (k, _) in &b.planned.guard {
+                    if !keys.contains(k) {
+                        keys.push(*k);
+                    }
+                }
+            }
+            keys
+        })
+        .collect();
+    let domains: Vec<Vec<Vec<u16>>> = dims
+        .iter()
+        .map(|keys| keys.iter().map(|k| lowerer.reads[k].domain()).collect())
+        .collect();
+    for (i, d) in domains.iter().enumerate() {
+        let combinations = d.iter().fold(1usize, |n, d| n.saturating_mul(d.len()));
+        if combinations > MAX_STATES {
+            return Err(Error::TooManyStates {
+                card: keys[i].0,
+                combinations,
+            });
+        }
+    }
+    let states: Vec<Vec<Vec<u16>>> = domains.iter().map(|d| product(d)).collect();
+    let shown = |scene: usize, b: &SceneButton, state: &[u16]| {
+        b.planned.guard.iter().all(|(k, set)| {
+            let d = dims[scene].iter().position(|x| x == k).expect("a dim");
+            set.contains(&state[d])
+        })
+    };
+    // For each read, its initial value and the scene lists of its sources when every
+    // source is reset on entering its list from outside.
+    let read_info: BTreeMap<ReadKey, (u16, ResetLists)> = lowerer
+        .reads
+        .iter()
+        .map(|(key, read)| {
+            let sources = lowerer.model.sources_of(read);
+            let lists: Option<Vec<Vec<SceneId>>> = sources
+                .iter()
+                .map(|id| match &lives[id].life {
+                    Life::Local(list) => Some(list.clone()),
+                    _ => None,
+                })
+                .collect();
+            let lists = lists.filter(|l| !l.is_empty());
+            (*key, (read.initial, lists))
+        })
+        .collect();
+    // Whether a read is reset to its initial value by a move from one scene to another.
+    let reset = |key: &ReadKey, from: usize, to: usize| {
+        read_info[key].1.as_ref().is_some_and(|lists| {
+            lists.iter().all(|list| {
+                list.contains(&scene_id(keys[to])) && !list.contains(&scene_id(keys[from]))
+            })
+        })
+    };
+    // The states of the target a move from a state of a scene can arrive in.
+    let arrivals = |from: usize, state: &[u16], to: usize| -> Vec<usize> {
+        states[to]
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| {
+                dims[to].iter().zip(target.iter()).all(|(k, &v)| {
+                    if reset(k, from, to) {
+                        v == read_info[k].0
+                    } else if let Some(d) = dims[from].iter().position(|x| x == k) {
+                        v == state[d]
+                    } else {
+                        true
+                    }
+                })
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    // A scene with hotspots that change state is taken to be able to reach every state
+    // of its buttons' variables by them, as long as one state has a way on.
+    let mutable: Vec<bool> = keys.iter().map(|(card, _)| plans[card].mutable).collect();
+    let mut live: Vec<BTreeSet<usize>> = states.iter().map(|s| (0..s.len()).collect()).collect();
+    loop {
+        let mut changed = false;
+        for scene in 0..keys.len() {
+            let mut dead: Vec<usize> = live[scene]
+                .iter()
+                .copied()
+                .filter(|&s| {
+                    let state = &states[scene][s];
+                    !buttons[scene].iter().any(|b| {
+                        shown(scene, b, state)
+                            && arrivals(scene, state, b.target)
+                                .iter()
+                                .any(|t| live[b.target].contains(t))
+                    })
+                })
+                .collect();
+            if mutable[scene] && dead.len() < live[scene].len() {
+                dead.clear();
+            }
+            for s in dead {
+                live[scene].remove(&s);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // The scenes reached from the start in a live state.
+    let start = position[&default_key(graph.start)];
+    let initial: Vec<u16> = dims[start]
+        .iter()
+        .map(|k| lowerer.reads[k].initial)
+        .collect();
+    let first = states[start]
+        .iter()
+        .position(|s| *s == initial)
+        .filter(|s| live[start].contains(s))
+        .ok_or(Error::DeadStart(graph.start))?;
+    let mut reached: BTreeSet<(usize, usize)> = BTreeSet::from([(start, first)]);
+    let mut queue = VecDeque::from([(start, first)]);
+    while let Some((scene, s)) = queue.pop_front() {
+        if mutable[scene] {
+            for &other in &live[scene] {
+                if reached.insert((scene, other)) {
+                    queue.push_back((scene, other));
+                }
+            }
+        }
+        let state = &states[scene][s];
+        for b in &buttons[scene] {
+            if !shown(scene, b, state) {
+                continue;
+            }
+            for t in arrivals(scene, state, b.target) {
+                if live[b.target].contains(&t) && reached.insert((b.target, t)) {
+                    queue.push_back((b.target, t));
+                }
+            }
+        }
+    }
+    let kept: BTreeSet<usize> = reached.iter().map(|&(s, _)| s).collect();
+
+    // The disc.
+    let mut scenes = Vec::new();
+    let mut looks: BTreeMap<u16, CardLooks> = BTreeMap::new();
+    let mut lowered_cards = BTreeSet::new();
+    let mut report_state = StateReport::default();
+    let mut max_buttons = 0;
+    let mut button_count = 0;
+    let mut lowered_buttons: BTreeSet<(u16, u16)> = BTreeSet::new();
+    for &scene in &kept {
+        let card_id = keys[scene].0;
+        if let std::collections::btree_map::Entry::Vacant(entry) = looks.entry(card_id) {
+            entry.insert(lowerer.looks(&stack.cards[&card_id])?);
+        }
+    }
+    for &scene in &kept {
+        let (card_id, origin) = keys[scene];
+        let look = &looks[&card_id];
+        let mut list = Vec::new();
+        let mut used_ids: BTreeMap<u16, u32> = BTreeMap::new();
+        let mut with_button: BTreeSet<Vec<u16>> = BTreeSet::new();
+        for b in &buttons[scene] {
+            if !kept.contains(&b.target) {
+                continue;
+            }
+            let rows: BTreeSet<Vec<u16>> = states[scene]
+                .iter()
+                .filter(|state| {
+                    shown(scene, b, state)
+                        && arrivals(scene, state, b.target)
+                            .iter()
+                            .any(|t| live[b.target].contains(t))
+                })
+                .cloned()
+                .collect();
+            let leaf = |d: usize, set: &BTreeSet<u16>| {
+                lowerer
+                    .model
+                    .condition(&lowerer.reads[&dims[scene][d]], set)
+            };
+            with_button.extend(rows.iter().cloned());
+            let when = match factor(&domains[scene], &rows, &leaf) {
+                Tri::Never => continue,
+                Tri::Always => None,
+                Tri::When(c) => Some(c),
+            };
+            let n = used_ids.entry(b.planned.index).or_insert(0);
+            let id = ButtonId(u32::from(b.planned.index) + *n * BUTTON_ID_STEP);
+            *n += 1;
+            report_state.guarded_buttons += usize::from(when.is_some());
+            lowered_buttons.insert((card_id, b.planned.index));
+            list.push(Button {
+                id,
+                rect: b.planned.rect,
+                action: Action::go_to(scene_id(keys[b.target])),
+                hint: b.planned.hint,
+                when,
+            });
+        }
+        if used_ids.len() > MAX_BUTTONS {
+            return Err(Error::TooManyButtons {
+                card: card_id,
+                buttons: used_ids.len(),
+            });
+        }
+        let dead = states[scene].len() - with_button.len();
+        if dead > 0 {
+            report_state.dead_states += dead;
+            report_state.waiting.push(scene_id(keys[scene]));
+        }
+        max_buttons = max_buttons.max(used_ids.len());
+        button_count += list.len();
+        if origin.is_some() && origins[&card_id].first() != origin.as_ref() {
+            report_state.zoom_copies += 1;
+        }
+        if lowered_cards.insert(card_id) {
+            let plan = &plans[&card_id];
+            report_state.zip_hotspots += plan.zip;
+            report_state.left_for_actions += plan.left_for_actions;
+            report_state.never_enabled += plan.never_enabled;
+        }
+        let media = |hash| MediaRef {
+            hash,
+            kind: MediaKind::Still,
+        };
+        if !look.variants.is_empty() {
+            report_state.varying_scenes += 1;
+        }
+        report_state.variants += look.variants.len();
+        scenes.push(Scene {
+            id: scene_id(keys[scene]),
+            still: media(look.still),
+            variants: look
+                .variants
+                .iter()
+                .map(|(when, hash)| Variant {
+                    when: when.clone(),
+                    still: media(*hash),
+                })
+                .collect(),
+            on_enter: Vec::new(),
+            buttons: list,
+            source_size: look.size,
+        });
+    }
+
+    let mut used = BTreeSet::new();
+    for scene in &scenes {
+        for v in &scene.variants {
+            v.when.variables(&mut used);
+        }
+        for b in &scene.buttons {
+            if let Some(c) = &b.when {
+                c.variables(&mut used);
+            }
+        }
+    }
+    let mut kept_scenes_of: BTreeMap<u16, Vec<SceneId>> = BTreeMap::new();
+    for &scene in &kept {
+        kept_scenes_of
+            .entry(keys[scene].0)
+            .or_default()
+            .push(scene_id(keys[scene]));
+    }
+    let variables = lowerer.model.variables(&used, &kept_scenes_of, &index);
+
+    let mut dropped: BTreeMap<HotspotClass, usize> =
+        HotspotClass::ALL.iter().map(|&c| (c, 0)).collect();
+    for hotspot in &graph.hotspots {
+        if lowered_cards.contains(&hotspot.card)
+            && !lowered_buttons.contains(&(hotspot.card, hotspot.index))
+        {
+            *dropped.entry(hotspot.class).or_default() += 1;
+        }
+    }
+    let dead_ends: Vec<u16> = plans
+        .keys()
+        .copied()
+        .filter(|c| !lowered_cards.contains(c))
+        .collect();
+    let used_stills: BTreeSet<ContentHash> = scenes
+        .iter()
+        .flat_map(|s| std::iter::once(s.still.hash).chain(s.variants.iter().map(|v| v.still.hash)))
+        .collect();
+    let stills: BTreeMap<ContentHash, Still> = lowerer
+        .stills
+        .into_iter()
+        .filter(|(h, _)| used_stills.contains(h))
+        .collect();
+    report_state.variables = variables.len();
+    report_state.waiting.sort_unstable();
+    report_state.composited = stills.values().filter(|s| !s.layers.is_empty()).count();
+    report_state.unlowered = lowerer.model.unlowered;
+    let report = Report {
+        stack: graph.stack.clone(),
+        start: graph.start,
+        scenes: scenes.len(),
+        buttons: button_count,
+        max_buttons,
+        dropped,
+        dead_ends,
+        state: Some(report_state),
+    };
+    let mut disc = Disc {
+        scenes,
+        entry: scene_id(keys[start]),
+        variables,
+    };
+    disc.sort_by_id();
+    Ok(Lowering {
+        disc,
+        stills,
+        report,
+    })
+}

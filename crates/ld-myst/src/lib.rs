@@ -7,7 +7,10 @@
 //! start card ([`start_card`]). [`NavGraph::to_json`] and [`NavGraph::to_dot`] write it
 //! out for checking by eye. [`lower_stack`] lowers the cards reachable from the start
 //! card to an IR [`Disc`](ld_ir::Disc) of stills and buttons, with a [`Report`] of what
-//! it left out. [`VariableIndex`] lists every place the stack's data names a game
+//! it left out. [`lower_stack_with_state`] lowers it with the game's state instead: a
+//! still for each look a card's state can give it, composited from the card's image
+//! lists where needed ([`Still`]), and buttons shown only in the states where their
+//! hotspot leads somewhere. [`VariableIndex`] lists every place the stack's data names a game
 //! variable, and whether it reads or writes it. [`HandlerIndex`] lists every place it calls
 //! one of the engine's age handlers. [`catalogue`] gives, for every variable of every age
 //! and the state the engine keeps itself, its range, initial value and how long it lives.
@@ -19,9 +22,11 @@ mod checkpoints;
 mod error;
 mod handlers;
 mod lower;
+mod lower_state;
 mod nav;
 mod output;
 mod stack;
+mod state;
 mod variables;
 mod variants;
 
@@ -30,6 +35,7 @@ pub use checkpoints::Checkpoints;
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, lower_stack};
+pub use lower_state::{BUTTON_ID_STEP, MAX_STATES, StateReport, lower_stack_with_state};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
 pub use variables::{Access, Place, ScriptPlace, Summary, Use, VariableIndex};

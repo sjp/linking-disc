@@ -1,0 +1,722 @@
+//! How the lowering reads game state: which IR variable holds each stored value of the
+//! catalogue, and how a read of a catalogue number on a card becomes a condition on
+//! those variables. `docs/lowering.md` (Lowering state) describes the rules.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariable, VariableId};
+
+use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
+use crate::{Card, Kind, Life, Stack, VariableIndex, lookup};
+
+/// The value of the ending (var 106) once Atrus has come back and the books are gone.
+const BOOKS_GONE: u16 = 4;
+/// The ending.
+const ENDING: u16 = 106;
+/// The page held.
+const HELD_PAGE: u16 = 1000;
+/// The red and blue books' pages, one bit per page.
+const RED_PAGES: u16 = 1001;
+const BLUE_PAGES: u16 = 1002;
+/// Myst Island's courtyard boxes, one bit per box.
+const COURTYARD_BOXES: u16 = 1107;
+
+/// How the engine computes a computed variable from stored state, for those the
+/// lowering can express. The others are read at their initial value.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Formula {
+    /// A function of a few stored values, small enough to try every combination.
+    Table {
+        sources: &'static [u16],
+        eval: fn(&[u16]) -> u16,
+    },
+    /// 1 while a page is in its place: the books are not gone, the page is not in its
+    /// book (`mask` of `book`) and not held (`page`).
+    PagePresent { book: u16, mask: u16, page: u16 },
+    /// A courtyard box: 0 while the card's scratch value is 0 (the box not shown),
+    /// else 1 shut or 2 open, by the box's bit of the boxes' state.
+    CourtyardBox { mask: u16 },
+}
+
+/// The formulas, by archive and number. Page numbers of the held page: 1 to 6 the blue
+/// pages and 7 to 12 the red ones, library first; bit 0 of a book is the library page
+/// and bit 5 the fireplace page.
+fn formula(stack: &str, number: u16) -> Option<Formula> {
+    let table = |sources, eval| Some(Formula::Table { sources, eval });
+    match (stack, number) {
+        // The library's stair picture: the bookcase open or shut, before and after the
+        // books are gone.
+        ("myst", 1) => table(&[0, ENDING], |s| match (s[1] == BOOKS_GONE, s[0] == 1) {
+            (false, shut) => u16::from(!shut),
+            (true, true) => 2,
+            (true, false) => 3,
+        }),
+        ("myst", 24) => Some(Formula::PagePresent {
+            book: BLUE_PAGES,
+            mask: 1 << 5,
+            page: 6,
+        }),
+        ("myst", 25) => Some(Formula::PagePresent {
+            book: RED_PAGES,
+            mask: 1 << 5,
+            page: 12,
+        }),
+        ("myst", n @ 26..=33) => Some(Formula::CourtyardBox {
+            mask: 1 << (n - 26),
+        }),
+        // The clock tower's control wheels: the hour and the minute step, each modulo 3.
+        ("myst", 37) => table(&[1111, 1112], |s| 3 * (s[1] % 3) + s[0] % 3),
+        // The clock tower's time: hour and five-minute step.
+        ("myst", 43) => table(&[1111, 1112], |s| s[0] * 12 + s[1]),
+        // The dock switch against the ship: on with the ship sunk, off with it afloat.
+        ("myst", 48) => table(&[4, 10], |s| match (s[0] != 0, s[1] != 0) {
+            (true, false) => 1,
+            (false, true) => 2,
+            _ => 0,
+        }),
+        // The breakers.
+        ("myst", 93) => table(&[1120], |s| u16::from(s[0] == 1)),
+        ("myst", 94) => table(&[1120], |s| u16::from(s[0] == 2)),
+        // The way out of the tree, by its position.
+        ("myst", 95) => table(&[72], |s| match s[0] {
+            0 => 0,
+            4 | 5 => 1,
+            _ => 2,
+        }),
+        // The gas valve's picture.
+        ("myst", 99) => table(&[1118], |s| s[0] % 6),
+        ("myst", 102) => Some(Formula::PagePresent {
+            book: RED_PAGES,
+            mask: 1,
+            page: 7,
+        }),
+        ("myst", 103) => Some(Formula::PagePresent {
+            book: BLUE_PAGES,
+            mask: 1,
+            page: 1,
+        }),
+        // The boiler lit, and fully pressurised.
+        ("myst", 305) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 0)),
+        ("myst", 307) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 12)),
+        _ => None,
+    }
+}
+
+/// A condition that may also be always or never true.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Tri {
+    /// Never holds.
+    Never,
+    /// Always holds.
+    Always,
+    /// Holds when the condition does.
+    When(Condition),
+}
+
+impl Tri {
+    /// Every one of the parts holds.
+    pub(crate) fn all(parts: impl IntoIterator<Item = Tri>) -> Tri {
+        let mut list = Vec::new();
+        for part in parts {
+            match part {
+                Tri::Never => return Tri::Never,
+                Tri::Always => {}
+                Tri::When(Condition::And(inner)) => list.extend(inner),
+                Tri::When(c) => list.push(c),
+            }
+        }
+        match list.len() {
+            0 => Tri::Always,
+            1 => Tri::When(list.pop().expect("one condition")),
+            _ => Tri::When(Condition::And(list)),
+        }
+    }
+
+    /// At least one of the parts holds.
+    pub(crate) fn any(parts: impl IntoIterator<Item = Tri>) -> Tri {
+        let mut list = Vec::new();
+        for part in parts {
+            match part {
+                Tri::Always => return Tri::Always,
+                Tri::Never => {}
+                Tri::When(Condition::Or(inner)) => list.extend(inner),
+                Tri::When(c) => list.push(c),
+            }
+        }
+        match list.len() {
+            0 => Tri::Never,
+            1 => Tri::When(list.pop().expect("one condition")),
+            _ => Tri::When(Condition::Or(list)),
+        }
+    }
+
+    fn not(self) -> Tri {
+        match self {
+            Tri::Never => Tri::Always,
+            Tri::Always => Tri::Never,
+            Tri::When(Condition::Not(c)) => Tri::When(*c),
+            Tri::When(c) => Tri::When(Condition::Not(Box::new(c))),
+        }
+    }
+}
+
+/// The condition that holds exactly when the values of a list of dimensions are one of
+/// `rows`, each row giving one value per dimension. `domains` gives each dimension's
+/// values and `leaf` the condition that a dimension's value is in a set.
+///
+/// Dimensions are split one by one, values that lead to the same rest are merged, and
+/// a dimension whose values all lead to the same rest is left out.
+pub(crate) fn factor(
+    domains: &[Vec<u16>],
+    rows: &BTreeSet<Vec<u16>>,
+    leaf: &impl Fn(usize, &BTreeSet<u16>) -> Tri,
+) -> Tri {
+    let rows: Vec<&[u16]> = rows.iter().map(Vec::as_slice).collect();
+    split(domains, &rows, 0, leaf)
+}
+
+fn split(
+    domains: &[Vec<u16>],
+    rows: &[&[u16]],
+    depth: usize,
+    leaf: &impl Fn(usize, &BTreeSet<u16>) -> Tri,
+) -> Tri {
+    if rows.is_empty() {
+        return Tri::Never;
+    }
+    let total = domains[depth..]
+        .iter()
+        .fold(1usize, |n, d| n.saturating_mul(d.len()));
+    if depth == domains.len() || rows.len() >= total {
+        return Tri::Always;
+    }
+    let mut by_value: BTreeMap<u16, Vec<&[u16]>> = BTreeMap::new();
+    for row in rows {
+        by_value.entry(row[0]).or_default().push(&row[1..]);
+    }
+    let mut merged: Vec<(Tri, BTreeSet<u16>)> = Vec::new();
+    for &value in &domains[depth] {
+        let rest = by_value.get(&value).map_or(&[][..], Vec::as_slice);
+        let sub = split(domains, rest, depth + 1, leaf);
+        match merged.iter_mut().find(|(t, _)| *t == sub) {
+            Some((_, values)) => {
+                values.insert(value);
+            }
+            None => merged.push((sub, BTreeSet::from([value]))),
+        }
+    }
+    if merged.len() == 1 {
+        return merged.pop().expect("one").0;
+    }
+    Tri::any(
+        merged
+            .into_iter()
+            .filter(|(t, _)| *t != Tri::Never)
+            .map(|(t, values)| Tri::all([leaf(depth, &values), t])),
+    )
+}
+
+/// The condition that a variable of `values` values holds one of `set`.
+pub(crate) fn in_set(variable: VariableId, values: u16, set: &BTreeSet<u16>) -> Tri {
+    let compare = |op, value| {
+        Tri::When(Condition::Compare {
+            variable,
+            op,
+            value,
+        })
+    };
+    let set: BTreeSet<u16> = set.iter().copied().filter(|&v| v < values).collect();
+    if set.is_empty() {
+        return Tri::Never;
+    }
+    if set.len() == usize::from(values) {
+        return Tri::Always;
+    }
+    if set.len() == 1 {
+        return compare(Comparison::Eq, *set.first().expect("one value"));
+    }
+    if set.len() + 1 == usize::from(values) {
+        let missing = (0..values).find(|v| !set.contains(v)).expect("one missing");
+        return compare(Comparison::Ne, missing);
+    }
+    let (low, high) = (*set.first().expect("values"), *set.last().expect("values"));
+    if usize::from(high - low) + 1 == set.len() {
+        return match (low == 0, high + 1 == values) {
+            (true, _) => compare(Comparison::Le, high),
+            (_, true) => compare(Comparison::Ge, low),
+            _ => Tri::all([compare(Comparison::Ge, low), compare(Comparison::Le, high)]),
+        };
+    }
+    Tri::any(set.into_iter().map(|v| compare(Comparison::Eq, v)))
+}
+
+/// What a read of a catalogue number on a card depends on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Source {
+    /// Nothing the disc keeps: the read always gives this value.
+    Fixed(u16),
+    /// One stored value.
+    Stored(VariableId),
+    /// A computed value.
+    Computed(Formula),
+    /// A courtyard box, on its card.
+    Box {
+        /// The card, whose scratch value says whether the box is shown.
+        card: u16,
+        /// The box's bit of the boxes' state.
+        mask: u16,
+    },
+}
+
+/// A read of a catalogue number on a card.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Read {
+    /// The number of values it gives, 0 to `values` − 1.
+    pub values: u16,
+    /// The value it gives at the start of a new game.
+    pub initial: u16,
+    /// What it depends on.
+    pub source: Source,
+}
+
+impl Read {
+    /// The values it can give.
+    pub(crate) fn domain(&self) -> Vec<u16> {
+        match self.source {
+            Source::Fixed(value) => vec![value],
+            _ => (0..self.values).collect(),
+        }
+    }
+}
+
+/// The same read, wherever it is: the number, and the card for state each card keeps
+/// for itself (the scratch value, and what is computed from it).
+pub(crate) type ReadKey = (u16, Option<u16>);
+
+/// A stored value the lowering has made an IR variable for.
+#[derive(Clone, Copy, Debug)]
+struct Stored {
+    number: u16,
+    /// The card whose own value it is, for the scratch value.
+    card: Option<u16>,
+    values: u16,
+    initial: u16,
+    life: Life,
+}
+
+/// The state the lowering reads: the reads it has met and the IR variables they use.
+pub(crate) struct StateModel<'a> {
+    stack: &'a Stack,
+    stored: BTreeMap<VariableId, Stored>,
+    /// Computed numbers read at their initial value because the lowering cannot yet
+    /// express them, with the number of places that read each.
+    pub unlowered: BTreeMap<u16, usize>,
+}
+
+impl<'a> StateModel<'a> {
+    pub(crate) fn new(stack: &'a Stack) -> Self {
+        Self {
+            stack,
+            stored: BTreeMap::new(),
+            unlowered: BTreeMap::new(),
+        }
+    }
+
+    /// The key of a read of `number` on `card`.
+    pub(crate) fn key(&self, card: u16, number: u16) -> ReadKey {
+        let scoped = number == SCRATCH
+            || matches!(
+                formula(&self.stack.name, number),
+                Some(Formula::CourtyardBox { .. })
+            );
+        (number, scoped.then_some(card))
+    }
+
+    /// The IR variable of a stored number, made the first time it is asked for.
+    fn stored(&mut self, card: &Card, number: u16) -> Option<VariableId> {
+        let entry = lookup(&self.stack.name, number)?;
+        let Kind::Stored(life) = entry.kind else {
+            return None;
+        };
+        let (id, stored) = if number == SCRATCH {
+            let values = scratch_range(card);
+            (
+                VariableId(u32::from(card.id) << 16 | u32::from(number)),
+                Stored {
+                    number,
+                    card: Some(card.id),
+                    values,
+                    initial: entry.initial,
+                    life,
+                },
+            )
+        } else {
+            (
+                VariableId(number.into()),
+                Stored {
+                    number,
+                    card: None,
+                    values: entry.values.max(1),
+                    initial: entry.initial,
+                    life,
+                },
+            )
+        };
+        self.stored.entry(id).or_insert(stored);
+        Some(id)
+    }
+
+    /// How a read of `number` on `card` lowers. Counts a computed number it cannot
+    /// express in [`StateModel::unlowered`].
+    pub(crate) fn read(&mut self, card: &Card, number: u16) -> Read {
+        let fixed = |value| Read {
+            values: value + 1,
+            initial: value,
+            source: Source::Fixed(value),
+        };
+        let stack = self.stack.name.as_str();
+        if let Some(&(_, _, value)) = FIXED.iter().find(|r| r.0 == stack && r.1 == number) {
+            return fixed(value);
+        }
+        if TRANSIENT
+            .iter()
+            .any(|&(s, c, v)| s == stack && (c == 0 || c == card.id) && v == number)
+        {
+            return fixed(lookup(stack, number).map_or(0, |v| v.initial));
+        }
+        let Some(entry) = lookup(stack, number) else {
+            *self.unlowered.entry(number).or_default() += 1;
+            return fixed(0);
+        };
+        match entry.kind {
+            Kind::Constant(value) | Kind::StoredReadsAs(_, value) => fixed(value),
+            Kind::Parameter => fixed(0),
+            Kind::Stored(_) => {
+                let id = self.stored(card, number).expect("a stored entry");
+                Read {
+                    values: self.stored[&id].values,
+                    initial: entry.initial,
+                    source: Source::Stored(id),
+                }
+            }
+            Kind::Computed => match formula(stack, number) {
+                Some(f) => {
+                    let sources: Vec<u16> = match f {
+                        Formula::Table { sources, .. } => sources.to_vec(),
+                        Formula::PagePresent { book, .. } => vec![ENDING, book, HELD_PAGE],
+                        Formula::CourtyardBox { .. } => vec![SCRATCH, COURTYARD_BOXES],
+                    };
+                    for source in sources {
+                        self.stored(card, source)
+                            .expect("a formula reads stored state");
+                    }
+                    if let Formula::CourtyardBox { mask } = f {
+                        return Read {
+                            values: entry.values,
+                            initial: entry.initial,
+                            source: Source::Box {
+                                card: card.id,
+                                mask,
+                            },
+                        };
+                    }
+                    Read {
+                        values: entry.values,
+                        initial: entry.initial,
+                        source: Source::Computed(f),
+                    }
+                }
+                None => {
+                    *self.unlowered.entry(number).or_default() += 1;
+                    fixed(entry.initial)
+                }
+            },
+        }
+    }
+
+    /// The IR variable of a stored number already made, read on `card`.
+    fn id(&self, card: Option<u16>, number: u16) -> VariableId {
+        let id = if number == SCRATCH {
+            VariableId(u32::from(card.expect("the scratch value is a card's")) << 16 | 105)
+        } else {
+            VariableId(number.into())
+        };
+        assert!(self.stored.contains_key(&id), "{id} was made by a read");
+        id
+    }
+
+    fn stored_in(&self, card: Option<u16>, number: u16, set: &BTreeSet<u16>) -> Tri {
+        let id = self.id(card, number);
+        in_set(id, self.stored[&id].values, set)
+    }
+
+    /// The condition that `read` gives one of `set`.
+    pub(crate) fn condition(&self, read: &Read, set: &BTreeSet<u16>) -> Tri {
+        match read.source {
+            Source::Fixed(value) => {
+                if set.contains(&value) {
+                    Tri::Always
+                } else {
+                    Tri::Never
+                }
+            }
+            Source::Stored(id) => in_set(id, self.stored[&id].values, set),
+            Source::Computed(Formula::Table { sources, eval }) => {
+                let domains: Vec<Vec<u16>> = sources
+                    .iter()
+                    .map(|&n| (0..self.stored[&self.id(None, n)].values).collect())
+                    .collect();
+                let mut rows = BTreeSet::new();
+                let mut at = vec![0u16; sources.len()];
+                loop {
+                    if set.contains(&eval(&at)) {
+                        rows.insert(at.clone());
+                    }
+                    let mut k = sources.len();
+                    loop {
+                        if k == 0 {
+                            return factor(&domains, &rows, &|d, values| {
+                                self.stored_in(None, sources[d], values)
+                            });
+                        }
+                        k -= 1;
+                        at[k] += 1;
+                        if usize::from(at[k]) < domains[k].len() {
+                            break;
+                        }
+                        at[k] = 0;
+                    }
+                }
+            }
+            Source::Computed(Formula::PagePresent { book, mask, page }) => {
+                let ending = self.id(None, ENDING);
+                let present = Tri::all([
+                    Tri::When(Condition::Compare {
+                        variable: ending,
+                        op: Comparison::Ne,
+                        value: BOOKS_GONE,
+                    }),
+                    Tri::When(Condition::AnyBits {
+                        variable: self.id(None, book),
+                        mask,
+                    })
+                    .not(),
+                    Tri::When(Condition::Compare {
+                        variable: self.id(None, HELD_PAGE),
+                        op: Comparison::Ne,
+                        value: page,
+                    }),
+                ]);
+                Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
+                    if v == 1 {
+                        present.clone()
+                    } else {
+                        present.clone().not()
+                    }
+                }))
+            }
+            Source::Box { card, mask } => {
+                let shown = self
+                    .stored_in(Some(card), SCRATCH, &BTreeSet::from([0]))
+                    .not();
+                let open = Tri::When(Condition::AnyBits {
+                    variable: self.id(None, COURTYARD_BOXES),
+                    mask,
+                });
+                Tri::any(set.iter().map(|&v| match v {
+                    0 => shown.clone().not(),
+                    1 => Tri::all([shown.clone(), open.clone().not()]),
+                    2 => Tri::all([shown.clone(), open.clone()]),
+                    _ => Tri::Never,
+                }))
+            }
+            Source::Computed(Formula::CourtyardBox { .. }) => {
+                unreachable!("a courtyard box is read as Source::Box")
+            }
+        }
+    }
+
+    /// The IR variables for every stored value used, with their lives. `scenes` gives
+    /// the scenes lowered from each card; `index` names the cards that use each number.
+    pub(crate) fn variables(
+        &self,
+        used: &BTreeSet<VariableId>,
+        scenes: &BTreeMap<u16, Vec<SceneId>>,
+        index: &VariableIndex,
+    ) -> Vec<IrVariable> {
+        let every: Vec<SceneId> = scenes.values().flatten().copied().collect();
+        let of_cards = |cards: &mut dyn Iterator<Item = u16>| -> Vec<SceneId> {
+            let mut list: Vec<SceneId> = cards
+                .filter_map(|c| scenes.get(&c))
+                .flatten()
+                .copied()
+                .collect();
+            list.sort_unstable();
+            list.dedup();
+            list
+        };
+        used.iter()
+            .map(|id| {
+                let s = self.stored[id];
+                let life = match (s.card, s.life) {
+                    (Some(card), _) => IrLife::Local(of_cards(&mut [card].into_iter())),
+                    (None, Life::Progress) => IrLife::Progress,
+                    (None, Life::Age) if self.stack.name == "myst" => IrLife::Game,
+                    (None, Life::Age | Life::Visit) => IrLife::Local(every.clone()),
+                    (None, Life::Card) => IrLife::Local(of_cards(
+                        &mut index
+                            .uses
+                            .get(&s.number)
+                            .into_iter()
+                            .flatten()
+                            .map(|u| u.card),
+                    )),
+                };
+                IrVariable {
+                    id: *id,
+                    values: s.values,
+                    initial: s.initial.min(s.values - 1),
+                    life,
+                }
+            })
+            .collect()
+    }
+
+    /// The stored values a read depends on, as IR variables.
+    pub(crate) fn sources_of(&self, read: &Read) -> Vec<VariableId> {
+        match read.source {
+            Source::Fixed(_) => Vec::new(),
+            Source::Stored(id) => vec![id],
+            Source::Computed(Formula::Table { sources, .. }) => {
+                sources.iter().map(|&n| self.id(None, n)).collect()
+            }
+            Source::Computed(Formula::PagePresent { book, .. }) => vec![
+                self.id(None, ENDING),
+                self.id(None, book),
+                self.id(None, HELD_PAGE),
+            ],
+            Source::Box { card, .. } => {
+                vec![self.id(Some(card), SCRATCH), self.id(None, COURTYARD_BOXES)]
+            }
+            Source::Computed(Formula::CourtyardBox { .. }) => {
+                unreachable!("a courtyard box is read as Source::Box")
+            }
+        }
+    }
+}
+
+impl StateModel<'_> {
+    /// The value a read gives when each stored value is what `value` says, for a read
+    /// of a stored value or of a formula over a few of them; `None` for any other read.
+    pub(crate) fn eval(&self, read: &Read, value: &impl Fn(VariableId) -> u16) -> Option<u16> {
+        match read.source {
+            Source::Fixed(v) => Some(v),
+            Source::Stored(id) => Some(value(id)),
+            Source::Computed(Formula::Table { sources, eval }) => {
+                let values: Vec<u16> = sources.iter().map(|&n| value(self.id(None, n))).collect();
+                Some(eval(&values))
+            }
+            _ => None,
+        }
+    }
+
+    /// The number of values and the initial value of an IR variable already made.
+    pub(crate) fn range(&self, id: VariableId) -> (u16, u16) {
+        let s = self.stored[&id];
+        (s.values, s.initial.min(s.values - 1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: VariableId = VariableId(7);
+    const W: VariableId = VariableId(8);
+
+    fn cmp(variable: VariableId, op: Comparison, value: u16) -> Condition {
+        Condition::Compare {
+            variable,
+            op,
+            value,
+        }
+    }
+
+    fn set(values: &[u16]) -> BTreeSet<u16> {
+        values.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_set_of_values_takes_the_simplest_comparison() {
+        assert_eq!(in_set(V, 5, &set(&[])), Tri::Never);
+        assert_eq!(in_set(V, 3, &set(&[0, 1, 2])), Tri::Always);
+        assert_eq!(
+            in_set(V, 5, &set(&[3])),
+            Tri::When(cmp(V, Comparison::Eq, 3))
+        );
+        assert_eq!(
+            in_set(V, 5, &set(&[0, 1, 3, 4])),
+            Tri::When(cmp(V, Comparison::Ne, 2))
+        );
+        assert_eq!(
+            in_set(V, 5, &set(&[0, 1, 2])),
+            Tri::When(cmp(V, Comparison::Le, 2))
+        );
+        assert_eq!(
+            in_set(V, 6, &set(&[3, 4, 5])),
+            Tri::When(cmp(V, Comparison::Ge, 3))
+        );
+        assert_eq!(
+            in_set(V, 6, &set(&[2, 3])),
+            Tri::When(Condition::And(vec![
+                cmp(V, Comparison::Ge, 2),
+                cmp(V, Comparison::Le, 3)
+            ]))
+        );
+        assert_eq!(
+            in_set(V, 6, &set(&[1, 4])),
+            Tri::When(Condition::Or(vec![
+                cmp(V, Comparison::Eq, 1),
+                cmp(V, Comparison::Eq, 4)
+            ]))
+        );
+        // Values out of range are ignored.
+        assert_eq!(
+            in_set(V, 2, &set(&[1, 9])),
+            Tri::When(cmp(V, Comparison::Eq, 1))
+        );
+    }
+
+    #[test]
+    fn factoring_leaves_out_what_does_not_matter() {
+        let domains = vec![vec![0, 1, 2], vec![0, 1]];
+        let leaf = |d: usize, values: &BTreeSet<u16>| {
+            in_set(if d == 0 { V } else { W }, [3, 2][d], values)
+        };
+        let rows = |list: &[[u16; 2]]| list.iter().map(|r| r.to_vec()).collect();
+        // Every value of W with V = 1: W does not matter.
+        assert_eq!(
+            factor(&domains, &rows(&[[1, 0], [1, 1]]), &leaf),
+            Tri::When(cmp(V, Comparison::Eq, 1))
+        );
+        // V = 0 and 2 lead to the same rest, and merge.
+        assert_eq!(
+            factor(&domains, &rows(&[[0, 1], [2, 1]]), &leaf),
+            Tri::When(Condition::And(vec![
+                cmp(V, Comparison::Ne, 1),
+                cmp(W, Comparison::Eq, 1)
+            ]))
+        );
+        assert_eq!(factor(&domains, &rows(&[]), &leaf), Tri::Never);
+        let all: Vec<[u16; 2]> = (0..3).flat_map(|v| [[v, 0], [v, 1]]).collect();
+        assert_eq!(factor(&domains, &rows(&all), &leaf), Tri::Always);
+        // Different rests give one term each.
+        assert_eq!(
+            factor(&domains, &rows(&[[0, 0], [1, 1], [1, 0]]), &leaf),
+            Tri::When(Condition::Or(vec![
+                Condition::And(vec![cmp(V, Comparison::Eq, 0), cmp(W, Comparison::Eq, 0)]),
+                cmp(V, Comparison::Eq, 1),
+            ]))
+        );
+    }
+}

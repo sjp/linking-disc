@@ -13,10 +13,10 @@ use ld_ir::{
 };
 use ld_mohawk::{Archive, Cursor, Rect, Tag, decode_image};
 
-use crate::{Error, HotspotClass, NavGraph, Stack};
+use crate::{Error, HotspotClass, NavGraph, Stack, StateReport};
 
 /// The resource types a card image can be in, in the order they are looked up.
-const IMAGE_TYPES: [Tag; 2] = [Tag(*b"PICT"), Tag(*b"WDIB")];
+pub(crate) const IMAGE_TYPES: [Tag; 2] = [Tag(*b"PICT"), Tag(*b"WDIB")];
 
 /// The most buttons a scene may have: a DVD menu has at most 36.
 pub const MAX_BUTTONS: usize = 36;
@@ -29,7 +29,8 @@ pub struct Lowering {
     /// How the media stage makes each still. A still that is one image resource is
     /// named by the hash of the resource's bytes and, when several images have the same
     /// bytes, made from the first in type and ID order; a composited still is named by
-    /// the hash of its inputs ([`Still::hash`]).
+    /// the SHA-256 of a text that lists its inputs: the hashes of its images' bytes and
+    /// the rectangles of its layers.
     pub stills: BTreeMap<ContentHash, Still>,
     /// What was left out.
     pub report: Report,
@@ -97,11 +98,13 @@ pub struct Report {
     /// one too. Leaving them out leaves every other card reachable: no way from the
     /// start card passes through a card with no way on.
     pub dead_ends: Vec<u16>,
+    /// What the lowering with state adds; `None` for the stateless lowering.
+    pub state: Option<StateReport>,
 }
 
 /// The cards the walkthrough can visit, and the dead ends left out: the cards reachable
 /// from the start card with no way on, found over and over until none are left.
-fn walk(graph: &NavGraph) -> Result<(BTreeSet<u16>, Vec<u16>), Error> {
+pub(crate) fn walk(graph: &NavGraph) -> Result<(BTreeSet<u16>, Vec<u16>), Error> {
     let mut next: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
     for edge in &graph.edges {
         next.entry(edge.from).or_default().insert(edge.to);
@@ -228,6 +231,7 @@ pub fn lower_stack<R: Read + Seek>(
         max_buttons: scenes.iter().map(|s| s.buttons.len()).max().unwrap_or(0),
         dropped,
         dead_ends,
+        state: None,
     };
 
     let mut disc = Disc {
@@ -250,7 +254,7 @@ fn graph_card(scene: SceneId) -> u16 {
 
 /// Reads image `image` of card `card`: from its `PICT` or, if there is none, its
 /// `WDIB`. The hash is of the resource's bytes; the size is that of the decoded image.
-fn read_still<R: Read + Seek>(
+pub(crate) fn read_still<R: Read + Seek>(
     archive: &mut Archive<R>,
     card: u16,
     image: u16,
@@ -280,7 +284,7 @@ fn read_still<R: Read + Seek>(
     ))
 }
 
-fn source_rect(rect: Rect) -> SourceRect {
+pub(crate) fn source_rect(rect: Rect) -> SourceRect {
     SourceRect {
         left: rect.left.into(),
         top: rect.top.into(),
@@ -294,7 +298,7 @@ fn source_rect(rect: Rect) -> SourceRect {
 ///
 /// *Guess:* the default cursor is the same hand pointing up as [`Cursor::Pointer`] and
 /// [`Cursor::Forward`], so a hotspot with it moves forward.
-fn hint(cursor: Option<Cursor>) -> ButtonHint {
+pub(crate) fn hint(cursor: Option<Cursor>) -> ButtonHint {
     match cursor.unwrap_or(Cursor::Default) {
         Cursor::Default | Cursor::Pointer | Cursor::Forward => ButtonHint::Forward,
         Cursor::TurnLeft => ButtonHint::Left,
@@ -312,7 +316,7 @@ impl Report {
             .dropped
             .iter()
             .fold(Json::object(), |o, (c, &n)| o.with(c.name(), count(n)));
-        Json::object()
+        let json = Json::object()
             .with("stack", self.stack.as_str())
             .with("start", u32::from(self.start))
             .with("scenes", count(self.scenes))
@@ -327,6 +331,37 @@ impl Report {
                         .map(|&c| u32::from(c).into())
                         .collect(),
                 ),
+            );
+        match &self.state {
+            None => json,
+            Some(state) => json.with("state", state.to_json()),
+        }
+    }
+}
+
+impl StateReport {
+    /// The report as JSON.
+    pub fn to_json(&self) -> Json {
+        let count = |n: usize| Json::UInt(n as u64);
+        let unlowered = self
+            .unlowered
+            .iter()
+            .fold(Json::object(), |o, (n, &c)| o.with(n.to_string(), count(c)));
+        Json::object()
+            .with("variables", count(self.variables))
+            .with("guarded_buttons", count(self.guarded_buttons))
+            .with("varying_scenes", count(self.varying_scenes))
+            .with("variants", count(self.variants))
+            .with("composited", count(self.composited))
+            .with("zoom_copies", count(self.zoom_copies))
+            .with("zip_hotspots", count(self.zip_hotspots))
+            .with("left_for_actions", count(self.left_for_actions))
+            .with("never_enabled", count(self.never_enabled))
+            .with("dead_states", count(self.dead_states))
+            .with(
+                "waiting",
+                Json::Array(self.waiting.iter().map(|s| s.0.into()).collect()),
             )
+            .with("unlowered", unlowered)
     }
 }

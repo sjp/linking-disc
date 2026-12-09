@@ -9,10 +9,10 @@ use crate::{Card, Error, Hotspot, Stack};
 
 /// The switch variable that stands for no variable (*guess*); such switches have at most
 /// one branch.
-const NO_VARIABLE: u16 = 0xFFFF;
+pub(crate) const NO_VARIABLE: u16 = 0xFFFF;
 /// Hotspot kinds whose records describe draggable controls (10–12) or a pair of handler
 /// numbers (13): what they do lives in the engine's handlers.
-const HANDLER_KINDS: [u16; 4] = [10, 11, 12, 13];
+pub(crate) const HANDLER_KINDS: [u16; 4] = [10, 11, 12, 13];
 
 /// The start card of each stack whose start is known, by stack name.
 ///
@@ -219,7 +219,7 @@ impl NavGraph {
 }
 
 /// The cursor shown when every variable is 0.
-fn default_cursor(choice: &CursorChoice) -> Option<Cursor> {
+pub(crate) fn default_cursor(choice: &CursorChoice) -> Option<Cursor> {
     match choice {
         CursorChoice::Fixed(cursor) => Some(*cursor),
         CursorChoice::Conditional { cursors, .. } => cursors.first().copied(),
@@ -228,7 +228,7 @@ fn default_cursor(choice: &CursorChoice) -> Option<Cursor> {
 
 /// For each card that a zoom-in entry ([`Opcode::ZoomIn`]) of any hotspot goes to, the
 /// cards with such an entry: where a zoom-out from it can return to.
-fn zoom_sources(stack: &Stack) -> BTreeMap<u16, BTreeSet<u16>> {
+pub(crate) fn zoom_sources(stack: &Stack) -> BTreeMap<u16, BTreeSet<u16>> {
     let mut sources: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
     for card in stack.cards.values() {
         for hotspot in &card.hotspots {
@@ -257,7 +257,7 @@ struct Target {
 }
 
 /// Whether the entry changes game state, in the stack `stack`.
-fn changes_state(stack: &str, entry: &ScriptEntry) -> bool {
+pub(crate) fn changes_state(stack: &str, entry: &ScriptEntry) -> bool {
     if let Opcode::Handler(n) = entry.opcode
         && NO_STATE_HANDLERS.contains(&(stack, n))
     {
@@ -277,12 +277,12 @@ fn changes_state(stack: &str, entry: &ScriptEntry) -> bool {
 }
 
 /// The first card change of the entries.
-fn first_change(entries: &[ScriptEntry]) -> Option<ld_mohawk::CardChange> {
+pub(crate) fn first_change(entries: &[ScriptEntry]) -> Option<ld_mohawk::CardChange> {
     entries.iter().find_map(ScriptEntry::card_change)
 }
 
 /// The entries of an action that is a script or a movie, empty for anything else.
-fn entries(action: &Action) -> &[ScriptEntry] {
+pub(crate) fn entries(action: &Action) -> &[ScriptEntry] {
     match action {
         Action::Script(script) | Action::Movie { script, .. } => &script.entries,
         _ => &[],

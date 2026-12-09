@@ -1,0 +1,91 @@
+//! Lowers Myst Island with its state from the archive extracted from the real source
+//! disc, prints the lowering report and compares each scene's stills with the count of
+//! `Variants`. The archive is not in the repository, so the test is ignored by default;
+//! run it with
+//! `cargo test -p ld-myst --test real_lower_state -- --ignored --nocapture`
+//! after `linking-disc extract --source <image>` has filled `work/`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::BufReader;
+use std::path::PathBuf;
+
+use ld_cache::fs::sorted_dir_entries;
+use ld_ir::Problem;
+use ld_mohawk::Archive;
+use ld_myst::{NavGraph, Stack, Variants, lower_stack_with_state, start_card};
+
+/// `myst.dat` from the first extract stage output under `work/` that has one.
+fn myst_archive() -> Option<PathBuf> {
+    let extract = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../work/extract");
+    sorted_dir_entries(&extract)
+        .ok()?
+        .iter()
+        .map(|k| k.path().join("files/myst.dat"))
+        .find(|p| p.is_file())
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn myst_island_lowers_with_its_state() {
+    let Some(path) = myst_archive() else {
+        eprintln!("skipped: no extracted myst.dat under work/extract");
+        return;
+    };
+    let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let stack = Stack::read("myst", &mut archive).unwrap();
+    let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
+    let lowering = lower_stack_with_state(&stack, &graph, &mut archive).unwrap();
+
+    print!("{}", lowering.report.to_json().to_pretty_string());
+    println!("distinct stills: {}", lowering.stills.len());
+
+    // Stills per card, against the count's upper bound.
+    let counted: BTreeMap<u16, u128> = Variants::count(&stack)
+        .cards
+        .iter()
+        .map(|c| (c.card, c.stills))
+        .collect();
+    let mut by_card: BTreeMap<u16, usize> = BTreeMap::new();
+    for scene in &lowering.disc.scenes {
+        let card = (scene.id.0 & 0xFFFF) as u16;
+        by_card.insert(card, 1 + scene.variants.len());
+    }
+    let (mut total, mut bound) = (0usize, 0u128);
+    for (&card, &stills) in &by_card {
+        total += stills;
+        bound += counted[&card];
+        if stills as u128 != counted[&card] {
+            println!("card {card}: {stills} stills, counted {}", counted[&card]);
+        }
+    }
+    println!("lowered cards: {total} stills; counted for them: {bound}");
+    for (card, &stills) in &by_card {
+        assert!(stills as u128 <= counted[card], "card {card}");
+    }
+
+    // The cards lowered, against those of the stateless lowering.
+    let stateless: BTreeSet<u16> = graph.reachable.clone();
+    let lowered: BTreeSet<u16> = by_card.keys().copied().collect();
+    println!(
+        "cards only with state: {:?}",
+        lowered.difference(&stateless).collect::<Vec<_>>()
+    );
+    println!(
+        "cards only without state: {:?}",
+        stateless.difference(&lowered).collect::<Vec<_>>()
+    );
+
+    // Scenes may show no button only in states that a hotspot that changes state
+    // could leave, which the report lists.
+    let waiting = &lowering.report.state.as_ref().unwrap().waiting;
+    if let Err(invalid) = lowering.disc.validate() {
+        for problem in &invalid.0 {
+            println!("{problem}");
+            assert!(
+                matches!(problem, Problem::NoWayOut { scene, .. } if waiting.contains(scene)),
+                "{problem}"
+            );
+        }
+    }
+}

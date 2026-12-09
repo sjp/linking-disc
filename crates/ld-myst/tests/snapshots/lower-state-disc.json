@@ -1,0 +1,351 @@
+{
+  "entry": 1,
+  "scenes": [
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 2
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 2,
+            "left": 0,
+            "right": 2,
+            "top": 0
+          }
+        },
+        {
+          "action": {
+            "go_to": 3
+          },
+          "hint": "forward",
+          "id": 2,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 8,
+            "top": 4
+          },
+          "when": {
+            "compare": {
+              "op": "eq",
+              "value": 0,
+              "variable": 12
+            }
+          }
+        },
+        {
+          "action": {
+            "go_to": 4
+          },
+          "hint": "forward",
+          "id": 102,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 8,
+            "top": 4
+          },
+          "when": {
+            "compare": {
+              "op": "eq",
+              "value": 1,
+              "variable": 12
+            }
+          }
+        }
+      ],
+      "id": 1,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "e07d0e4106c735519645921a402112f8d6cc1a81c4ef157df892b381234cf40b",
+        "kind": "still"
+      },
+      "variants": [
+        {
+          "still": {
+            "hash": "c645bc90d1d2da534fc2e7601c9e61a0d358cd0ae0c8b8e95e5daac18cfc2a6f",
+            "kind": "still"
+          },
+          "when": {
+            "and": [
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 0,
+                  "variable": 10
+                }
+              },
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 1,
+                  "variable": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "still": {
+            "hash": "7a0be5bd9ebc31d8807a60f53b6bacfd27984da5d387fc8ed57a72e6ce60c638",
+            "kind": "still"
+          },
+          "when": {
+            "and": [
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 1,
+                  "variable": 10
+                }
+              },
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 0,
+                  "variable": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "still": {
+            "hash": "b1eb3ce4617fbc6e775e38699f60ce19c03bbdd82baaebb856c786b8e5a5de25",
+            "kind": "still"
+          },
+          "when": {
+            "and": [
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 1,
+                  "variable": 10
+                }
+              },
+              {
+                "compare": {
+                  "op": "eq",
+                  "value": 1,
+                  "variable": 2
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 131078
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 4,
+            "top": 0
+          }
+        },
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "forward",
+          "id": 1,
+          "rect": {
+            "bottom": 6,
+            "left": 4,
+            "right": 8,
+            "top": 0
+          }
+        }
+      ],
+      "id": 2,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "e07d0e4106c735519645921a402112f8d6cc1a81c4ef157df892b381234cf40b",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 196614
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 2,
+            "top": 0
+          }
+        },
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "forward",
+          "id": 1,
+          "rect": {
+            "bottom": 6,
+            "left": 2,
+            "right": 4,
+            "top": 0
+          }
+        },
+        {
+          "action": {
+            "go_to": 4
+          },
+          "hint": "forward",
+          "id": 2,
+          "rect": {
+            "bottom": 6,
+            "left": 4,
+            "right": 6,
+            "top": 0
+          },
+          "when": {
+            "compare": {
+              "op": "eq",
+              "value": 1,
+              "variable": 11
+            }
+          }
+        }
+      ],
+      "id": 3,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "7a0be5bd9ebc31d8807a60f53b6bacfd27984da5d387fc8ed57a72e6ce60c638",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 1
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 8,
+            "top": 0
+          }
+        }
+      ],
+      "id": 4,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "e07d0e4106c735519645921a402112f8d6cc1a81c4ef157df892b381234cf40b",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 2
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 8,
+            "top": 0
+          }
+        }
+      ],
+      "id": 131078,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "7a0be5bd9ebc31d8807a60f53b6bacfd27984da5d387fc8ed57a72e6ce60c638",
+        "kind": "still"
+      }
+    },
+    {
+      "buttons": [
+        {
+          "action": {
+            "go_to": 3
+          },
+          "hint": "forward",
+          "id": 0,
+          "rect": {
+            "bottom": 6,
+            "left": 0,
+            "right": 8,
+            "top": 0
+          }
+        }
+      ],
+      "id": 196614,
+      "source_size": {
+        "height": 6,
+        "width": 8
+      },
+      "still": {
+        "hash": "7a0be5bd9ebc31d8807a60f53b6bacfd27984da5d387fc8ed57a72e6ce60c638",
+        "kind": "still"
+      }
+    }
+  ],
+  "variables": [
+    {
+      "id": 2,
+      "initial": 0,
+      "life": "game",
+      "values": 2
+    },
+    {
+      "id": 10,
+      "initial": 0,
+      "life": "progress",
+      "values": 2
+    },
+    {
+      "id": 11,
+      "initial": 0,
+      "life": {
+        "local": [
+          3
+        ]
+      },
+      "values": 2
+    },
+    {
+      "id": 12,
+      "initial": 0,
+      "life": "game",
+      "values": 2
+    }
+  ]
+}

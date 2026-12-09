@@ -22,13 +22,13 @@ use crate::{Card, Kind, Stack, lookup};
 /// The switch and image-list variable that stands for no variable (*guess*).
 const NO_VARIABLE: u16 = 0xFFFF;
 /// Hotspot kinds whose switch is followed by an image list on a variable.
-const IMAGE_SWITCH_KINDS: [u16; 4] = [8, 10, 11, 12];
+pub(crate) const IMAGE_SWITCH_KINDS: [u16; 4] = [8, 10, 11, 12];
 /// The flag bit of a hotspot that is enabled in the data.
 const ENABLED: u16 = 2;
 /// The hotspot index in an enable or disable entry that stands for the hotspot itself.
-const THIS_HOTSPOT: u16 = 0xFFFF;
+pub(crate) const THIS_HOTSPOT: u16 = 0xFFFF;
 /// The card scratch variable, which each card uses with its own range.
-const SCRATCH: u16 = 105;
+pub(crate) const SCRATCH: u16 = 105;
 /// The most value combinations of one group that are tried one by one; above it, each
 /// variable is counted on its own and the counts multiply.
 const ENUMERATION_LIMIT: u128 = 1 << 20;
@@ -192,7 +192,7 @@ const RANGES: &[(&str, u16, u16)] = &[
 
 /// Computed variables that the planned redesigns read as one value: the Mechanical
 /// elevator's cog is shown at rest.
-const FIXED: &[(&str, u16, u16)] = &[("mechan", 12, 5)];
+pub(crate) const FIXED: &[(&str, u16, u16)] = &[("mechan", 12, 5)];
 
 /// Places that age handlers draw from state that no image list on the card names, by
 /// archive and card: the numbers of the state, catalogued or from [`RANGES`].
@@ -247,7 +247,7 @@ const ENABLED_BY: &[(&str, u16, u16)] = &[
 
 /// Variables of image lists that only time an animation, and so give no still of their
 /// own on the disc, by archive and card (0: every card).
-const TRANSIENT: &[(&str, u16, u16)] = &[
+pub(crate) const TRANSIENT: &[(&str, u16, u16)] = &[
     // The tower map is shown drawn.
     ("myst", 0, 304),
     // Blink phases: the tower map's label, the observatory's go button.
@@ -709,7 +709,7 @@ fn book_pages(card: &Card) -> u16 {
 
 /// The values the scratch variable takes on a card: as many as its longest image list
 /// or switch on the card has entries, at least two.
-fn scratch_range(card: &Card) -> u16 {
+pub(crate) fn scratch_range(card: &Card) -> u16 {
     let mut n = 2usize;
     for hotspot in &card.hotspots {
         if let Ok(Action::Switch {

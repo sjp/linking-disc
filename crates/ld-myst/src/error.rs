@@ -82,4 +82,18 @@ pub enum Error {
         /// The number of buttons.
         buttons: usize,
     },
+
+    /// A card's look or a scene's buttons read more combinations of values than the
+    /// lowering tries.
+    #[error("card {card} reads {combinations} combinations of values, more than the {max} tried", max = crate::MAX_STATES)]
+    TooManyStates {
+        /// The card ID.
+        card: u16,
+        /// The number of combinations.
+        combinations: usize,
+    },
+
+    /// The stills of a card's states differ in size.
+    #[error("the stills of card {0} differ in size")]
+    StillSizes(u16),
 }
