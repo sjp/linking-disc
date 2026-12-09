@@ -4,13 +4,13 @@
 //! where genisoimage is not installed.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use ld_cache::tools::find_in_path;
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_source::{EntryKind, SourceIso};
-use ld_testkit::VideoTsBuilder;
+use ld_testkit::{ScratchDir, VideoTsBuilder};
 use ld_udf::{Error, GenisoimageWriter, ImageWriter, MAX_EPOCH};
 
 /// The epoch the tests write with: 2001-09-09 01:46:40 UTC.
@@ -50,12 +50,9 @@ fn genisoimage() -> Option<ExternalTool> {
     }
 }
 
-/// A fresh, empty directory for one test.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-udf-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh, empty directory for one test, removed when the test passes.
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ld-udf-{name}"))
 }
 
 /// A video manager without a menu VOB, its IFO followed by reserved sectors, and two
@@ -222,7 +219,6 @@ fn a_synthetic_video_ts_writes_the_same_image_twice_that_isoinfo_and_udfinfo_rea
             assert!(info.lines().any(|l| l == line), "no {line} in\n{info}");
         }
     }
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -230,13 +226,13 @@ fn the_epoch_must_fit_an_iso_9660_date() {
     let Some(tool) = genisoimage() else {
         return;
     };
-    let cache = Cache::new(scratch("epoch"));
+    let dir = scratch("epoch");
+    let cache = Cache::new(dir.to_path_buf());
     for epoch in [0, MAX_EPOCH + 1] {
         let error = GenisoimageWriter::new(cache.clone(), tool.clone(), epoch).unwrap_err();
         assert!(matches!(error, Error::EpochOutOfRange(e) if e == epoch));
     }
     GenisoimageWriter::new(cache.clone(), tool, MAX_EPOCH).unwrap();
-    fs::remove_dir_all(cache.root()).unwrap();
 }
 
 #[test]
@@ -258,5 +254,4 @@ fn video_ts_must_hold_only_files_and_a_video_manager() {
         writer.write_image(&video_ts),
         Err(Error::NotAFile(_))
     ));
-    fs::remove_dir_all(&dir).unwrap();
 }

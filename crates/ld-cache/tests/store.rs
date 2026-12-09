@@ -1,12 +1,12 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ld_cache::{Cache, Digest, Error, StageRun};
+use ld_testkit::ScratchDir;
 
-fn temp_root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-cache-store-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    dir
+/// A fresh, empty cache root for one test, removed when the test passes.
+fn temp_root(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ld-cache-store-{name}"))
 }
 
 fn run() -> StageRun {
@@ -27,7 +27,7 @@ fn write_outputs(dir: &Path, order: &[&str]) {
 #[test]
 fn committed_entry_is_a_hit() {
     let root = temp_root("hit");
-    let cache = Cache::new(&root);
+    let cache = Cache::new(root.path());
     assert_eq!(cache.lookup(&run()).unwrap(), None);
 
     let pending = cache.begin(&run()).unwrap();
@@ -53,13 +53,12 @@ fn committed_entry_is_a_hit() {
 
     let other = run().setting("video_standard", "pal");
     assert_eq!(cache.lookup(&other).unwrap(), None);
-    fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
 fn interrupted_write_is_not_a_hit() {
     let root = temp_root("interrupted");
-    let cache = Cache::new(&root);
+    let cache = Cache::new(root.path());
 
     // The process dies while the stage is writing: the temporary directory is left
     // behind, but no entry exists.
@@ -79,13 +78,12 @@ fn interrupted_write_is_not_a_hit() {
     write_outputs(&pending.files_dir(), &["a.txt"]);
     let entry = pending.commit().unwrap();
     assert_eq!(cache.lookup(&run()).unwrap(), Some(entry));
-    fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
 fn entry_without_marker_is_not_a_hit_and_is_replaced() {
     let root = temp_root("no-marker");
-    let cache = Cache::new(&root);
+    let cache = Cache::new(root.path());
     let dest = root.join("extract").join(run().key().to_string());
 
     // An entry directory that was never completed, e.g. a partial copy.
@@ -102,7 +100,6 @@ fn entry_without_marker_is_not_a_hit_and_is_replaced() {
     let entry = pending.commit().unwrap();
     assert!(!entry.files_dir().join("stale.txt").exists());
     assert_eq!(cache.lookup(&run()).unwrap(), Some(entry));
-    fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
@@ -112,12 +109,10 @@ fn manifest_is_byte_identical_across_runs() {
         .enumerate()
         .map(|(i, order)| {
             let root = temp_root(&format!("manifest-{i}"));
-            let pending = Cache::new(&root).begin(&run()).unwrap();
+            let pending = Cache::new(root.path()).begin(&run()).unwrap();
             write_outputs(&pending.files_dir(), order);
             let entry = pending.commit().unwrap();
-            let manifest = fs::read(entry.manifest_path()).unwrap();
-            fs::remove_dir_all(&root).unwrap();
-            manifest
+            fs::read(entry.manifest_path()).unwrap()
         })
         .collect();
     assert_eq!(manifests[0], manifests[1]);
@@ -157,7 +152,8 @@ fn manifest_is_byte_identical_across_runs() {
 
 #[test]
 fn stage_name_must_be_a_plain_directory_name() {
-    let cache = Cache::new(temp_root("stage-name"));
+    let root = temp_root("stage-name");
+    let cache = Cache::new(root.path());
     for stage in ["", "..", "a/b", "Extract", "x y"] {
         let run = StageRun::new(stage, 1);
         assert!(matches!(cache.lookup(&run), Err(Error::InvalidStage(_))));
@@ -169,23 +165,21 @@ fn stage_name_must_be_a_plain_directory_name() {
 #[test]
 fn symlinks_are_rejected() {
     let root = temp_root("symlink");
-    let pending = Cache::new(&root).begin(&run()).unwrap();
+    let pending = Cache::new(root.path()).begin(&run()).unwrap();
     std::os::unix::fs::symlink("elsewhere", pending.files_dir().join("link")).unwrap();
     let err = pending.commit().unwrap_err();
     assert!(matches!(err, Error::UnsupportedOutput { .. }), "{err}");
-    assert!(Cache::new(&root).lookup(&run()).unwrap().is_none());
-    fs::remove_dir_all(&root).unwrap();
+    assert!(Cache::new(root.path()).lookup(&run()).unwrap().is_none());
 }
 
 #[test]
 fn file_details_are_written_to_the_manifest() {
     let root = temp_root("details");
-    let mut pending = Cache::new(&root).begin(&run()).unwrap();
+    let mut pending = Cache::new(root.path()).begin(&run()).unwrap();
     write_outputs(&pending.files_dir(), &["a.txt", "sub/b.bin"]);
     pending.describe_file("sub/b.bin", "original_path", "SUB/B.BIN");
     let entry = pending.commit().unwrap();
     let manifest = fs::read_to_string(entry.manifest_path()).unwrap();
-    fs::remove_dir_all(&root).unwrap();
     let expected = format!(
         r#"    "sub/b.bin": {{
       "original_path": "SUB/B.BIN",
@@ -205,12 +199,11 @@ fn details_of_missing_files_or_reserved_names_are_rejected() {
         ("a.txt", "size"),
     ] {
         let root = temp_root("bad-details");
-        let mut pending = Cache::new(&root).begin(&run()).unwrap();
+        let mut pending = Cache::new(root.path()).begin(&run()).unwrap();
         write_outputs(&pending.files_dir(), &["a.txt"]);
         pending.describe_file(path, name, "x");
         let err = pending.commit().unwrap_err();
         assert!(matches!(err, Error::InvalidFileDetail { .. }), "{err}");
-        assert!(Cache::new(&root).lookup(&run()).unwrap().is_none());
-        let _ = fs::remove_dir_all(&root);
+        assert!(Cache::new(root.path()).lookup(&run()).unwrap().is_none());
     }
 }

@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 use ld_cache::Digest;
 use ld_source::ARCHIVES;
-use ld_testkit::IsoBuilder;
+use ld_testkit::{IsoBuilder, ScratchDir};
 
 fn linking_disc(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_linking-disc"))
@@ -16,15 +16,9 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test.
-fn work_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "linking-disc-extract-{name}-{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir(&dir).unwrap();
-    dir
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-extract-{name}"))
 }
 
 fn stdout(output: &Output) -> String {
@@ -149,7 +143,6 @@ fn extracts_archives_and_movies_into_the_work_cache() {
         .modified()
         .unwrap();
     assert_eq!(modified, modified_again);
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -193,5 +186,4 @@ fn extracts_the_real_disc() {
         "{}",
         stdout(&output)
     );
-    fs::remove_dir_all(&dir).unwrap();
 }

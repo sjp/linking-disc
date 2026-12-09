@@ -86,12 +86,11 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("linking-disc-source-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir(&dir).unwrap();
-        dir
+    use ld_testkit::ScratchDir;
+
+    /// A fresh, empty directory for one test, removed when the test passes.
+    fn temp_dir(name: &str) -> ScratchDir {
+        ScratchDir::new(&format!("linking-disc-source-{name}"))
     }
 
     #[test]
@@ -101,7 +100,6 @@ mod tests {
         fs::create_dir(dir.join("dir.iso")).unwrap();
         fs::write(dir.join("Disc.ISO"), b"").unwrap();
         let found = find_default(&dir).unwrap();
-        fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, dir.join("Disc.ISO"));
     }
 
@@ -109,14 +107,14 @@ mod tests {
     fn no_iso_is_an_error() {
         let dir = temp_dir("none");
         let err = find_default(&dir).unwrap_err().to_string();
-        fs::remove_dir_all(&dir).unwrap();
         assert!(err.contains("no .iso file"), "{err}");
         assert!(err.contains("--source"), "{err}");
     }
 
     #[test]
     fn missing_dir_is_an_error() {
-        let dir = temp_dir("missing").join("source");
+        let scratch = temp_dir("missing");
+        let dir = scratch.join("source");
         let err = format!("{:#}", find_default(&dir).unwrap_err());
         assert!(err.contains("--source"), "{err}");
     }
@@ -127,7 +125,6 @@ mod tests {
         fs::write(dir.join("b.iso"), b"").unwrap();
         fs::write(dir.join("a.iso"), b"").unwrap();
         let err = find_default(&dir).unwrap_err().to_string();
-        fs::remove_dir_all(&dir).unwrap();
         assert!(err.contains("several .iso files"), "{err}");
         assert!(err.find("a.iso") < err.find("b.iso"), "{err}");
     }

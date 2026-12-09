@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ld_cache::tools::find_in_path;
+use ld_testkit::ScratchDir;
 use ld_testkit::game::game_iso;
 
 fn linking_disc(dir: &Path, args: &[&str]) -> Output {
@@ -18,11 +19,10 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh working directory for one test, with the synthetic disc in `source/`.
-fn work_dir(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("linking-disc-verify-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+/// A fresh working directory for one test, with the synthetic disc in `source/`,
+/// removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    let dir = ScratchDir::new(&format!("linking-disc-verify-{name}"));
     fs::create_dir_all(dir.join("source")).unwrap();
     fs::write(dir.join("source/synthetic.iso"), game_iso()).unwrap();
     dir
@@ -85,7 +85,6 @@ fn verify_passes_and_names_a_perturbed_stage() {
     let stderr = text(&output.stderr);
     if stderr.contains("no expected hashes") {
         eprintln!("skipped: no expected hashes on this architecture\n{stderr}");
-        fs::remove_dir_all(&dir).unwrap();
         return;
     }
     assert!(output.status.success(), "{stderr}");
@@ -106,7 +105,6 @@ fn verify_passes_and_names_a_perturbed_stage() {
         dir.join("work/verify/pal/out/linking-disc-myst-pal.iso")
             .is_file()
     );
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -114,7 +112,6 @@ fn an_unknown_input_cannot_be_verified() {
     let dir = work_dir("unknown");
     fs::write(dir.join("source/synthetic.iso"), b"not a known disc image").unwrap();
     let output = linking_disc(&dir, &["--allow-unknown-input", "verify"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = text(&output.stderr);
     assert!(

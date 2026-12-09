@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use ld_cache::tools::{PINNED_TOOLS, Stream};
 use ld_cache::{Cache, Error, ExternalTool, StageRun, ToolPin};
+use ld_testkit::ScratchDir;
 
 /// Held by every test that writes or runs a script. Writing an executable while another
 /// thread forks can leave the file open in the child, and running it then fails with
@@ -18,11 +19,9 @@ fn lock() -> MutexGuard<'static, ()> {
     SCRIPTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-cache-tools-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh, empty directory for one test, removed when the test passes.
+fn temp_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ld-cache-tools-{name}"))
 }
 
 /// Writes an executable shell script `dir/name` with the given body.
@@ -57,7 +56,6 @@ fn matching_version_is_accepted() {
         .unwrap()
         .check(false)
         .unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     assert!(tool.matches());
     assert_eq!(tool.name(), "faketool");
     assert_eq!(tool.path(), path);
@@ -70,7 +68,6 @@ fn mismatched_version_is_an_error_unless_allowed() {
     let dir = temp_dir("mismatch");
     let path = script(&dir, "faketool", FAKE_TOOL);
     let tool = ExternalTool::open(pin("faketool version 2.0"), &path).unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!tool.matches());
 
     let allowed = tool.clone().check(true).unwrap();
@@ -104,7 +101,6 @@ fn version_is_read_from_the_pinned_stream() {
     stderr_pin.version_stream = Stream::Stderr;
     let on_stderr = ExternalTool::open(stderr_pin, &path).unwrap();
     let on_stdout = ExternalTool::open(pin("faketool 3"), &path).unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     assert!(on_stderr.matches());
     assert_eq!(on_stdout.version(), "usage");
 }
@@ -115,7 +111,6 @@ fn missing_binary_is_an_error() {
     let dir = temp_dir("missing");
     let explicit = ExternalTool::open(pin("v"), dir.join("faketool"));
     let on_path = ExternalTool::find(pin("v"), dir.as_os_str());
-    fs::remove_dir_all(&dir).unwrap();
     assert!(
         matches!(explicit, Err(Error::ToolNotFound { ref tool, .. }) if tool == "faketool"),
         "{explicit:?}"
@@ -132,7 +127,6 @@ fn silent_binary_is_an_error() {
     let dir = temp_dir("silent");
     let path = script(&dir, "faketool", "exit 0");
     let result = ExternalTool::open(pin("v"), &path);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(
         matches!(result, Err(Error::ToolVersionQuery { .. })),
         "{result:?}"
@@ -153,7 +147,6 @@ fn path_lookup_takes_the_first_executable() {
     script(&third, "faketool", "echo 'faketool version 9'");
     let search_path = std::env::join_paths([&first, &second, &third]).unwrap();
     let tool = ExternalTool::find(pin("faketool version 1.0"), &search_path).unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     assert_eq!(tool.path(), second.join("faketool"));
     assert!(tool.matches());
 }
@@ -175,7 +168,6 @@ fn tools_run_with_a_cleared_environment() {
         .command()
         .output()
         .unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     // The shell adds PWD (and may add SHLVL or `_`); nothing else may come through.
     let vars = |out: &[u8]| -> Vec<String> {
         String::from_utf8(out.to_vec())
@@ -211,7 +203,6 @@ fn stage_runs_record_the_actual_version_and_any_mismatch() {
     let cache = Cache::new(dir.join("work"));
     let manifest =
         fs::read_to_string(cache.begin(&bad).unwrap().commit().unwrap().manifest_path()).unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     assert!(
         manifest.contains(
             "\"tool_mismatches\": {\n    \"faketool\": \"faketool version 2.0\"\n  },\n  \

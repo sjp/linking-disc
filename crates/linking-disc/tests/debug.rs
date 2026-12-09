@@ -1,11 +1,11 @@
 //! End-to-end checks of the hidden `debug` subcommands on synthetic disc images.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use ld_testkit::picture::{bmp24, jpeg_pict, lz_bmp};
-use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder};
+use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder, ScratchDir};
 
 fn linking_disc(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_linking-disc"))
@@ -15,13 +15,9 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test.
-fn work_dir(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("linking-disc-debug-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir(&dir).unwrap();
-    dir
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-debug-{name}"))
 }
 
 /// Width and height from a PNG's header.
@@ -90,7 +86,6 @@ fn dump_images_writes_a_png_per_decodable_image() {
     );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("no archive stone.dat"));
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A disc whose `myst.dat` has cards 1 → 2 → 1 and an unreachable card 3.
@@ -159,7 +154,6 @@ fn nav_graph_writes_json_and_dot() {
     let output = linking_disc(&dir, &args(&["--stack", "stone"]));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--start"));
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

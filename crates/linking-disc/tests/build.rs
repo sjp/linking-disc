@@ -3,13 +3,13 @@
 
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use ld_cache::tools::find_in_path;
 use ld_source::SourceIso;
 use ld_testkit::picture::direct_pict;
-use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder};
+use ld_testkit::{CardBuilder, HotspotListBuilder, IsoBuilder, MohawkBuilder, ScratchDir};
 use serde_json::Value;
 
 /// The start card of Myst Island, which the build starts from.
@@ -23,13 +23,9 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test.
-fn work_dir(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("linking-disc-build-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir(&dir).unwrap();
-    dir
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-build-{name}"))
 }
 
 /// Whether every tool the build runs is installed; prints which is not.
@@ -200,7 +196,6 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
     let pal = manifest(&dir.join("out/linking-disc-myst-pal.manifest.json"));
     let ntsc = manifest(&dir.join("out/linking-disc-myst-ntsc.manifest.json"));
     assert_ne!(pal["output"]["sha256"], ntsc["output"]["sha256"]);
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -230,7 +225,6 @@ fn out_names_the_output_directory() {
             .is_file()
     );
     assert!(!dir.join("out").exists());
-    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -238,7 +232,6 @@ fn only_myst_island_can_be_built() {
     let dir = work_dir("stack");
     write_disc(&dir);
     let output = build(&dir, &["--stack", "stone"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("only myst can be built"), "{stderr}");
@@ -248,7 +241,6 @@ fn only_myst_island_can_be_built() {
 fn unknown_standard_is_rejected() {
     let dir = work_dir("standard");
     let output = build(&dir, &["--standard", "secam"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("expected pal or ntsc"), "{stderr}");
@@ -268,7 +260,6 @@ fn adjacency_overrides_are_read_from_the_overrides_directory() {
     )
     .unwrap();
     let output = build(&dir, &[]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("not on the disc"), "{stderr}");

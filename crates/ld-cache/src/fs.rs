@@ -27,12 +27,7 @@ mod tests {
 
     #[test]
     fn entries_are_sorted_by_file_name() {
-        let dir = std::env::temp_dir().join(format!(
-            "ld-cache-sorted-dir-entries-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir(&dir).unwrap();
+        let dir = ld_testkit::ScratchDir::new("ld-cache-sorted-dir-entries");
         for name in ["b", "a", "C", "c", "a.txt", "B"] {
             fs::write(dir.join(name), b"").unwrap();
         }
@@ -42,7 +37,6 @@ mod tests {
             .iter()
             .map(|entry| entry.file_name().into_string().unwrap())
             .collect();
-        fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(names, ["B", "C", "a", "a.txt", "b", "c"]);
     }

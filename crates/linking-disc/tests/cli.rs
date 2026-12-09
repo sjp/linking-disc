@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use ld_source::{InputIdentity, identify_in};
+use ld_testkit::ScratchDir;
 
 const SUBCOMMANDS: [&str; 5] = ["inventory", "extract", "build", "verify", "tools"];
 
@@ -20,16 +21,13 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test.
-fn work_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("linking-disc-cli-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir(&dir).unwrap();
-    dir
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-cli-{name}"))
 }
 
 /// A working directory with the unknown image as the single `.iso` in `source/`.
-fn work_dir_with_unknown_source(name: &str) -> PathBuf {
+fn work_dir_with_unknown_source(name: &str) -> ScratchDir {
     let dir = work_dir(name);
     fs::create_dir(dir.join("source")).unwrap();
     fs::write(dir.join("source/disc.iso"), UNKNOWN_IMAGE).unwrap();
@@ -52,7 +50,6 @@ fn stderr(output: &Output) -> String {
 fn help_lists_all_subcommands_and_source_flags() {
     let dir = work_dir("help");
     let output = linking_disc(&dir, &["--help"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     for name in SUBCOMMANDS.iter().chain(&[
@@ -72,7 +69,6 @@ fn help_lists_all_subcommands_and_source_flags() {
 fn version_names_the_crate_version_and_the_commit() {
     let dir = work_dir("version");
     let output = linking_disc(&dir, &["--version"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     let version = stdout.trim().strip_prefix("linking-disc ").unwrap();
@@ -88,7 +84,6 @@ fn version_names_the_crate_version_and_the_commit() {
 fn unknown_input_is_rejected_with_its_hash() {
     let dir = work_dir_with_unknown_source("reject");
     let output = linking_disc(&dir, &["extract"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("unknown source image"), "{stderr}");
@@ -101,7 +96,6 @@ fn unknown_input_is_rejected_with_its_hash() {
 fn unknown_input_is_accepted_with_a_warning_when_allowed() {
     let dir = work_dir_with_unknown_source("allow");
     let output = linking_disc(&dir, &["verify", "--allow-unknown-input"]);
-    fs::remove_dir_all(&dir).unwrap();
     let stderr = stderr(&output);
     assert!(stderr.contains("warning: unknown source image"), "{stderr}");
     assert!(stderr.contains(&unknown_sha256()), "{stderr}");
@@ -122,7 +116,6 @@ fn source_flag_overrides_the_default_directory() {
             "verify",
         ],
     );
-    fs::remove_dir_all(&dir).unwrap();
     let stderr = stderr(&output);
     assert!(stderr.contains("elsewhere.img"), "{stderr}");
     assert!(stderr.contains("cannot verify an unknown"), "{stderr}");
@@ -132,7 +125,6 @@ fn source_flag_overrides_the_default_directory() {
 fn missing_source_is_an_error() {
     let dir = work_dir("missing");
     let output = linking_disc(&dir, &["inventory"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("--source"), "{stderr}");
@@ -170,7 +162,6 @@ fn tools_checks_the_pinned_version() {
     let fake = fake_genisoimage(&dir, &pinned);
     let tool_arg = format!("genisoimage={}", fake.display());
     let output = linking_disc_with_fake_tool(&dir, &["--tool", &tool_arg, "tools", "genisoimage"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains(&pinned), "{stdout}");
@@ -195,7 +186,6 @@ fn tool_version_mismatch_is_an_error_unless_allowed() {
             "genisoimage",
         ],
     );
-    fs::remove_dir_all(&dir).unwrap();
 
     assert!(!rejected.status.success());
     let rejected = stderr(&rejected);
@@ -223,7 +213,6 @@ fn missing_tool_is_an_error() {
             "genisoimage",
         ],
     );
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("genisoimage not found"), "{stderr}");
@@ -233,7 +222,6 @@ fn missing_tool_is_an_error() {
 fn unpinned_tool_is_rejected() {
     let dir = work_dir("tools-unpinned");
     let output = linking_disc(&dir, &["--tool", "mkisofs=/bin/true", "tools"]);
-    fs::remove_dir_all(&dir).unwrap();
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("not one of the pinned tools"), "{stderr}");

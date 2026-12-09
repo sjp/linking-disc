@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use ld_cache::{Digest, Error as CacheError, ExternalTool, ToolPin};
-use ld_testkit::{IsoBuilder, MohawkBuilder};
+use ld_testkit::{IsoBuilder, MohawkBuilder, ScratchDir};
 
 fn linking_disc(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_linking-disc"))
@@ -18,15 +18,9 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test.
-fn work_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "linking-disc-inventory-{name}-{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir(&dir).unwrap();
-    dir
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-inventory-{name}"))
 }
 
 fn stdout(output: &Output) -> String {
@@ -131,8 +125,6 @@ fn inventories_files_and_archives() {
     let other = work_dir("archives-again");
     fs::copy(dir.join("disc.iso"), other.join("disc.iso")).unwrap();
     assert_eq!(inventory_json(&other, &[]), json);
-    fs::remove_dir_all(&dir).unwrap();
-    fs::remove_dir_all(&other).unwrap();
 }
 
 /// The pinned tool `name`, or `None` (with a message) if it is not installed.
@@ -206,5 +198,4 @@ fn inventories_movies_with_ffprobe() {
     let json = inventory_json(&dir, &["--allow-tool-mismatch"]);
     assert_eq!(json, snapshot("inventory-movies.json", &values));
     assert_eq!(inventory_json(&dir, &["--allow-tool-mismatch"]), json);
-    fs::remove_dir_all(&dir).unwrap();
 }
