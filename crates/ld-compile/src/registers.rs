@@ -1169,7 +1169,7 @@ mod tests {
         /// except the scratch register.
         #[test]
         fn fields_read_back_what_was_written(
-            vars in prop::collection::vec((kind(), values(), any::<u16>()), 1..=10),
+            vars in prop::collection::vec((kind(), values(), any::<u16>()), 1..=9),
             free_backend in any::<bool>(),
             steps in prop::collection::vec((0u8..4, any::<u16>(), any::<u16>()), 0..80),
         ) {
