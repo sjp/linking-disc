@@ -2,7 +2,11 @@
 //! buttons, and the buttons where a remote can reach them in both standards.
 
 use ld_ir::VideoStandard;
-use ld_media::{FrameGeometry, MIN_BUTTON_SIDE, SCREEN_SIZE, TextScreen, action_safe};
+use std::collections::BTreeSet;
+
+use ld_media::{
+    FrameGeometry, KeypadScreen, MIN_BUTTON_SIDE, SCREEN_SIZE, Screen, TextScreen, action_safe,
+};
 
 fn pause() -> TextScreen {
     TextScreen::new("Paused", &["Resume", "Get save code", "Journal"])
@@ -130,4 +134,85 @@ fn a_large_line_sits_between_the_heading_and_the_items() {
 #[should_panic(expected = "too many items")]
 fn a_screen_with_a_large_line_holds_at_most_three_items() {
     TextScreen::with_large("Heading", "K", &["a", "b", "c", "d"]);
+}
+
+const SYMBOLS: [&str; 32] = [
+    "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L",
+    "M", "N", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+];
+
+fn keypad(filled: usize) -> KeypadScreen {
+    KeypadScreen::new("Enter code", 6, filled, &SYMBOLS, &["Delete", "OK"])
+}
+
+#[test]
+fn a_keypad_is_a_grid_of_keys_over_a_row_of_actions_and_a_row_of_dots() {
+    let screen = keypad(2);
+    assert_eq!(screen.render(), keypad(2).render());
+    assert_eq!(Screen::from(keypad(2)).still(), screen.still());
+    // Each dot filled gives another picture.
+    let stills: BTreeSet<_> = (0..=6).map(|n| keypad(n).still()).collect();
+    assert_eq!(stills.len(), 7);
+    let rects = screen.key_rects();
+    assert_eq!(rects.len(), 34);
+    // Eight keys to a row, the rows one under the other, and the two actions under
+    // the last, as wide together as a row.
+    for (i, pair) in rects[..32].windows(2).enumerate() {
+        if (i + 1) % 8 == 0 {
+            assert!(pair[0].bottom < pair[1].top, "{pair:?}");
+            assert!(pair[1].left < pair[0].left, "{pair:?}");
+        } else {
+            assert_eq!(pair[0].top, pair[1].top);
+            assert!(pair[0].right < pair[1].left, "{pair:?}");
+        }
+    }
+    let (delete, ok) = (rects[32], rects[33]);
+    assert!(rects[31].bottom < delete.top);
+    assert_eq!((delete.top, delete.left), (ok.top, rects[0].left));
+    assert!(delete.right < ok.left);
+    assert_eq!(ok.right, rects[7].right);
+
+    // The dots: filled ones lit all over, others only round their edge.
+    let image = screen.render();
+    let background = *image.get_pixel(0, 0);
+    let dots_top = 104;
+    let lit_middle: Vec<bool> = (0..6)
+        .map(|i| *image.get_pixel(320 - (6 * 32 - 16) / 2 + i * 32 + 8, dots_top + 8) != background)
+        .collect();
+    assert_eq!(lit_middle, [true, true, false, false, false, false]);
+
+    // Below the heading and the dots, text only inside a key, and some in each.
+    let mut lit = vec![0; rects.len()];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if *pixel == background || y < dots_top + 16 {
+            continue;
+        }
+        let (x, y) = (i32::try_from(x).unwrap(), i32::try_from(y).unwrap());
+        let inside = rects
+            .iter()
+            .position(|r| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y));
+        let i = inside.unwrap_or_else(|| panic!("text outside the keys at {x}, {y}"));
+        lit[i] += 1;
+    }
+    assert!(lit.iter().all(|&n| n > 0), "{lit:?}");
+
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let geometry = FrameGeometry::new(SCREEN_SIZE, standard).unwrap();
+        let safe = action_safe(standard.frame_size());
+        for rect in &rects {
+            let mapped = geometry.map_rect(*rect).unwrap();
+            assert_eq!(geometry.button_rect(*rect), Some(mapped));
+            assert!(mapped.left >= safe.left && mapped.right <= safe.right);
+            assert!(mapped.top >= safe.top && mapped.bottom <= safe.bottom);
+            assert!(mapped.bottom - mapped.top >= MIN_BUTTON_SIDE);
+            assert!(mapped.right - mapped.left >= MIN_BUTTON_SIDE);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "too many keys")]
+fn a_keypad_holds_at_most_four_rows_of_eight_keys() {
+    let keys = [SYMBOLS.as_slice(), &["!"]].concat();
+    KeypadScreen::new("Enter code", 6, 0, &keys, &["OK"]);
 }

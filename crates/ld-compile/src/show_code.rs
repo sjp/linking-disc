@@ -98,7 +98,7 @@ pub fn symbol_screens(codes: &SaveCodes) -> Vec<Vec<(Scene, ScreenStill)>> {
             };
             let still = ScreenStill {
                 still: scene.still,
-                screen,
+                screen: screen.into(),
             };
             screens.push((scene, still));
         }

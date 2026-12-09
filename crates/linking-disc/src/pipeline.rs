@@ -343,7 +343,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     // the game's stills.
     for screen in &program.screens {
         let encoded = encode_still(&cache, &tools.ffmpeg, &screen.screen.render(), standard)
-            .with_context(|| format!("cannot encode the screen {}", screen.screen.heading))?;
+            .with_context(|| format!("cannot encode the screen {}", screen.screen.heading()))?;
         still_keys.push(encoded.key.to_string());
         still_hashes.push(file_digest(&encoded.path)?.to_string());
         still_bytes += encoded.bytes;

@@ -2,12 +2,15 @@
 //! background, drawn here rather than taken from the game.
 //!
 //! A [`TextScreen`] is a heading, perhaps a short line in large type under it (such as
-//! a symbol of a save code), and a column of items, each item a button. It is drawn
+//! a symbol of a save code), and a column of items, each item a button. A
+//! [`KeypadScreen`] is a heading, a row of dots that counts what has been typed, and a
+//! grid of keys with a row of actions under it, each key and action a button; a
+//! [`Screen`] is either. Each is drawn
 //! at [`SCREEN_SIZE`], a 4:3 picture of square pixels, which [`FrameGeometry`] maps into
-//! the frame like any still; [`TextScreen::item_rects`] gives the buttons' rectangles
-//! in the same pixels. The text is set in the bundled bitmap font, each of its pixels
+//! the frame like any still; [`TextScreen::item_rects`] and [`KeypadScreen::key_rects`]
+//! give the buttons' rectangles in the same pixels. The text is set in the bundled bitmap font, each of its pixels
 //! drawn as a square block ([`HEADING_SCALE`], [`ITEM_SCALE`]), so the picture depends
-//! on the text alone and is the same on every machine. [`TextScreen::still`] names the
+//! on the text alone and is the same on every machine. [`Screen::still`] names the
 //! picture by the SHA-256 of its pixels.
 //!
 //! [`FrameGeometry`]: crate::FrameGeometry
@@ -188,17 +191,250 @@ impl TextScreen {
         image
     }
 
+    /// The media reference of the screen's picture ([`Screen::still`]).
+    pub fn still(&self) -> MediaRef {
+        still_of(&self.render())
+    }
+}
+
+/// The most keys in a row of a keypad.
+pub const KEYPAD_COLUMNS: usize = 8;
+/// The most rows of keys of a keypad.
+pub const KEYPAD_ROWS: usize = 4;
+/// The most actions under a keypad's keys.
+pub const KEYPAD_ACTIONS: usize = 2;
+/// The most dots a keypad shows.
+pub const KEYPAD_DOTS: usize = 12;
+
+/// Where the top of a keypad's heading is.
+const KEYPAD_HEADING_TOP: u32 = 32;
+/// Where the top of a keypad's dots is, their side and the distance from the left of
+/// one to the left of the next.
+const DOTS_TOP: u32 = 104;
+const DOT: u32 = 16;
+const DOT_PITCH: u32 = 32;
+/// The width of the line round a dot not filled.
+const DOT_LINE: u32 = 2;
+/// Where the top of the first row of keys is, and the size of a key and the room
+/// between two.
+const KEYS_TOP: u32 = 152;
+const KEY_WIDTH: u32 = 56;
+const KEY_HEIGHT: u32 = 48;
+const KEY_GAP: u32 = 8;
+
+/// A keypad: a heading, a row of dots of which the first few are filled, a grid of
+/// keys, row by row from the top left, and a row of actions under it, each key and
+/// action a button showing its text. The keys are as wide as a grid's column, the
+/// actions share the width of the grid.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+pub struct KeypadScreen {
+    /// The heading, at the top.
+    pub heading: String,
+    /// The number of dots.
+    pub dots: usize,
+    /// The number of dots filled, from the left.
+    pub filled: usize,
+    /// The keys, row by row, [`KEYPAD_COLUMNS`] to a row.
+    pub keys: Vec<String>,
+    /// The actions, from the left.
+    pub actions: Vec<String>,
+}
+
+impl KeypadScreen {
+    /// A keypad headed `heading`, with `filled` of `dots` dots filled, `keys` (at most
+    /// [`KEYPAD_COLUMNS`] × [`KEYPAD_ROWS`]) and `actions` (at most
+    /// [`KEYPAD_ACTIONS`]).
+    ///
+    /// # Panics
+    ///
+    /// If there are too many dots, keys or actions, more dots filled than there are,
+    /// or some text is too wide for its place.
+    pub fn new(heading: &str, dots: usize, filled: usize, keys: &[&str], actions: &[&str]) -> Self {
+        assert!(
+            dots <= KEYPAD_DOTS && filled <= dots,
+            "{filled} of {dots} dots"
+        );
+        assert!(keys.len() <= KEYPAD_COLUMNS * KEYPAD_ROWS, "too many keys");
+        assert!(actions.len() <= KEYPAD_ACTIONS, "too many actions");
+        let screen = KeypadScreen {
+            heading: heading.to_owned(),
+            dots,
+            filled,
+            keys: keys.iter().map(|&s| s.to_owned()).collect(),
+            actions: actions.iter().map(|&s| s.to_owned()).collect(),
+        };
+        let font = terminus();
+        assert!(
+            font.width(heading) * HEADING_SCALE <= SCREEN_SIZE.width * 4 / 5,
+            "the heading is too wide"
+        );
+        for (text, rect) in screen.texts().zip(screen.key_rects()) {
+            let width = u32::try_from(rect.right - rect.left).expect("a positive width");
+            assert!(
+                font.width(text) * ITEM_SCALE < width,
+                "{text:?} is too wide"
+            );
+        }
+        screen
+    }
+
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        self.keys.iter().chain(&self.actions).map(String::as_str)
+    }
+
+    /// The width of the grid of keys.
+    fn grid_width() -> u32 {
+        let columns = KEYPAD_COLUMNS as u32;
+        columns * KEY_WIDTH + (columns - 1) * KEY_GAP
+    }
+
+    /// The rectangle of each key, row by row, then of each action, in source pixels:
+    /// the grid centred across the screen, and the actions in a row under the last
+    /// row of keys, sharing the grid's width.
+    pub fn key_rects(&self) -> Vec<SourceRect> {
+        let left = (SCREEN_SIZE.width - Self::grid_width()) / 2;
+        let edge = |n: u32| i32::try_from(n).expect("inside the screen");
+        let rect = |x: u32, y: u32, width: u32| SourceRect {
+            left: edge(x),
+            top: edge(y),
+            right: edge(x + width),
+            bottom: edge(y + KEY_HEIGHT),
+        };
+        let mut out: Vec<SourceRect> = (0..self.keys.len())
+            .map(|i| {
+                let (row, column) = (i / KEYPAD_COLUMNS, i % KEYPAD_COLUMNS);
+                let (row, column) = (row as u32, column as u32);
+                rect(
+                    left + column * (KEY_WIDTH + KEY_GAP),
+                    KEYS_TOP + row * (KEY_HEIGHT + KEY_GAP),
+                    KEY_WIDTH,
+                )
+            })
+            .collect();
+        let rows = self.keys.len().div_ceil(KEYPAD_COLUMNS) as u32;
+        let top = KEYS_TOP + rows * (KEY_HEIGHT + KEY_GAP);
+        let count = self.actions.len() as u32;
+        let room = Self::grid_width() - count.saturating_sub(1) * KEY_GAP;
+        if let Some(width) = room.checked_div(count) {
+            out.extend((0..count).map(|i| rect(left + i * (width + KEY_GAP), top, width)));
+        }
+        out
+    }
+
+    /// The screen's picture.
+    pub fn render(&self) -> RgbImage {
+        let font = terminus();
+        let mut image = RgbImage::from_pixel(SCREEN_SIZE.width, SCREEN_SIZE.height, BACKGROUND);
+        let centre = |text: &str, scale: u32| (SCREEN_SIZE.width - font.width(text) * scale) / 2;
+        let heading = &self.heading;
+        draw(
+            &mut image,
+            font,
+            heading,
+            (centre(heading, HEADING_SCALE), KEYPAD_HEADING_TOP),
+            HEADING_SCALE,
+            HEADING,
+        );
+        let dots = self.dots as u32;
+        let row = (dots.max(1) - 1) * DOT_PITCH + DOT;
+        let first = (SCREEN_SIZE.width - row) / 2;
+        for i in 0..dots {
+            let x = first + i * DOT_PITCH;
+            let filled = (i as usize) < self.filled;
+            for dy in 0..DOT {
+                for dx in 0..DOT {
+                    let edge = dx < DOT_LINE
+                        || dy < DOT_LINE
+                        || dx >= DOT - DOT_LINE
+                        || dy >= DOT - DOT_LINE;
+                    if filled || edge {
+                        image.put_pixel(x + dx, DOTS_TOP + dy, ITEM);
+                    }
+                }
+            }
+        }
+        let height = font.line_height() * ITEM_SCALE;
+        for (text, rect) in self.texts().zip(self.key_rects()) {
+            let width = font.width(text) * ITEM_SCALE;
+            let (left, top) = (
+                u32::try_from(rect.left).expect("inside the screen"),
+                u32::try_from(rect.top).expect("inside the screen"),
+            );
+            let inside = u32::try_from(rect.right - rect.left).expect("a positive width");
+            let at = (left + (inside - width) / 2, top + (KEY_HEIGHT - height) / 2);
+            draw(&mut image, font, text, at, ITEM_SCALE, ITEM);
+        }
+        image
+    }
+
+    /// The media reference of the screen's picture ([`Screen::still`]).
+    pub fn still(&self) -> MediaRef {
+        still_of(&self.render())
+    }
+}
+
+/// One of the disc's own screens.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(untagged)]
+pub enum Screen {
+    /// A heading and a column of items.
+    Text(TextScreen),
+    /// A keypad.
+    Keypad(KeypadScreen),
+}
+
+impl Screen {
+    /// The heading.
+    pub fn heading(&self) -> &str {
+        match self {
+            Screen::Text(s) => &s.heading,
+            Screen::Keypad(s) => &s.heading,
+        }
+    }
+
+    /// The rectangle of each button, in source pixels, in button order.
+    pub fn button_rects(&self) -> Vec<SourceRect> {
+        match self {
+            Screen::Text(s) => s.item_rects(),
+            Screen::Keypad(s) => s.key_rects(),
+        }
+    }
+
+    /// The screen's picture.
+    pub fn render(&self) -> RgbImage {
+        match self {
+            Screen::Text(s) => s.render(),
+            Screen::Keypad(s) => s.render(),
+        }
+    }
+
     /// The media reference of the screen's picture: the SHA-256 of its size, as
     /// `text-screen <width>x<height>` and a line feed, and its pixels, three bytes
     /// each, row by row.
     pub fn still(&self) -> MediaRef {
-        let image = self.render();
-        let mut bytes = format!("text-screen {}x{}\n", image.width(), image.height()).into_bytes();
-        bytes.extend_from_slice(image.as_raw());
-        MediaRef {
-            hash: ContentHash(Digest::of_bytes(&bytes).0),
-            kind: MediaKind::Still,
-        }
+        still_of(&self.render())
+    }
+}
+
+impl From<TextScreen> for Screen {
+    fn from(screen: TextScreen) -> Self {
+        Screen::Text(screen)
+    }
+}
+
+impl From<KeypadScreen> for Screen {
+    fn from(screen: KeypadScreen) -> Self {
+        Screen::Keypad(screen)
+    }
+}
+
+/// The media reference of a screen's picture: see [`Screen::still`].
+fn still_of(image: &RgbImage) -> MediaRef {
+    let mut bytes = format!("text-screen {}x{}\n", image.width(), image.height()).into_bytes();
+    bytes.extend_from_slice(image.as_raw());
+    MediaRef {
+        hash: ContentHash(Digest::of_bytes(&bytes).0),
+        kind: MediaKind::Still,
     }
 }
 

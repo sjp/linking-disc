@@ -30,7 +30,7 @@
 use ld_ir::{
     Action, Button, ButtonHint, ButtonId, Comparison, Disc, MediaRef, Scene, SceneId, SourceRect,
 };
-use ld_media::{SCREEN_SIZE, TextScreen};
+use ld_media::{SCREEN_SIZE, Screen, TextScreen};
 use serde::Serialize;
 
 use crate::limits::{Limits, menu_commands};
@@ -58,13 +58,13 @@ pub fn pause_screen() -> TextScreen {
     TextScreen::new("Paused", &["Resume", "Get save code", "Journal and pages"])
 }
 
-/// A still of the disc's own: a text screen, and the media reference its picture has.
+/// A still of the disc's own: a screen, and the media reference its picture has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ScreenStill {
     /// The reference the menus showing it use.
     pub still: MediaRef,
     /// The screen.
-    pub screen: TextScreen,
+    pub screen: Screen,
 }
 
 /// The scene of the screen `screen`, with ID `id`: one button per item, from the top
@@ -116,7 +116,7 @@ pub fn screens(disc: &Disc, save_codes: bool) -> ([Scene; 2], Vec<ScreenStill>) 
         .zip(&scenes)
         .map(|(screen, scene)| ScreenStill {
             still: scene.still,
-            screen,
+            screen: screen.into(),
         })
         .collect();
     (scenes, stills)
