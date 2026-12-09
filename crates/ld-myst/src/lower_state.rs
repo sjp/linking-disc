@@ -15,7 +15,8 @@ use ld_ir::{
 use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
 
 use crate::actions::{
-    Case, Left, When, Write, handler_cases, puzzle_of, take_from_vault, take_page, vault_page,
+    Case, Left, When, Write, control_cases, handler_cases, puzzle_of, take_from_vault, take_page,
+    vault_page,
 };
 use crate::handlers::{HOVER_KIND, control_handlers};
 use crate::lower::{hint, read_still, source_rect};
@@ -23,6 +24,7 @@ use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
+use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
 use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
 use crate::{
     Card, Error, HotspotClass, ImageRef, Kind, Lowering, MAX_BUTTONS, NavGraph, Report, Stack,
@@ -64,6 +66,20 @@ const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
     ("myst", 204, Enables::WhenSet(10)),
     ("myst", 217, Enables::InRange(72)),
 ];
+
+/// `INIT` handlers that draw image lists their card does not draw itself, by archive and
+/// handler: the variables whose lists the disc draws. Myst Island's tower map (202) draws
+/// a building for each marker switch; the disc draws those of the four that the tower's
+/// positions are lined up with (`tower.rs`).
+const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[("myst", 202, &MAP_BUILDINGS)];
+
+/// `INIT` handlers that draw a line by a variable, by archive and handler: the variable,
+/// and the line for each of its values. Myst Island's tower map (202) draws the tower's
+/// line.
+const HANDLER_LINES: &[(&str, u16, u16, LineOf)] = &[("myst", 202, TOWER, map_line)];
+
+/// The line drawn for each value of a variable, if any.
+type LineOf = fn(u16) -> Option<StillLine>;
 
 /// A restriction of reads to sets of values, all of which must hold; `None` never holds.
 type Guard = Option<Vec<(ReadKey, BTreeSet<u16>)>>;
@@ -124,6 +140,17 @@ struct Partial {
     guard: Vec<(ReadKey, BTreeSet<u16>)>,
     effects: Vec<Effect>,
     to: Option<To>,
+}
+
+impl Partial {
+    /// Before the first entry: every state, nothing done.
+    fn start() -> Self {
+        Self {
+            guard: Vec::new(),
+            effects: Vec::new(),
+            to: None,
+        }
+    }
 }
 
 /// The buttons of one card, and what it left out.
@@ -390,48 +417,70 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         })
     }
 
+    /// The partial branches after one entry's cases, from those before it.
+    fn step(
+        &mut self,
+        card: &Card,
+        partials: &[Partial],
+        cases: &[Case],
+    ) -> Result<Vec<Partial>, Left> {
+        let mut next = Vec::new();
+        for partial in partials {
+            let mut guards = Vec::new();
+            for case in cases {
+                let before = self.before(card, &case.when, &partial.effects)?;
+                let guard = and(&Some(partial.guard.clone()), &before);
+                guards.push(guard.clone());
+                let Some(guard) = guard else { continue };
+                let mut effects = partial.effects.clone();
+                for &write in &case.writes {
+                    effects.extend(self.effect(card, write)?);
+                }
+                let to = partial.to.or_else(|| {
+                    case.to
+                        .filter(|c| self.stack.cards.contains_key(c))
+                        .map(To::Card)
+                });
+                next.push(Partial { guard, effects, to });
+            }
+            for guard in self.rest(&partial.guard, &guards).into_iter().flatten() {
+                next.push(Partial {
+                    guard,
+                    ..partial.clone()
+                });
+            }
+        }
+        Ok(next)
+    }
+
+    /// The branches of a control carried as a button: its cases, each shown again in
+    /// its new state unless it goes to a card.
+    fn run_control(&mut self, card: &Card, cases: &[Case]) -> Result<Vec<Branch>, Left> {
+        let mut branches: Vec<Branch> = self
+            .step(card, &[Partial::start()], cases)?
+            .into_iter()
+            .map(|p| Branch {
+                guard: p.guard,
+                effects: p.effects,
+                to: p.to.unwrap_or(To::Stay),
+            })
+            .collect();
+        branches.retain(|b| b.to != To::Stay || !b.effects.is_empty());
+        Ok(branches)
+    }
+
     fn run_entries(
         &mut self,
         card: &Card,
         destination: u16,
         entries: &[ScriptEntry],
     ) -> Result<Vec<Branch>, Left> {
-        let mut partials = vec![Partial {
-            guard: Vec::new(),
-            effects: Vec::new(),
-            to: None,
-        }];
+        let mut partials = vec![Partial::start()];
         for entry in entries {
             let Some(cases) = self.cases(card, entry)? else {
                 continue;
             };
-            let mut next = Vec::new();
-            for partial in &partials {
-                let mut guards = Vec::new();
-                for case in &cases {
-                    let before = self.before(card, &case.when, &partial.effects)?;
-                    let guard = and(&Some(partial.guard.clone()), &before);
-                    guards.push(guard.clone());
-                    let Some(guard) = guard else { continue };
-                    let mut effects = partial.effects.clone();
-                    for &write in &case.writes {
-                        effects.extend(self.effect(card, write)?);
-                    }
-                    let to = partial.to.or_else(|| {
-                        case.to
-                            .filter(|c| self.stack.cards.contains_key(c))
-                            .map(To::Card)
-                    });
-                    next.push(Partial { guard, effects, to });
-                }
-                for guard in self.rest(&partial.guard, &guards).into_iter().flatten() {
-                    next.push(Partial {
-                        guard,
-                        ..partial.clone()
-                    });
-                }
-            }
-            partials = next;
+            partials = self.step(card, &partials, &cases)?;
         }
         let moves = self.moves(card, destination, entries);
         let mut branches = Vec::new();
@@ -602,6 +651,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         self.guard(card, variable, set)
     }
 
+    /// The cases of a control (kinds 10–12) that the lowering carries as a button.
+    fn control_cases(&self, kind: u16, action: &HotspotAction) -> Option<Vec<Case>> {
+        match action {
+            HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
+                control_cases(&self.stack.name, control_handlers(rest)?)
+            }
+            _ => None,
+        }
+    }
+
     /// Why a control (kinds 10–12) or a hover area (13) is left: the puzzle of the
     /// first of its handlers that names one.
     fn control_left(&self, kind: u16, action: &HotspotAction) -> Left {
@@ -637,14 +696,24 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let Ok(action) = &hotspot.action else {
                 continue;
             };
-            if HANDLER_KINDS.contains(&record.kind) || matches!(action, HotspotAction::Words(_)) {
-                plan.left.push(self.control_left(record.kind, action));
-                continue;
-            }
-            let changes = action
-                .scripts()
-                .iter()
-                .any(|s| s.entries.iter().any(|e| changes_state(&self.stack.name, e)));
+            let control =
+                HANDLER_KINDS.contains(&record.kind) || matches!(action, HotspotAction::Words(_));
+            let control_cases = if control {
+                match self.control_cases(record.kind, action) {
+                    Some(cases) => Some(cases),
+                    None => {
+                        plan.left.push(self.control_left(record.kind, action));
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let changes = control
+                || action
+                    .scripts()
+                    .iter()
+                    .any(|s| s.entries.iter().any(|e| changes_state(&self.stack.name, e)));
             let mut left = None;
             let mut keep = |result: Result<Vec<Branch>, Left>| match result {
                 Ok(branches) => branches,
@@ -654,6 +723,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 }
             };
             let branches: Vec<Branch> = match action {
+                _ if let Some(cases) = &control_cases => keep(self.run_control(card, cases)),
                 HotspotAction::None => record
                     .go_to_card()
                     .filter(|to| self.stack.cards.contains_key(to))
@@ -806,7 +876,8 @@ fn image_list(rest: &[u16]) -> Option<(u16, Vec<ListEntry>)> {
     Some((var, list))
 }
 
-/// A place of a card that depends on a read: the image block, or a drawn image list.
+/// A place of a card that depends on a read: the image block, a drawn image list, or a
+/// line an `INIT` handler draws.
 enum LookPlace {
     Base {
         number: u16,
@@ -816,6 +887,10 @@ enum LookPlace {
         number: Option<u16>,
         entries: Vec<ListEntry>,
         at: SourceRect,
+    },
+    Line {
+        number: u16,
+        line: LineOf,
     },
 }
 
@@ -849,12 +924,27 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 images: images.clone(),
             });
         }
+        let init_handlers: Vec<u16> = card
+            .init
+            .iter()
+            .flat_map(|s| &s.entries)
+            .filter_map(|e| match e.opcode {
+                Opcode::Handler(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        let stack = self.stack.name.as_str();
+        let drawn_by_init: Vec<u16> = HANDLER_DRAWS
+            .iter()
+            .filter(|r| r.0 == stack && init_handlers.contains(&r.1))
+            .flat_map(|r| r.2.iter().copied())
+            .collect();
         for hotspot in &card.hotspots {
             if let Ok(HotspotAction::Switch { rest, .. }) = &hotspot.action
                 && IMAGE_SWITCH_KINDS.contains(&hotspot.record.kind)
-                && hotspot.record.flags & DRAWS_IMAGES != 0
                 && let Some((var, entries)) = image_list(rest)
                 && !entries.is_empty()
+                && (hotspot.record.flags & DRAWS_IMAGES != 0 || drawn_by_init.contains(&var))
             {
                 places.push(LookPlace::List {
                     number: (var != NO_VARIABLE).then_some(var),
@@ -863,13 +953,19 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 });
             }
         }
+        for &(_, _, number, line) in HANDLER_LINES
+            .iter()
+            .filter(|r| r.0 == stack && init_handlers.contains(&r.1))
+        {
+            places.push(LookPlace::Line { number, line });
+        }
         // The reads, in order of first use, that are not fixed.
         let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();
         let mut place_values: Vec<Option<usize>> = Vec::new();
         let mut fixed: Vec<u16> = Vec::new();
         for place in &places {
             let number = match place {
-                LookPlace::Base { number, .. } => Some(*number),
+                LookPlace::Base { number, .. } | LookPlace::Line { number, .. } => Some(*number),
                 LookPlace::List { number, .. } => *number,
             };
             let Some(number) = number else {
@@ -993,6 +1089,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let value = |i: usize| values[i];
             let mut base = default_image;
             let mut layers = Vec::new();
+            let mut lines = Vec::new();
             for (i, place) in places.iter().enumerate() {
                 match place {
                     LookPlace::Base { images, .. } => {
@@ -1011,9 +1108,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                             layers.push((entry, *at));
                         }
                     }
+                    LookPlace::Line { line, .. } => lines.extend(line(value(i))),
                 }
             }
-            let (hash, still_size) = self.still(card.id, base, &layers, &[])?;
+            let (hash, still_size) = self.still(card.id, base, &layers, &lines)?;
             match size {
                 None => size = Some(still_size),
                 Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),

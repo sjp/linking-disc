@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariable, VariableId};
 
+use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
 use crate::{Card, Kind, Life, Stack, VariableIndex, lookup};
 
@@ -23,6 +24,22 @@ pub(crate) const RED_PAGES: u16 = 1001;
 pub(crate) const BLUE_PAGES: u16 = 1002;
 /// Myst Island's courtyard boxes, one bit per box.
 const COURTYARD_BOXES: u16 = 1107;
+
+/// Stored state that the disc keeps in fewer values than the game, because a redesign
+/// for the remote keeps only the values that matter, by archive and number: the range
+/// the disc gives it.
+const REDESIGNED: &[(&str, u16, u16)] = &[
+    // The tower: no position or one of the four, instead of an angle in degrees.
+    ("myst", TOWER, TOWER_VALUES),
+];
+
+/// The number of values the disc keeps for a stored catalogue number.
+fn stored_values(stack: &str, number: u16, catalogued: u16) -> u16 {
+    REDESIGNED
+        .iter()
+        .find(|r| r.0 == stack && r.1 == number)
+        .map_or(catalogued, |r| r.2)
+}
 
 /// How the engine computes a computed variable from stored state, for those the
 /// lowering can express. The others are read at their initial value.
@@ -77,6 +94,11 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             (false, true) => 2,
             _ => 0,
         }),
+        // The tower: at a position, the key plaque, the window and the ladder-top views.
+        ("myst", 13) => table(&[TOWER], tower::at_position),
+        ("myst", 14) => table(&[TOWER], tower::key_plaque),
+        ("myst", 15) => table(&[TOWER, GEARS_OPEN, SHIP_AFLOAT], tower::window_view),
+        ("myst", 16) => table(&[TOWER], tower::ladder_view),
         // The breakers.
         ("myst", 93) => table(&[1120], |s| u16::from(s[0] == 1)),
         ("myst", 94) => table(&[1120], |s| u16::from(s[0] == 2)),
@@ -359,7 +381,7 @@ impl<'a> StateModel<'a> {
                 Stored {
                     number,
                     card: None,
-                    values: entry.values.max(1),
+                    values: stored_values(&self.stack.name, number, entry.values.max(1)),
                     initial: entry.initial,
                     life,
                 },

@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use ld_mohawk::ScriptEntry;
 
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
+use crate::tower::{MAP_CONTROL, turn_cases};
 use crate::variants::SCRATCH;
 
 /// A condition on the values of catalogue numbers read on the card, all of which must
@@ -214,8 +215,24 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("myst", 203 | 220) => vec![Case::always(vec![Write::Set(SCRATCH, 0)])],
         // Card entry: the bookcase's movie has been seen.
         ("myst", 209) => vec![Case::always(vec![Write::Set(BOOKCASE_MOVED, 0)])],
+        // Card entry of the tower map: its loop draws the buildings and the tower's
+        // line and turns the tower while the mouse is held; the disc draws the first two
+        // into the map's stills and turns the tower with the map's button.
+        ("myst", 202) => Vec::new(),
         _ => return None,
     })
+}
+
+/// The cases of a control (a hotspot of kinds 10 to 12, which the game drives with the
+/// mouse held) that the lowering carries to the disc as a button, by its mouse-down,
+/// drag and mouse-up handlers, `None` for any other control. States that no case covers
+/// change nothing.
+pub(crate) fn control_cases(stack: &str, handlers: [u16; 3]) -> Option<Vec<Case>> {
+    match (stack, handlers) {
+        // The tower on the library's map: steps to the next position.
+        ("myst", MAP_CONTROL) => Some(turn_cases()),
+        _ => None,
+    }
 }
 
 /// The puzzles that the handlers left to them belong to, by archive and handler.
@@ -224,7 +241,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[100, 180, 190, 191], "combination book"),
     ("myst", &[103, 211], "fireplace grid"),
     ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
-    ("myst", &[106, 107, 108, 202], "tower rotation"),
     ("myst", &[109, 117, 118, 199, 208], "imager"),
     (
         "myst",
