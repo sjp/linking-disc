@@ -93,7 +93,9 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   the commands jump to. A condition is tested comparison by comparison: `and` nests
   the blocks, `or` gives each alternative a block of its own that jumps to the same
   place (the commands for where it holds go in a chain of their own if they are more
-  than one jump), and `not` is pushed down to the comparisons. A scene with `on_enter`
+  than one jump), and `not` is pushed down to the comparisons. An `or` inside an `and`
+  repeats the tests of the `and`'s later terms in each alternative's block instead,
+  since a chain they were moved to could not come back when one of them fails. A scene with `on_enter`
   effects, more than one look and a button with no target has a second chain that
   only picks the look, which that button shows again; so does every such scene of a
   disc with state, for the pause menu's *Resume* to go back to (its *resume* menu: the

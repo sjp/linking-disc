@@ -118,33 +118,41 @@ impl Code<'_> {
         body: Vec<Command>,
         long: &mut dyn FnMut(Vec<Command>) -> Result<Command, CompileError>,
     ) -> Result<Vec<Command>, CompileError> {
-        self.when_nnf(&nnf(condition, false), body, long)
+        self.when_nnf(&nnf(condition, false), body, false, long)
     }
 
+    /// As [`when`](Self::when), for a body that goes on after its end where
+    /// `body_goes_on`: the tests of the later terms of an `and`, which go on when one
+    /// fails. Such a body cannot be moved, as there is no coming back from where it
+    /// goes, so an `or` repeats it after each alternative; it only tests, so running
+    /// it again when a later alternative also holds changes nothing.
     fn when_nnf(
         &self,
         condition: &Nnf,
         body: Vec<Command>,
+        body_goes_on: bool,
         long: &mut dyn FnMut(Vec<Command>) -> Result<Command, CompileError>,
     ) -> Result<Vec<Command>, CompileError> {
         Ok(match condition {
             Nnf::Leaf(variable, leaf) => self.leaf(*variable, *leaf, &body),
             Nnf::And(list) => {
                 let mut code = body;
+                let mut goes_on = body_goes_on;
                 for c in list.iter().rev() {
-                    code = self.when_nnf(c, code, long)?;
+                    code = self.when_nnf(c, code, goes_on, long)?;
+                    goes_on = true;
                 }
                 code
             }
             Nnf::Or(list) => {
-                let body = if body.len() > 1 {
+                let body = if body.len() > 1 && !body_goes_on {
                     vec![long(body)?]
                 } else {
                     body
                 };
                 let mut code = Vec::new();
                 for c in list {
-                    code.extend(self.when_nnf(c, body.clone(), long)?);
+                    code.extend(self.when_nnf(c, body.clone(), body_goes_on, long)?);
                 }
                 code
             }
@@ -460,6 +468,50 @@ mod tests {
             .filter(|&&c| c == set(2, SetOp::Mov, 7))
             .count();
         assert_eq!(jumps, 2);
+    }
+
+    #[test]
+    fn an_and_of_ors_tests_every_term() {
+        let (d, a) = setting();
+        let code = Code {
+            disc: &d,
+            allocation: &a,
+        };
+        let either = |id, x, y| {
+            Condition::Or(vec![
+                Condition::equals(VariableId(id), x),
+                Condition::equals(VariableId(id), y),
+            ])
+        };
+        let both = Condition::And(vec![
+            Condition::equals(VariableId(2), 0),
+            either(0, 1, 4),
+            either(1, 2, 5),
+        ]);
+        // The body jumps; the moved body is marked by setting g2 to 1.
+        let jump = Command::JumpMenu(crate::MenuRef {
+            titleset: 1,
+            menu: 1,
+        });
+        let mut long = |body: Vec<Command>| -> Result<Command, CompileError> {
+            assert_eq!(body, [set(2, SetOp::Mov, 1), jump]);
+            Ok(set(2, SetOp::Mov, 1))
+        };
+        let commands = code
+            .when(&both, vec![set(2, SetOp::Mov, 1), jump], &mut long)
+            .unwrap();
+        for x in 0..6 {
+            for y in 0..16 {
+                for z in 0..3 {
+                    let values = [x, y, z];
+                    let mut g = registers(&a, values);
+                    g[2] = 0;
+                    run(&commands, &mut g);
+                    let state = |v: VariableId| values[v.0 as usize];
+                    assert_eq!(g[2] == 1, both.holds(&state), "{values:?}");
+                }
+            }
+        }
     }
 
     #[test]
