@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 image = { workspace = true, features = ["jpeg"] }
+ld-ir = { path = "../ld-ir" }
 
 [lints]
 workspace = true

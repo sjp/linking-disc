@@ -484,6 +484,7 @@ name = "ld-testkit"
 version = "0.1.0"
 dependencies = [
  "image",
+ "ld-ir",
 ]
 
 [[package]]
