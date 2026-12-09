@@ -11,7 +11,7 @@ use ld_compile::{
 };
 use ld_ir::{Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
-use crate::check::{Finding, FindingKind, Options, Region, Report, check};
+use crate::check::{Area, Finding, FindingKind, Options, Region, Report, check};
 use crate::machine::Bits;
 
 /// The most times a disc is compiled again without what the last check did not reach.
@@ -83,10 +83,16 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 /// - the disc's own screens shown outside those regions read only the variables a
 ///   save code keeps and the pages': the rest is their frame
 ///   ([`Options::screen_frame`]);
+/// - the game-long variables used together, in one scene or through a chain of
+///   scenes that each use some of them, are a group, and each group of variables
+///   neither kept in save codes nor read by the pages screen, and whose scenes lie
+///   outside those regions, is an [`Area`] of those scenes: a puzzle of Myst Island,
+///   say, whose state only its own scenes read;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
-/// [`Region`] says why a frame is exact, and a dead bit read is a finding.
+/// [`Region`] and [`Area`] say why a frame and an area are exact, and a dead bit read,
+/// or an area entered with a value that leads elsewhere, is a finding.
 pub fn exploration_options(
     disc: &Disc,
     limits: &Limits,
@@ -157,10 +163,59 @@ pub fn exploration_options(
         read_by_screens.insert(pages.carried);
         read_by_screens.extend(pages.books.iter().map(|b| b.variable));
     }
-    let read = bits(&mut read_by_screens.into_iter());
+    let read = bits(&mut read_by_screens.iter().copied());
     let all = bits(&mut disc.variables.iter().map(|v| v.id));
     options.screen_frame = std::array::from_fn(|g| all[g] & !read[g]);
+
+    let in_regions: BTreeSet<SceneId> = options
+        .regions
+        .iter()
+        .flat_map(|r| r.scenes.iter().copied())
+        .collect();
+    for (variables, scenes) in groups(disc) {
+        let game_only = variables
+            .iter()
+            .all(|v| game_long.contains(v) && !read_by_screens.contains(v));
+        if game_only && scenes.is_disjoint(&in_regions) {
+            options.areas.push(Area {
+                scenes,
+                bits: bits(&mut variables.into_iter()),
+            });
+        }
+    }
     Ok(options)
+}
+
+/// The variables kept for the whole game or in save codes that `disc`'s scenes use,
+/// in groups: two variables a scene uses are in one group. Each group comes with the
+/// scenes that use its variables; the groups are in the order of their first
+/// variable.
+fn groups(disc: &Disc) -> Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> {
+    let kept: BTreeSet<VariableId> = disc
+        .variables
+        .iter()
+        .filter(|v| !matches!(v.life, Life::Local(_)))
+        .map(|v| v.id)
+        .collect();
+    let mut groups: Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> = Vec::new();
+    for scene in &disc.scenes {
+        let used: BTreeSet<VariableId> = used_in(scene).intersection(&kept).copied().collect();
+        if used.is_empty() {
+            continue;
+        }
+        let mut merged = (used, BTreeSet::from([scene.id]));
+        groups.retain(|(variables, scenes)| {
+            if variables.is_disjoint(&merged.0) {
+                return true;
+            }
+            merged.0.extend(variables);
+            merged.1.extend(scenes);
+            false
+        });
+        groups.push(merged);
+    }
+    groups.sort_by_key(|(variables, _)| variables.first().copied());
+    groups
 }
 
 /// Compiles `disc` as [`ld_compile::compile`] does and checks the program with
@@ -172,6 +227,11 @@ pub fn exploration_options(
 ///   (`unused_menu`);
 /// - the scenes of the disc that no play reaches at all (`unreachable_menu`), with the
 ///   buttons that lead to them, other than the entry and the checkpoints.
+///
+/// If the exploration finds a key press whose outcome depends on state taken apart
+/// (a `dead_read`) while it explores the disc's areas apart, it explores the disc
+/// again with the areas' state kept whole, which finds the same menus with more
+/// states.
 ///
 /// The disc's own screens (the code and pages screens, the keypads and the loader)
 /// are kept whole, as their menus follow from codes and pages the exploration samples:
@@ -198,7 +258,24 @@ pub fn compile_pruned(
     loop {
         rounds += 1;
         let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
-        let mut report = check(&program, &exploration_options(&disc, limits, &options)?);
+        let split = exploration_options(&disc, limits, &options)?;
+        let mut report = check(&program, &split);
+        if !split.areas.is_empty()
+            && report
+                .findings
+                .iter()
+                .any(|f| f.kind() == FindingKind::DeadRead)
+        {
+            // An area play cannot set back from within: its state is explored with
+            // the rest.
+            report = check(
+                &program,
+                &Options {
+                    areas: Vec::new(),
+                    ..split
+                },
+            );
+        }
         // The bound counts whether or not `options` allows stopping at it.
         let bounded = report
             .findings

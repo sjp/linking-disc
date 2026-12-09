@@ -1,19 +1,22 @@
 //! Exploring a disc a part at a time: a small game of an island and an age that resets
 //! its own state on entry, explored with the options `exploration_options` gives
 //! (dead bits, the age as a region with the island's state as its frame, the screens'
-//! frame, menu by menu), reaches the same menus as the exploration of every state,
-//! through fewer states, and its paths play as reported.
+//! frame, the island's puzzles as areas, menu by menu), reaches the same menus as the
+//! exploration of every state, through fewer states, and its paths play as reported.
+//! Two puzzles of the island add their states to each other's rather than multiply
+//! them, and a puzzle that play cannot set back from within its own scenes is found.
 
 use std::collections::BTreeSet;
 
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef, compile};
 use ld_ir::{
-    Action, Button, ButtonHint, ButtonId, Checkpoints, Condition, ContentHash, Disc, Effect, Life,
-    MediaKind, MediaRef, Scene, SceneId, SourceRect, SourceSize, Variable, VariableId, Variant,
-    VideoStandard,
+    Action, AtEnd, Button, ButtonHint, ButtonId, Checkpoints, Condition, ContentHash, Disc, Effect,
+    Life, MediaKind, MediaRef, Scene, SceneId, SourceRect, SourceSize, Variable, VariableId,
+    Variant, VideoStandard,
 };
 use ld_vm::{
-    Finding, FindingKind, Options, Report, Vm, check, checkpoint_codes, exploration_options,
+    Finding, FindingKind, Options, Report, Vm, check, checkpoint_codes, compile_pruned,
+    exploration_options,
 };
 
 /// The island's switches, kept for the whole game but not in save codes.
@@ -25,6 +28,9 @@ const STUCK: VariableId = VariableId(3);
 const PAGE: VariableId = VariableId(4);
 /// The age's lever, which play resets on entering the age.
 const LEVER: VariableId = VariableId(5);
+/// The dials of two puzzles of the island, kept for the whole game.
+const DIAL_A: VariableId = VariableId(6);
+const DIAL_B: VariableId = VariableId(7);
 
 fn still(n: u8) -> MediaRef {
     MediaRef {
@@ -294,4 +300,181 @@ fn regions_need_no_game_long_state_of_their_own() {
         .push(variant(Condition::equals(SWITCH, 1), 212));
     let split = exploration_options(&disc, &Limits::NATIVE, &every_state(&disc)).unwrap();
     assert!(split.regions.is_empty());
+}
+
+/// A puzzle of the island off scene 102: a dial of `values` positions in scene
+/// `first`, which a button turns on by one and which the scene shows; the scene after
+/// it, which shows whether the dial is at its middle position, and whose door, open
+/// with the dial at its last position, leads to a third scene that reads nothing and
+/// leads back to scene 102.
+fn puzzle(dial: VariableId, values: u16, first: u32) -> (Vec<Scene>, Variable) {
+    let n = first as u8;
+    let turn = vec![Effect::Add {
+        variable: dial,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    let dial_scene = scene(
+        first,
+        vec![
+            button(0, turn, None, None),
+            button(1, Vec::new(), Some(102), None),
+            button(2, Vec::new(), Some(first + 1), None),
+        ],
+        (1..values)
+            .map(|v| variant(Condition::equals(dial, v), n + v as u8))
+            .collect(),
+    );
+    let door = scene(
+        first + 1,
+        vec![
+            button(0, Vec::new(), Some(first), None),
+            button(
+                1,
+                Vec::new(),
+                Some(first + 2),
+                Some(Condition::equals(dial, values - 1)),
+            ),
+        ],
+        vec![variant(Condition::equals(dial, values / 2), n + 20)],
+    );
+    let beyond = scene(
+        first + 2,
+        vec![button(0, Vec::new(), Some(102), None)],
+        Vec::new(),
+    );
+    let variable = Variable {
+        id: dial,
+        values,
+        initial: 0,
+        life: Life::Game,
+    };
+    (vec![dial_scene, door, beyond], variable)
+}
+
+/// [`game`] with scene 100 leading to scene 102, which leads back and to the puzzles
+/// given.
+fn game_with(puzzles: &[(VariableId, u16, u32)]) -> Disc {
+    let mut disc = game();
+    disc.scenes[0]
+        .buttons
+        .push(button(3, Vec::new(), Some(102), None));
+    let mut buttons = vec![button(0, Vec::new(), Some(100), None)];
+    for (i, &(dial, values, first)) in puzzles.iter().enumerate() {
+        buttons.push(button(i as u32 + 1, Vec::new(), Some(first), None));
+        let (scenes, variable) = puzzle(dial, values, first);
+        disc.scenes.extend(scenes);
+        disc.variables.push(variable);
+    }
+    disc.scenes.push(scene(102, buttons, Vec::new()));
+    disc.scenes.sort_by_key(|s| s.id);
+    let island = &mut disc.checkpoints.as_mut().unwrap().regions[0].scenes;
+    island.extend(
+        disc.scenes
+            .iter()
+            .map(|s| s.id)
+            .filter(|s| s.0 == 102 || s.0 >= 300),
+    );
+    disc
+}
+
+const PUZZLE_A: (VariableId, u16, u32) = (DIAL_A, 6, 300);
+const PUZZLE_B: (VariableId, u16, u32) = (DIAL_B, 5, 400);
+
+#[test]
+fn two_puzzles_add_their_states() {
+    let limits = Limits::NATIVE;
+    let states = |puzzles: &[(VariableId, u16, u32)]| {
+        let disc = game_with(puzzles);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        assert_eq!(split.areas.len(), puzzles.len(), "each puzzle is an area");
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+        }
+        (parts.states, every.states)
+    };
+    let (none, none_every) = states(&[]);
+    let (a, a_every) = states(&[PUZZLE_A]);
+    let (b, b_every) = states(&[PUZZLE_B]);
+    let (both, both_every) = states(&[PUZZLE_A, PUZZLE_B]);
+    println!(
+        "taken apart: {none}, {a}, {b}, {both}; every state: {none_every}, {a_every}, \
+         {b_every}, {both_every}"
+    );
+    // Each puzzle adds its own states, whatever the other's position.
+    assert!(
+        both <= a + b - none + 2,
+        "both puzzles: {both} states, against {a} and {b} for each alone and {none} for \
+         neither"
+    );
+    // The exploration of every state multiplies them.
+    assert!(both_every > a_every + b_every);
+}
+
+#[test]
+fn a_puzzle_play_cannot_set_back_is_found() {
+    // The first puzzle's dial is turned in the door's scene, which play cannot leave
+    // back to the dial's: so play that comes back to the dial's scene through scene
+    // 102 shows a position there that it cannot give from within the puzzle.
+    let mut disc = game_with(&[PUZZLE_A]);
+    let turn = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(300))
+        .unwrap()
+        .buttons
+        .remove(0);
+    let door = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(301))
+        .unwrap();
+    door.buttons[0] = turn;
+    let limits = Limits::NATIVE;
+    let program = program(&disc, &limits);
+    let full = every_state(&disc);
+    let split = exploration_options(&disc, &limits, &full).unwrap();
+    assert_eq!(split.areas.len(), 1);
+    let report = check(&program, &split);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.kind() == FindingKind::DeadRead),
+        "{:?}",
+        report.findings
+    );
+    // The exploration of every state shows the dial's scene at every position, and so
+    // does the build's check, which explores the puzzle with the rest of the island.
+    let every = check(&program, &full);
+    assert!(every.passed(), "{:?}", every.findings);
+    let pruned = compile_pruned(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &limits,
+        &Options::default(),
+    )
+    .unwrap();
+    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+    let dial_looks = |program: &CompiledDisc, report: &Report| {
+        report
+            .paths
+            .iter()
+            .filter(|p| program.menu(p.menu).unwrap().scene == SceneId(300))
+            .count()
+    };
+    assert_eq!(
+        dial_looks(&pruned.program, &pruned.report),
+        dial_looks(&program, &every)
+    );
 }

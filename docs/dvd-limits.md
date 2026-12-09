@@ -604,20 +604,45 @@ sets them from where the disc keeps its variables:
 - **the screens' frame** (`Options::screen_frame`): the code and pages screens,
   shown from outside every region, read only the variables a save code keeps and the
   pages'. The other bits are their frame, as for a region;
+- **areas** (`Options::areas`): the game-long variables that only some scenes outside
+  every region use, and that neither save codes nor the pages screen keep: a puzzle of
+  Myst Island, say, whose dial only its own scenes read and turn. The variables are put
+  in groups, two variables a scene uses in one group, and each group of such variables
+  is an area of the scenes that use them. Outside an area, its bits do not tell states
+  apart, so the island's walks are explored once rather than once for every position
+  of every puzzle, and each puzzle adds its own states to the others' rather than
+  multiplying them. The exploration keeps the values the bits hold outside the area,
+  and notes each key press that enters the area from outside it, or that depends on
+  its bits there as the press is followed bit by bit. Once the exploration is done,
+  each is pressed again with every value kept, and must lead to a state already
+  explored; otherwise it is a `dead_read` finding. This holds when play within the
+  area can give its bits each value they leave it with and come back to where it
+  entered, as a puzzle that can be set to any position from its own scenes;
 - **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
   that the arrow keys select from its own and back, and Enter is pressed on each
   button the arrow keys select.
 
 Each part of a state that is left out is either checked to be unread (dead bits, the
-frames' moves) or put back where it matters (the frames' ways out), so the menus
-reached are those the exploration of every state reaches. `ld-vm/tests/explore.rs`
-checks this on a small game of an island and an age. The paths are then the arrow keys
+frames' moves), put back where it matters (the frames' ways out), or checked to lead
+only to states explored (the areas' entries), so the menus reached are those the
+exploration of every state reaches. `ld-vm/tests/explore.rs` checks this on a small
+game of an island and an age, whose two puzzles explore 142 + 286 + 242 states taken
+apart (against 112,692 for every state), and finds a puzzle that play cannot set back
+from within its own scenes. The paths are then the arrow keys
 and presses of the way the exploration found, played out and checked on the machine:
 the same on every run, but not always the shortest.
 
-What still grows with the game is Myst Island's own state, explored whole: each of its
-puzzles multiplies the states by the values of its variables that play can give
-together.
+If an area's entries lead elsewhere (a puzzle play cannot set back from within), the
+build's check explores the disc again with the areas' state kept whole, so a puzzle
+that does not fit costs states rather than failing the build.
+
+On the real disc, five areas are found (the island's puzzles lowered so far, from 2 to
+8 scenes each), but the check visits the same 3,339,949 states as without them, in
+about the same time and with the same menus: play does not yet leave those puzzles in
+another position than it found them. What still grows as a product is the island's
+state that save codes or the pages screen keep, with all that is used together with
+it: the marker switches, read together at the dock's vault, and the pages form one
+group of 17 variables.
 
 ### Pruning the menus no play reaches
 
