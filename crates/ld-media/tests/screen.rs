@@ -76,3 +76,58 @@ fn the_buttons_fit_inside_the_action_safe_area_of_both_standards() {
 fn a_screen_holds_at_most_four_items() {
     TextScreen::new("Heading", &["a", "b", "c", "d", "e"]);
 }
+
+fn symbol() -> TextScreen {
+    TextScreen::with_large("Save code 2 of 6", "K", &["Next", "Pause menu", "Resume"])
+}
+
+#[test]
+fn a_large_line_sits_between_the_heading_and_the_items() {
+    let screen = symbol();
+    assert_eq!(screen.render(), symbol().render());
+    assert_ne!(
+        screen.still(),
+        TextScreen::with_large("Save code 2 of 6", "L", &["Next", "Pause menu", "Resume"]).still()
+    );
+    let image = screen.render();
+    let background = *image.get_pixel(0, 0);
+    let rects = screen.item_rects();
+    assert_eq!(rects.len(), 3);
+    // The large line: 16 font pixels of 5 screen pixels from 136, above the items, and
+    // lit somewhere.
+    let (top, bottom) = (136, 136 + 16 * 5);
+    assert!(bottom < u32::try_from(rects[0].top).unwrap());
+    let mut lit = 0;
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if *pixel == background || y < 72 + 16 * 3 {
+            continue;
+        }
+        let (xi, yi) = (i32::try_from(x).unwrap(), i32::try_from(y).unwrap());
+        let in_item = rects
+            .iter()
+            .any(|r| (r.left..r.right).contains(&xi) && (r.top..r.bottom).contains(&yi));
+        assert!(
+            in_item || (top..bottom).contains(&y),
+            "stray text at {x}, {y}"
+        );
+        if (top..bottom).contains(&y) {
+            lit += 1;
+        }
+    }
+    assert!(lit > 0);
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let geometry = FrameGeometry::new(SCREEN_SIZE, standard).unwrap();
+        let safe = action_safe(standard.frame_size());
+        for rect in &rects {
+            let mapped = geometry.map_rect(*rect).unwrap();
+            assert_eq!(geometry.button_rect(*rect), Some(mapped));
+            assert!(mapped.top >= safe.top && mapped.bottom <= safe.bottom);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "too many items")]
+fn a_screen_with_a_large_line_holds_at_most_three_items() {
+    TextScreen::with_large("Heading", "K", &["a", "b", "c", "d"]);
+}

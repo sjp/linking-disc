@@ -18,8 +18,8 @@
 //! encodes it as a subpicture unit without `spumux`. [`encode_silence`] encodes the
 //! one AC-3 frame of silence that a menu carries.
 //!
-//! [`TextScreen`] draws the disc's own screens, such as the title and pause menus: a
-//! heading and a column of items in the one bundled font, Terminus Bold (SIL Open Font
+//! [`TextScreen`] draws the disc's own screens, such as the title and pause menus and
+//! the save code's: a heading, perhaps a line in large type, and a column of items in the one bundled font, Terminus Bold (SIL Open Font
 //! License 1.1, `fonts/OFL.TXT`).
 
 mod composite;
@@ -47,7 +47,9 @@ pub use probe::{
     AudioInfo, FrameRate, MovieInfo, Rational, StreamInfo, StreamKind, VideoInfo, parse_ffprobe,
     probe,
 };
-pub use screen::{HEADING_SCALE, ITEM_SCALE, MAX_ITEMS, SCREEN_SIZE, TextScreen};
+pub use screen::{
+    HEADING_SCALE, ITEM_SCALE, LARGE_SCALE, MAX_ITEMS, MAX_LARGE_ITEMS, SCREEN_SIZE, TextScreen,
+};
 pub use silence::{
     EncodedSilence, SILENCE_BYTES, SILENCE_FILE, STAGE as SILENCE_STAGE, encode_silence,
     silence_args, silence_run,

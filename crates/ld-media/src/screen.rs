@@ -1,7 +1,8 @@
 //! The disc's own screens, such as the title and pause menus: plain text on a plain
 //! background, drawn here rather than taken from the game.
 //!
-//! A [`TextScreen`] is a heading and a column of items, each item a button. It is drawn
+//! A [`TextScreen`] is a heading, perhaps a short line in large type under it (such as
+//! a symbol of a save code), and a column of items, each item a button. It is drawn
 //! at [`SCREEN_SIZE`], a 4:3 picture of square pixels, which [`FrameGeometry`] maps into
 //! the frame like any still; [`TextScreen::item_rects`] gives the buttons' rectangles
 //! in the same pixels. The text is set in the bundled bitmap font, each of its pixels
@@ -28,20 +29,28 @@ pub const SCREEN_SIZE: SourceSize = SourceSize {
 pub const HEADING_SCALE: u32 = 3;
 /// How many screen pixels each font pixel of an item takes, across and down.
 pub const ITEM_SCALE: u32 = 2;
+/// How many screen pixels each font pixel of the large line takes, across and down.
+pub const LARGE_SCALE: u32 = 5;
 /// The most items a screen has room for.
 pub const MAX_ITEMS: usize = 4;
+/// The most items a screen with a large line has room for.
+pub const MAX_LARGE_ITEMS: usize = 3;
 
 /// The background.
 const BACKGROUND: Rgb<u8> = Rgb([0x14, 0x18, 0x1c]);
 /// The heading's colour.
 const HEADING: Rgb<u8> = Rgb([0xe0, 0xb0, 0x40]);
-/// The items' colour.
+/// The items' colour, and the large line's.
 const ITEM: Rgb<u8> = Rgb([0xf0, 0xf0, 0xf0]);
 
 /// Where the top of the heading's line is.
 const HEADING_TOP: u32 = 72;
-/// The space the items share, between these lines.
+/// Where the top of the large line is.
+const LARGE_TOP: u32 = 136;
+/// The space the items share, between these lines, or from the second below a large
+/// line.
 const ITEMS_TOP: u32 = 176;
+const ITEMS_BELOW_LARGE: u32 = 232;
 const ITEMS_BOTTOM: u32 = 432;
 /// From the top of one item's rectangle to the top of the next.
 const ITEM_PITCH: u32 = 64;
@@ -49,11 +58,15 @@ const ITEM_PITCH: u32 = 64;
 const ITEM_PAD_X: u32 = 24;
 const ITEM_PAD_Y: u32 = 12;
 
-/// A screen of text: a heading and a column of items, each a button.
+/// A screen of text: a heading, perhaps a line in large type, and a column of items,
+/// each a button.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct TextScreen {
     /// The heading, at the top.
     pub heading: String,
+    /// A short line in large type under the heading, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub large: Option<String>,
     /// The items, from the top down.
     pub items: Vec<String>,
 }
@@ -66,8 +79,24 @@ impl TextScreen {
     ///
     /// If there are more items than that, or a line is too wide for the screen.
     pub fn new(heading: &str, items: &[&str]) -> Self {
+        Self::build(heading, None, items)
+    }
+
+    /// A screen headed `heading` with the line `large` in large type under it, and at
+    /// most [`MAX_LARGE_ITEMS`] items.
+    ///
+    /// # Panics
+    ///
+    /// If there are more items than that, or a line is too wide for the screen.
+    pub fn with_large(heading: &str, large: &str, items: &[&str]) -> Self {
+        assert!(items.len() <= MAX_LARGE_ITEMS, "too many items");
+        Self::build(heading, Some(large), items)
+    }
+
+    fn build(heading: &str, large: Option<&str>, items: &[&str]) -> Self {
         let screen = TextScreen {
             heading: heading.to_owned(),
+            large: large.map(str::to_owned),
             items: items.iter().map(|&s| s.to_owned()).collect(),
         };
         assert!(screen.items.len() <= MAX_ITEMS, "too many items");
@@ -75,6 +104,10 @@ impl TextScreen {
         assert!(
             font.width(heading) * HEADING_SCALE <= SCREEN_SIZE.width * 4 / 5,
             "the heading is too wide"
+        );
+        assert!(
+            large.is_none_or(|l| font.width(l) * LARGE_SCALE <= SCREEN_SIZE.width * 4 / 5),
+            "the large line is too wide"
         );
         assert!(
             screen.item_width(font) <= SCREEN_SIZE.width * 4 / 5,
@@ -92,14 +125,19 @@ impl TextScreen {
 
     /// The rectangle of each item, in source pixels, from the top down: all the same
     /// size and centred across the screen, and centred as a column in the space below
-    /// the heading.
+    /// the heading and the large line.
     pub fn item_rects(&self) -> Vec<SourceRect> {
         let font = terminus();
         let width = self.item_width(font);
         let height = font.line_height() * ITEM_SCALE + 2 * ITEM_PAD_Y;
         let count = u32::try_from(self.items.len()).expect("few items");
         let column = (count.max(1) - 1) * ITEM_PITCH + height;
-        let top = ITEMS_TOP + (ITEMS_BOTTOM - ITEMS_TOP).saturating_sub(column) / 2;
+        let space = if self.large.is_some() {
+            ITEMS_BELOW_LARGE
+        } else {
+            ITEMS_TOP
+        };
+        let top = space + (ITEMS_BOTTOM - space).saturating_sub(column) / 2;
         let left = (SCREEN_SIZE.width - width) / 2;
         let edge = |n: u32| i32::try_from(n).expect("inside the screen");
         (0..count)
@@ -126,6 +164,16 @@ impl TextScreen {
             HEADING_SCALE,
             HEADING,
         );
+        if let Some(large) = &self.large {
+            draw(
+                &mut image,
+                font,
+                large,
+                (centre(large, LARGE_SCALE), LARGE_TOP),
+                LARGE_SCALE,
+                ITEM,
+            );
+        }
         for (item, rect) in self.items.iter().zip(self.item_rects()) {
             let top = u32::try_from(rect.top).expect("inside the screen") + ITEM_PAD_Y;
             draw(
