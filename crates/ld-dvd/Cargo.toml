@@ -19,6 +19,7 @@ image.workspace = true
 ld-mohawk = { path = "../ld-mohawk" }
 ld-myst = { path = "../ld-myst" }
 ld-testkit = { path = "../ld-testkit" }
+ld-udf = { path = "../ld-udf" }
 serde_json.workspace = true
 
 [lints]

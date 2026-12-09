@@ -420,6 +420,7 @@ dependencies = [
  "ld-mohawk",
  "ld-myst",
  "ld-testkit",
+ "ld-udf",
  "serde_json",
  "thiserror",
 ]
