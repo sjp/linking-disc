@@ -275,10 +275,12 @@ fn only_listed_handlers_of_their_own_stack_are_navigation() {
 }
 
 #[test]
-fn myst_island_starts_at_the_dock() {
+fn myst_island_starts_at_the_dock_and_other_ages_where_links_arrive() {
     assert_eq!(start_card("myst"), Some(4134));
     assert_eq!(start_card("MYST"), Some(4134));
-    assert_eq!(start_card("stone"), None);
+    assert_eq!(start_card("stone"), Some(2029));
+    assert_eq!(start_card("dunny"), Some(5038));
+    assert_eq!(start_card("intro"), None);
 }
 
 #[test]

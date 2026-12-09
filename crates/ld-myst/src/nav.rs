@@ -20,7 +20,18 @@ pub(crate) const HANDLER_KINDS: [u16; 4] = [10, 11, 12, 13];
 /// the archive does not say where play starts. 4134 was found by looking at the decoded
 /// card images: it is the view along the dock towards the island that the game opens
 /// on.
-const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
+///
+/// The other ages: the card a link to the age arrives on, in the engine's table of
+/// ages and start cards that a link's first argument picks (`docs/handlers.md`, the
+/// shared state; [`LINKS`](crate::links::LINKS)).
+const START_CARDS: [(&str, u16); 6] = [
+    ("myst", 4134),
+    ("stone", 2029),
+    ("mechan", 6122),
+    ("selen", 1282),
+    ("channel", 3137),
+    ("dunny", 5038),
+];
 
 /// Age handlers, by stack name and number, that change no state the walkthrough reads,
 /// so that a hotspot calling one is not an `Action` for that alone. Only handlers called

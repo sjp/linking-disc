@@ -215,7 +215,8 @@ button to the card with the effects run first. A case with neither gives no butt
 | set a variable (opcode 1) | `Set` |
 | toggle a variable (0) | `Toggle`, on a variable of 2 values |
 | take a page (3) | below |
-| go to another stack (40, 41) | nothing: the hotspot is left as a link to another age |
+| link to another age (40) | a move to the scene the link arrives in, when the age is on the disc ([The whole game](#the-whole-game)); otherwise nothing: the hotspot is left as a link to another age |
+| go to another stack (41) | nothing: the hotspot is left as a link to another age |
 | an age handler the lowering carries | its cases, below |
 | an age handler that changes no state ([navigation.md](navigation.md)) | nothing |
 | an age handler of a puzzle | nothing: the hotspot is left for the puzzle |
@@ -299,6 +300,37 @@ live state. Scenes not reached from the start, in its state at the start of a ne
 game, are left out and listed in the report as dead ends. A scene may still show no
 button in some state of its variables: the report lists such scenes as waiting, and
 `Disc::validate` reports them as `NoWayOut`.
+
+### The whole game
+
+`ld_myst::lower_game` lowers every age into one disc. Each age is lowered with its
+state from the card play starts on in it (`start_card`: Myst Island's dock, and for the
+other ages the card a link to them arrives on), and the ages' scenes and variables are
+put together; play starts on Myst Island's dock.
+
+A link (opcode 40) names an age by its index in the engine's table of ages
+(`ld_myst::LINKS`, [handlers.md](handlers.md#myst-island-myst)): 0 Selenitic (card
+1282), 1 Stoneship (2029), 2 Myst Island's library (4396, the copy zoomed into from
+4329), 3 Mechanical (6122), 4 Channelwood (3137), 6 D'ni (5038) and 7 Myst Island's
+dock (4134). A link to an age on the disc is a move to the scene it arrives in, a cut
+until the linking movies come in, with the effects of the entries before it and of the
+card's `EXIT` script; its button counts as a way on for the age's dead ends. A link to
+anything else (the intro, the credits, the trapped endings) is left. Lowering one age
+alone leaves every link.
+
+Card IDs are in blocks of a thousand per age, so scene IDs, zoom copies included, stay
+apart; variables have an age part ([Variables](#variables)). A variable that several
+ages use (the held page, the books, the ending) is one variable. Each age's
+`local` variables are local to the age's scenes, so entering the age from another
+resets them (as decided: every age but Myst Island resets its state when entered). The
+save code's checkpoints are the arrival scene of each age (`ARRIVAL_CARDS`, in that
+order), each with the age's scenes as its region, so that a code shown in an age names
+its arrival; the pages screens list the pages of every age's buttons.
+
+Each age's reachability is worked out on its own, from its arrival in the state a new
+game starts in. The ages other than Myst Island are reached from the island only
+through links behind its puzzles, so until those are lowered, play reaches them only by
+a save code that names their arrival.
 
 ### Report
 

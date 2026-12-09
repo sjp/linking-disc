@@ -24,6 +24,7 @@ mod catalogue;
 mod checkpoints;
 mod error;
 mod handlers;
+mod links;
 mod lower;
 mod lower_state;
 mod nav;
@@ -39,6 +40,7 @@ pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lo
 pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
+pub use links::{Age, Game, LINKS, lower_game};
 pub use lower::{
     ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, lower_stack,
 };

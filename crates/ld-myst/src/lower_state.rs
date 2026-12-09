@@ -20,6 +20,7 @@ use crate::actions::{
 };
 use crate::checkpoints::checkpoints;
 use crate::handlers::{HOVER_KIND, control_handlers};
+use crate::links::link_target;
 use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
@@ -114,6 +115,8 @@ enum To {
     ZoomIn(u16),
     /// Back to the card remembered.
     Back,
+    /// To another age on the disc: the scene a link to it arrives in.
+    Link(SceneId),
 }
 
 /// A button a hotspot gives, before scenes are known.
@@ -228,6 +231,8 @@ struct ImageInfo {
 
 struct Lowerer<'a, R> {
     stack: &'a Stack,
+    /// The archives of the ages on the disc, which links may go to.
+    ages: &'a [&'a str],
     archive: &'a mut Archive<R>,
     model: StateModel<'a>,
     reads: BTreeMap<ReadKey, crate::state::Read>,
@@ -479,6 +484,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     ) -> Result<Vec<Branch>, Left> {
         let mut partials = vec![Partial::start()];
         for entry in entries {
+            if entry.opcode == Opcode::ChangeStack {
+                let to = entry
+                    .args
+                    .first()
+                    .and_then(|&age| link_target(age, self.ages))
+                    .ok_or(Left::Link)?;
+                for partial in &mut partials {
+                    partial.to.get_or_insert(To::Link(to));
+                }
+                continue;
+            }
             let Some(cases) = self.cases(card, entry)? else {
                 continue;
             };
@@ -1294,10 +1310,18 @@ fn product(domains: &[Vec<u16>]) -> Vec<Vec<u16>> {
     out
 }
 
+/// Where a scene's button goes: a scene of the stack, by position, or a scene of
+/// another age.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Here(usize),
+    Away(SceneId),
+}
+
 /// A scene's buttons, resolved to scenes, before the dead states are taken out.
 struct SceneButton {
     planned: Planned,
-    target: usize,
+    target: Target,
 }
 
 /// Lowers the stack to an IR disc with state, reading each still's images from
@@ -1328,8 +1352,20 @@ pub fn lower_stack_with_state<R: Read + Seek>(
     graph: &NavGraph,
     archive: &mut Archive<R>,
 ) -> Result<Lowering, Error> {
+    lower_with_links(stack, graph, archive, &[])
+}
+
+/// [`lower_stack_with_state`], with links to the ages of `ages` as buttons to the
+/// scenes they arrive in, which the disc of the stack alone does not have.
+pub(crate) fn lower_with_links<R: Read + Seek>(
+    stack: &Stack,
+    graph: &NavGraph,
+    archive: &mut Archive<R>,
+    ages: &[&str],
+) -> Result<Lowering, Error> {
     let mut lowerer = Lowerer {
         stack,
+        ages,
         archive,
         model: StateModel::new(stack),
         reads: BTreeMap::new(),
@@ -1411,7 +1447,15 @@ pub fn lower_stack_with_state<R: Read + Seek>(
     for &(card, origin) in &keys {
         let mut list = Vec::new();
         for planned in &plans[&card].buttons {
+            if let To::Link(to) = planned.to {
+                list.push(SceneButton {
+                    planned: planned.clone(),
+                    target: Target::Away(to),
+                });
+                continue;
+            }
             let target = match planned.to {
+                To::Link(_) => unreachable!("a link is taken above"),
                 To::Stay => Some((card, origin)),
                 To::Card(to) => Some(default_key(to)),
                 To::ZoomIn(to) => Some(if copied(to) {
@@ -1433,7 +1477,7 @@ pub fn lower_stack_with_state<R: Read + Seek>(
             if let Some(target) = target.and_then(|k| position.get(&k)) {
                 list.push(SceneButton {
                     planned: planned.clone(),
-                    target: *target,
+                    target: Target::Here(*target),
                 });
             }
         }
@@ -1593,7 +1637,10 @@ pub fn lower_stack_with_state<R: Read + Seek>(
             }
         };
         apply(&b.planned.effects, &mut known, &mut touched);
-        let to = b.target;
+        let Target::Here(to) = b.target else {
+            // Another age: no state of this stack.
+            return Vec::new();
+        };
         if b.planned.to != To::Stay {
             let (into, out_of) = (scene_id(keys[to]), scene_id(keys[from]));
             for (id, list, initial) in &local {
@@ -1644,11 +1691,15 @@ pub fn lower_stack_with_state<R: Read + Seek>(
                 .collect()
         })
         .collect();
+    // A link to another age always leads on: that age's lowering takes it from there.
     let leads = |scene: usize, bi: usize, s: usize, live: &[Vec<bool>]| {
         let b = &buttons[scene][bi];
         moves[scene][bi][s]
             .as_ref()
-            .is_some_and(|to| to.iter().any(|&t| live[b.target][t]))
+            .is_some_and(|to| match b.target {
+                Target::Here(target) => to.iter().any(|&t| live[target][t]),
+                Target::Away(_) => true,
+            })
     };
     // States with no button that leads to a live state are taken out until none are
     // left.
@@ -1696,10 +1747,13 @@ pub fn lower_stack_with_state<R: Read + Seek>(
     let mut queue = VecDeque::from([(start, first)]);
     while let Some((scene, s)) = queue.pop_front() {
         for (bi, b) in buttons[scene].iter().enumerate() {
+            let Target::Here(target) = b.target else {
+                continue;
+            };
             for &t in moves[scene][bi][s].iter().flatten() {
-                if live[b.target][t] && !reached[b.target][t] {
-                    reached[b.target][t] = true;
-                    queue.push_back((b.target, t));
+                if live[target][t] && !reached[target][t] {
+                    reached[target][t] = true;
+                    queue.push_back((target, t));
                 }
             }
         }
@@ -1723,7 +1777,9 @@ pub fn lower_stack_with_state<R: Read + Seek>(
         // hotspot that do the same.
         let mut groups: Vec<(&SceneButton, BTreeSet<Vec<u16>>)> = Vec::new();
         for (bi, b) in buttons[scene].iter().enumerate() {
-            if !kept.contains(&b.target) {
+            if let Target::Here(target) = b.target
+                && !kept.contains(&target)
+            {
                 continue;
             }
             let rows: Vec<usize> = (0..states[scene].len())
@@ -1764,7 +1820,11 @@ pub fn lower_stack_with_state<R: Read + Seek>(
                 rect: b.planned.rect,
                 action: Action {
                     effects: b.planned.effects.clone(),
-                    go_to: (b.planned.to != To::Stay).then(|| scene_id(keys[b.target])),
+                    go_to: match b.target {
+                        _ if b.planned.to == To::Stay => None,
+                        Target::Here(target) => Some(scene_id(keys[target])),
+                        Target::Away(to) => Some(to),
+                    },
                 },
                 hint: b.planned.hint,
                 when,
@@ -1883,7 +1943,7 @@ pub fn lower_stack_with_state<R: Read + Seek>(
         state: Some(report_state),
     };
     let ids: BTreeSet<SceneId> = scenes.iter().map(|s| s.id).collect();
-    let checkpoints = checkpoints(&stack.name, &ids, &variables);
+    let checkpoints = checkpoints(&[(stack.name.as_str(), ids)], &variables);
     let pages = pages(&scenes, &variables);
     let mut disc = Disc {
         scenes,

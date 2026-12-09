@@ -92,8 +92,15 @@ therefore a table in `ld_myst::start_card`.
 | Stack | Start | How it was found |
 |---|---:|---|
 | `myst` | 4134 | Of the decoded card images, its image is the view along the dock towards the island that the game opens on |
+| `stone` | 2029 | Where a link to the age arrives: the start card of the engine's table of ages that a link's first argument picks (opcode 40, [handlers.md](handlers.md#myst-island-myst)) |
+| `mechan` | 6122 | As Stoneship |
+| `selen` | 1282 | As Stoneship |
+| `channel` | 3137 | As Stoneship |
+| `dunny` | 5038 | As Stoneship |
 
-Other stacks have no known start yet; the debug command takes one with `--start`.
+The intro and the credits have no start; the debug command takes one with `--start`.
+Links to Myst Island arrive at its library (4396, from 4329) rather than the dock; see
+[lowering.md](lowering.md#the-whole-game).
 
 ## Reachability
 

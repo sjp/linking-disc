@@ -151,7 +151,7 @@ fn nav_graph_writes_json_and_dot() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("start card 4134"));
 
-    let output = linking_disc(&dir, &args(&["--stack", "stone"]));
+    let output = linking_disc(&dir, &args(&["--stack", "intro"]));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--start"));
 }

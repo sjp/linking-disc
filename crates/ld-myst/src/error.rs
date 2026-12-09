@@ -59,6 +59,19 @@ pub enum Error {
     #[error("start card {0} is a dead end")]
     DeadStart(u16),
 
+    /// Two ages lowered into one disc have a scene with the same ID.
+    #[error("two ages have a scene {0}")]
+    SceneClash(ld_ir::SceneId),
+
+    /// Two ages lowered into one disc have a variable with the same ID and different
+    /// ranges or lives.
+    #[error("two ages have different variables {0}")]
+    VariableClash(ld_ir::VariableId),
+
+    /// No age was given to lower into a disc.
+    #[error("no age to lower")]
+    NoAges,
+
     /// A card to be lowered names no image.
     #[error("card {0} names no image")]
     NoImage(u16),

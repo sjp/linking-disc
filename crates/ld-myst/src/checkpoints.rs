@@ -22,8 +22,8 @@
 use std::collections::BTreeSet;
 
 use ld_ir::{
-    AtEnd, Checkpoints as IrCheckpoints, Condition, Effect, Kept, Life as IrLife, Restore, SceneId,
-    Variable as IrVariable, VariableId,
+    AtEnd, Checkpoints as IrCheckpoints, Condition, Effect, Kept, Life as IrLife, Region, Restore,
+    SceneId, Variable as IrVariable, VariableId,
 };
 
 use crate::state::{BLUE_PAGES, BOOKS_GONE as GOOD_ENDING, ENDING, RED_PAGES};
@@ -109,27 +109,37 @@ const BOOK_PAGES: u8 = 5;
 const FIREPLACE_PAGE: u16 = 1 << 5;
 const COMPLETE: u16 = 1 << 6;
 
-/// The checkpoints of a disc lowered from `stack` with the IR `variables`: its arrival
-/// card, if it has a scene, and the progress variables. A book keeps only its five age
-/// pages: loading a code gives back the "complete" bit when all five are in, and the
-/// fireplace page with the good ending. `None` if no arrival card has a scene.
+/// The checkpoints of a disc lowered from the archives `ages`, each with the IDs of
+/// the scenes lowered from it, with the IR `variables`: the arrival card of each age
+/// that has a scene for it, in the order of [`ARRIVAL_CARDS`], each the checkpoint of
+/// a region of the age's scenes, and the progress variables. A book keeps only its
+/// five age pages: loading a code gives back the "complete" bit when all five are in,
+/// and the fireplace page with the good ending. `None` if no arrival card has a scene.
 pub(crate) fn checkpoints(
-    stack: &str,
-    scenes: &BTreeSet<SceneId>,
+    ages: &[(&str, BTreeSet<SceneId>)],
     variables: &[IrVariable],
 ) -> Option<IrCheckpoints> {
-    let arrivals: Vec<SceneId> = ARRIVAL_CARDS
-        .iter()
-        .filter(|(name, ..)| *name == stack)
-        .filter_map(|&(_, card, back)| {
-            let card = u32::from(card);
-            let copy = back.map(|b| SceneId(u32::from(b) << 16 | card));
-            [Some(SceneId(card)), copy]
-                .into_iter()
-                .flatten()
-                .find(|s| scenes.contains(s))
-        })
-        .collect();
+    let mut arrivals = Vec::new();
+    let mut regions = Vec::new();
+    for &(name, card, back) in &ARRIVAL_CARDS {
+        let Some((_, scenes)) = ages.iter().find(|(age, _)| *age == name) else {
+            continue;
+        };
+        let card = u32::from(card);
+        let copy = back.map(|b| SceneId(u32::from(b) << 16 | card));
+        let Some(arrival) = [Some(SceneId(card)), copy]
+            .into_iter()
+            .flatten()
+            .find(|s| scenes.contains(s))
+        else {
+            continue;
+        };
+        arrivals.push(arrival);
+        regions.push(Region {
+            checkpoint: arrival,
+            scenes: scenes.iter().copied().collect(),
+        });
+    }
     if arrivals.is_empty() {
         return None;
     }
@@ -171,7 +181,7 @@ pub(crate) fn checkpoints(
         scenes: arrivals,
         kept,
         restore,
-        regions: Vec::new(),
+        regions,
     })
 }
 
@@ -198,8 +208,11 @@ mod tests {
             variable(RED_PAGES, 128, IrLife::Progress),
             variable(BLUE_PAGES, 128, IrLife::Game),
         ];
-        let c = checkpoints("myst", &scenes, &variables).unwrap();
+        let c = checkpoints(&[("myst", scenes.clone())], &variables).unwrap();
         assert_eq!(c.scenes, [library]);
+        assert_eq!(c.regions.len(), 1);
+        assert_eq!(c.regions[0].checkpoint, library);
+        assert_eq!(c.regions[0].scenes.len(), 3);
         let red = VariableId(RED_PAGES.into());
         assert_eq!(
             c.kept,
@@ -215,7 +228,19 @@ mod tests {
             c.restore[1].when,
             Condition::equals(VariableId(ENDING.into()), 4)
         );
-        assert!(checkpoints("myst", &BTreeSet::from([SceneId(4134)]), &variables).is_none());
-        assert!(checkpoints("selen", &scenes, &variables).is_none());
+        let dock = BTreeSet::from([SceneId(4134)]);
+        assert!(checkpoints(&[("myst", dock)], &variables).is_none());
+        assert!(checkpoints(&[("selen", scenes.clone())], &variables).is_none());
+        let both = checkpoints(
+            &[
+                ("stone", BTreeSet::from([SceneId(2029), SceneId(2030)])),
+                ("myst", scenes),
+            ],
+            &variables,
+        )
+        .unwrap();
+        assert_eq!(both.scenes, [library, SceneId(2029)]);
+        assert_eq!(both.named_in(SceneId(2030)), SceneId(2029));
+        assert_eq!(both.named_in(SceneId(4134)), library);
     }
 }
