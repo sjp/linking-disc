@@ -142,7 +142,9 @@ VM commands that decode an entered code, so the two can never disagree.
   screen ("Symbol 3 of 6: K"), stepping with Next. This needs
   32 × length stills, whatever the number of states.
 - Which one we use is decided by counting reachable checkpoint states. The `ld-myst`
-  analysis reports that number.
+  analysis reports that number: 589,888 with the arrival point
+  ([lowering.md › Checkpoint states](lowering.md#checkpoint-states)), so codes are
+  shown one symbol per screen ([decision 0003](decisions/0003-reachable-variants.md)).
 
 ### Asking for a code
 
@@ -231,7 +233,10 @@ Determinism is a design requirement, not a hope. Rules:
 These need design work per puzzle and will drive most iteration:
 
 1. **State-dependent card images** — enumerate reachable state combinations per card;
-   render one still per distinct visual. Measure the count early.
+   render one still per distinct visual. Measured: about 17,000 menus, and four
+   combination panels that cannot have a still per combination
+   ([lowering.md › State variants](lowering.md#state-variants),
+   [decision 0003](decisions/0003-reachable-variants.md)).
 2. **Drag/continuous interactions** (e.g. levers, rotating mechanisms, sliders, the
    Selenitic sound puzzle, tower rotation) — discretise into button steps.
 3. **Inline animations** played over a card — pre-composite into full-frame motion

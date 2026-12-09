@@ -61,8 +61,12 @@ task and is the long-term recommendation.
 2. **Walkthrough prototype:** one age (e.g. Myst Island) as a navigable stills-only DVD,
    via dvdauthor + genisoimage. Validates resolution, button layout and size budget.
 3. **State & puzzles:** variable catalogue, GPRM allocation, `ld-vm` completability tests.
+   The native DVD authoring (IFO writer, menu muxer, subpicture encoder) moves here, as
+   the state variants need more menus than dvdauthor can address
+   ([decision 0003](decisions/0003-reachable-variants.md)).
 4. **Media:** movies, linking sequences, ambient audio.
-5. **Native backends:** replace dvdauthor and genisoimage with Rust implementations.
+5. **Native backends:** replace genisoimage, and whatever authoring is still done by
+   dvdauthor, with Rust implementations.
 6. **Hardening:** double-build determinism checks, testing on real hardware players.
 
 ## Development environment

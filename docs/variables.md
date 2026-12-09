@@ -444,7 +444,11 @@ Ways to gain more, if needed:
 
 - Card-local state that only changes the picture (the cabin door, the bookcase just
   moved, a drawer open) can be carried by which scene variant is showing instead of a
-  register, as long as the variant count allows it (the reachable-variant count decides).
+  register. The variant count allows it: such cards have a handful of variants each
+  ([lowering.md › State variants](lowering.md#state-variants)).
+- The native authoring backend, brought forward because of the variant count, needs no
+  jumppad and so leaves `g13`–`g15` to the game as well
+  ([decision 0003](decisions/0003-reachable-variants.md)).
 - The fireplace grid's 48 bits can be cut only by changing the puzzle (each button shows
   its state, so the grid needs one bit per button), and it is not the largest part of
   the pool: Selenitic is.
