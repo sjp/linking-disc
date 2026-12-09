@@ -1,5 +1,6 @@
 //! Lays out every scene of Myst Island, from the archive extracted from the real source
-//! disc, and prints how many links it took; and lays out the scenes of the lowering
+//! disc, and prints how many links it took and in how many scenes a turn is one press of
+//! its arrow away from the default button; and lays out the scenes of the lowering
 //! with state that have buttons that change state and stay on the scene, and prints
 //! how often those buttons take the place of a turn. The archive is not in the
 //! repository, so the tests are ignored by default; run them with
@@ -58,6 +59,44 @@ fn every_myst_island_scene_is_laid_out() {
         "scenes: {}, buttons: {buttons}, links: {links}, forward defaults: {forward_defaults}",
         disc.scenes.len()
     );
+    for (key, hint) in [
+        (Direction::Left, ButtonHint::Left),
+        (Direction::Right, ButtonHint::Right),
+    ] {
+        let (with, one_press, is_default) = turns_one_press(&disc.scenes, &layouts, key, hint);
+        println!(
+            "scenes with a turn {key} button: {with}; {key} from the default selects one \
+             in {one_press}, and the default is one in {is_default}"
+        );
+    }
+}
+
+/// Of `scenes` that have a button with `hint`: how many there are, in how many `key`
+/// from the default button selects such a button, and in how many the default button
+/// is one.
+fn turns_one_press(
+    scenes: &[Scene],
+    layouts: &std::collections::BTreeMap<ld_ir::SceneId, Adjacency>,
+    key: Direction,
+    hint: ButtonHint,
+) -> (usize, usize, usize) {
+    let (mut with, mut one_press, mut is_default) = (0, 0, 0);
+    for scene in scenes {
+        if !scene.buttons.iter().any(|b| b.hint == hint) {
+            continue;
+        }
+        with += 1;
+        let a = &layouts[&scene.id];
+        let is_turn = |id| {
+            scene
+                .buttons
+                .iter()
+                .any(|b| Some(b.id) == id && b.hint == hint)
+        };
+        one_press += usize::from(is_turn(a.neighbour(a.default, key)));
+        is_default += usize::from(is_turn(Some(a.default)));
+    }
+    (with, one_press, is_default)
 }
 
 /// The hints of the default button and of the buttons Left and Right go to from it.
