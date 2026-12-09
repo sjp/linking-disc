@@ -398,13 +398,16 @@ fn jumps_between_titlesets_go_through_the_dispatchers() {
 
 #[test]
 fn more_menus_than_dvdauthor_can_address_lay_out_under_the_native_limits() {
-    // 4,000 menus in 16 titlesets, each with a button far away: every titleset jumps
-    // to most others, and its dispatcher takes two or more chains.
+    // 4,000 menus in 16 titlesets of at most 256, each with a button far away: every
+    // titleset jumps to most others, and its dispatcher takes two or more chains.
     let program = compile(
         &web(4000),
         &AdjacencyOverrides::default(),
         VideoStandard::Ntsc,
-        &Limits::NATIVE,
+        &Limits {
+            menus_per_titleset: 256,
+            ..Limits::NATIVE
+        },
     )
     .unwrap();
     assert_eq!(program.titlesets.len(), 16);

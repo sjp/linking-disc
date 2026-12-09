@@ -12,7 +12,7 @@ reachability.
 |---|---|---|---|---|
 | Buttons per menu | 36 | 36 | 36 | 36 |
 | Navigation commands per program chain (pre + post + cell) | 128 | 128 | 128 | 128 |
-| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 menus | 256 menus |
+| Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 menus | 1,024 menus |
 | Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 | 99 |
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
 | General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved | none reserved |
@@ -56,8 +56,13 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 - **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
   libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
   chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
-  each titleset to 256 menus, an IFO of about the size of a commercial disc's;
-  99 titlesets of 256 hold 25,344 menus, half as many again as the game's 17,000.
+  each titleset to 1,024 menus, a tenth of that. A scene's menus stay in one titleset,
+  and a scene of Myst Island has up to 309 menus before the menus no play reaches are
+  pruned, more than the 256 (an IFO of about the size of a commercial disc's) the
+  limit was first; of the two ways round that, larger titlesets and a scene's looks
+  spread over several titlesets, larger titlesets were chosen, as they change nothing
+  in how the program jumps. 99 titlesets of 1,024 hold 101,376 menus, six times the
+  game's 17,000.
 
 [pci]: https://dvd.sourceforge.net/dvdinfo/pci_pkt.html
 [pgc]: https://dvd.sourceforge.net/dvdinfo/pgc.html
@@ -615,7 +620,7 @@ and `tower.rs` and `real_tower.rs` its tower rotation
 replaying them as scripts.
 
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
-3,822, compiled under `Limits::NATIVE` into 20 titlesets.
+3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
 ## Myst Island
 

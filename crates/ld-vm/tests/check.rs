@@ -572,7 +572,7 @@ fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
     };
     assert!(compile_with(&Limits::DVDAUTHOR).is_err());
     let program = compile_with(&Limits::NATIVE).unwrap();
-    assert_eq!(program.titlesets.len(), 20);
+    assert_eq!(program.titlesets.len(), 5);
     let report = check(&program, &Options::default());
     assert!(report.passed(), "{:?}", report.findings);
     assert_eq!(report.paths.len(), 5000);

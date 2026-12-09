@@ -51,13 +51,14 @@ impl Limits {
     };
 
     /// The limits of the native writer. A menu domain may hold 32,767 program chains,
-    /// but the menus are spread over titlesets of at most 256 menus each, so that each
-    /// titleset's IFO stays the size of a commercial disc's; 99 titlesets of 256 hold
-    /// 25,344 menus. The writer keeps no register for itself.
+    /// but the menus are spread over titlesets of at most 1,024 menus each, so that
+    /// each titleset's IFO stays well under libdvdread's warning at 10,000 chains while
+    /// a scene's menus, which stay together, may number several hundred; 99 titlesets
+    /// of 1,024 hold 101,376 menus. The writer keeps no register for itself.
     pub const NATIVE: Limits = Limits {
         buttons_per_menu: 36,
         commands_per_pgc: 128,
-        menus_per_titleset: 256,
+        menus_per_titleset: 1024,
         titlesets: 99,
         reserved_gprms: Gprms::NONE,
         authoring: Authoring::Native,

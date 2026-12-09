@@ -392,16 +392,14 @@ fn the_native_writer_needs_no_jump_table() {
 }
 
 #[test]
-fn native_limits_spread_menus_over_titlesets_of_256() {
-    // More menus than dvdauthor can address, in 16 titlesets of 250 or 251.
+fn native_limits_spread_menus_over_titlesets_of_1024() {
+    // More menus than dvdauthor can address, in 4 titlesets of 1,000 or 1,001.
     let program = compile_with(&ring(4001), &Limits::NATIVE).unwrap();
     let sizes = sizes(&program);
-    assert_eq!(sizes.len(), 16);
-    assert_eq!(sizes[0], 251);
-    assert_eq!(sizes[15], 250);
-    assert!(compile_with(&ring(99 * 256), &Limits::NATIVE).is_ok());
+    assert_eq!(sizes, [1001, 1000, 1000, 1000]);
+    assert!(compile_with(&ring(99 * 1024), &Limits::NATIVE).is_ok());
     assert!(matches!(
-        compile_with(&ring(99 * 256 + 1), &Limits::NATIVE),
+        compile_with(&ring(99 * 1024 + 1), &Limits::NATIVE),
         Err(CompileError::TooManyMenus { .. })
     ));
 }
