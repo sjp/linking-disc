@@ -9,8 +9,9 @@
 //! the work cache.
 //!
 //! [`Backend`] is what the build uses: it takes a compiled disc and its media
-//! ([`DiscMedia`]) and produces a `VIDEO_TS` directory. [`DvdauthorBackend`] is the one
-//! implementation, with the pinned `ffmpeg`, `spumux` and `dvdauthor`.
+//! ([`DiscMedia`]) and produces a `VIDEO_TS` directory. [`NativeBackend`] writes it
+//! natively, as below; [`DvdauthorBackend`] with the pinned `ffmpeg`, `spumux` and
+//! `dvdauthor`.
 //!
 //! [`ifo`] writes the IFO and BUP files natively, from a layout of program chains and
 //! cell addresses, for menus beyond what dvdauthor can address. [`native_layout`] lays
@@ -29,8 +30,8 @@ mod vob;
 mod xml;
 
 pub use backend::{
-    Backend, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, STAGE as DVDAUTHOR_STAGE,
-    VIDEO_TS, VideoTs, menu_overlay,
+    Backend, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, NATIVE_STAGE,
+    NativeBackend, STAGE as DVDAUTHOR_STAGE, VIDEO_TS, VideoTs, menu_overlay,
 };
 pub use error::{Error, Result};
 pub use menu::{

@@ -1,8 +1,8 @@
 //! Authors the three-scene synthetic disc with the pinned ffmpeg, spumux and dvdauthor,
 //! reads the result back with `lsdvd` and from the IFO files, checks that two builds
 //! in separate work caches give the same bytes, and that the native IFO writer
-//! reproduces dvdauthor's IFOs from what it reads in them. Skipped, with a message, where
-//! the tools are not installed.
+//! reproduces dvdauthor's IFOs from what it reads in them; and authors the same disc
+//! with the native backend. Skipped, with a message, where the tools are not installed.
 
 mod common;
 
@@ -17,7 +17,7 @@ use common::{
 use ld_cache::Cache;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
-use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, ifo};
+use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend, ifo};
 use ld_ir::VideoStandard;
 
 /// The epoch the tests author with.
@@ -197,5 +197,54 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
         assert_eq!(info["provider_id"], "DVDAuthor 0.7.2", "{standard}");
         let tracks = info["track"].as_array().unwrap();
         assert_eq!(tracks.len(), 2, "{standard}: one title per titleset");
+    }
+}
+
+#[test]
+fn three_scenes_author_natively_through_the_cache_the_same_twice() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    for standard in VideoStandard::ALL {
+        let program = three_scene_program(standard);
+        let mut built = Vec::new();
+        for run in ["a", "b"] {
+            let scratch = scratch(&format!("author-native-{standard}-{run}"));
+            let cache = Cache::new(scratch.path());
+            let stills = encode_stills(&cache, &ffmpeg, standard);
+            let media = DiscMedia::new(&three_scenes(), stills);
+            let backend = NativeBackend::new(cache, ffmpeg.clone());
+            let video_ts = backend.author(&program, &media).unwrap();
+            let again = backend.author(&program, &media).unwrap();
+            assert_eq!(video_ts, again, "the second build is a cache hit");
+            built.push((video_ts.key, tree(&video_ts.dir), scratch));
+        }
+        let (key, files, _) = &built[0];
+        assert_eq!(
+            (key, files),
+            (&built[1].0, &built[1].1),
+            "{standard}: two caches, the same VIDEO_TS"
+        );
+        let names: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "VIDEO_TS.BUP",
+                "VIDEO_TS.IFO",
+                "VTS_01_0.BUP",
+                "VTS_01_0.IFO",
+                "VTS_01_0.VOB",
+                "VTS_01_1.VOB",
+                "VTS_02_0.BUP",
+                "VTS_02_0.IFO",
+                "VTS_02_0.VOB",
+                "VTS_02_1.VOB",
+            ],
+            "{standard}"
+        );
+        for t in 1..=2 {
+            let nav = nav_buttons(&files[&format!("VTS_{t:02}_0.VOB")]);
+            assert_eq!(nav, menu_rects(&program, t), "{standard}: titleset {t}");
+        }
     }
 }

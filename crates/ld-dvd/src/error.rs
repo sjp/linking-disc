@@ -99,6 +99,10 @@ pub enum Error {
         source: io::Error,
     },
 
+    /// A media stage failed.
+    #[error(transparent)]
+    Media(#[from] ld_media::Error),
+
     /// The work cache failed.
     #[error(transparent)]
     Cache(#[from] ld_cache::Error),

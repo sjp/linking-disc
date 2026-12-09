@@ -12,6 +12,7 @@ use ld_media::{Overlay, OverlayButton};
 
 use crate::error::{Error, IoContext, Result};
 use crate::menu::{check, file_digest, menu_vob};
+use crate::native_video_ts::{VobAt, author_native};
 use crate::xml::{VOB_DIR, dvdauthor_xml, menu_vob_file, title_vob_file};
 
 /// The media of a disc, resolved to files, and what the backend needs to know about
@@ -194,6 +195,98 @@ impl Backend for DvdauthorBackend {
         // The VOBs are in the entries of their own stage.
         let vob_dir = dir.join(VOB_DIR);
         fs::remove_dir_all(&vob_dir).at(&vob_dir)?;
+        let entry = pending.commit()?;
+        Ok(VideoTs {
+            dir: entry.files_dir().join(VIDEO_TS),
+            key,
+        })
+    }
+}
+
+/// The cache stage that authors natively.
+pub const NATIVE_STAGE: &str = "author";
+
+/// Bumped whenever the natively authored `VIDEO_TS` changes for the same inputs for a
+/// reason the cache key does not otherwise see, such as a change to the muxer or the
+/// IFO writer.
+const NATIVE_STAGE_VERSION: u32 = 1;
+
+/// Authors natively, without dvdauthor or spumux ([`author_native`]): the pinned
+/// `ffmpeg` only encodes the one AC-3 frame of silence every VOB holds, in a stage of
+/// its own.
+///
+/// `VIDEO_TS` is one run of the [`NATIVE_STAGE`] stage, keyed on the program, the
+/// content of every still, the subpicture of every menu's overlay (its unit, palette,
+/// colours and display area) and the frame of silence. The entry keeps [`VIDEO_TS`].
+#[derive(Clone, Debug)]
+pub struct NativeBackend {
+    cache: Cache,
+    ffmpeg: ExternalTool,
+}
+
+impl NativeBackend {
+    /// A backend that builds in `cache`, encoding the silence with `ffmpeg`.
+    pub fn new(cache: Cache, ffmpeg: ExternalTool) -> Self {
+        NativeBackend { cache, ffmpeg }
+    }
+}
+
+impl Backend for NativeBackend {
+    fn author(&self, program: &CompiledDisc, media: &DiscMedia) -> Result<VideoTs> {
+        let silence = ld_media::encode_silence(&self.cache, &self.ffmpeg)?;
+
+        // One line per still and per menu, in order, folded into one digest each.
+        let mut stills = Vec::new();
+        for (still, path) in &media.stills {
+            stills.push(format!("{} {}", still.hash, file_digest(path)?));
+        }
+        let mut overlays = Vec::new();
+        for (at, _) in program.menus() {
+            let sub = menu_overlay(program, media, at)?
+                .subpicture()
+                .map_err(|source| Error::Mux {
+                    at: VobAt::Menu(at),
+                    source: source.into(),
+                })?;
+            let a = sub.area;
+            let palette: Vec<String> = sub.palette.iter().map(|c| format!("{c:06x}")).collect();
+            overlays.push(format!(
+                "{} {}: {} {} {} {} {} {:08x} {:08x} {:08x} {}",
+                at.titleset,
+                at.menu,
+                a.left,
+                a.top,
+                a.right,
+                a.bottom,
+                palette.join(","),
+                sub.normal.pci(),
+                sub.highlight.pci(),
+                sub.select.pci(),
+                Digest::of_bytes(&sub.spu)
+            ));
+        }
+
+        let run = StageRun::new(NATIVE_STAGE, NATIVE_STAGE_VERSION)
+            .input(
+                "program.json",
+                Digest::of_bytes(program.to_json().as_bytes()),
+            )
+            .input("stills", Digest::of_bytes(stills.join("\n").as_bytes()))
+            .input("overlays", Digest::of_bytes(overlays.join("\n").as_bytes()))
+            .input("silence", file_digest(&silence.path)?);
+        let key = run.key();
+        if let Some(entry) = self.cache.lookup(&run)? {
+            return Ok(VideoTs {
+                dir: entry.files_dir().join(VIDEO_TS),
+                key,
+            });
+        }
+
+        let pending = self.cache.begin(&run)?;
+        let dir = pending.files_dir().join(VIDEO_TS);
+        fs::create_dir_all(&dir).at(&dir)?;
+        let audio = fs::read(&silence.path).at(&silence.path)?;
+        author_native(&dir, program, media, &audio)?;
         let entry = pending.commit()?;
         Ok(VideoTs {
             dir: entry.files_dir().join(VIDEO_TS),
