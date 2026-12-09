@@ -160,7 +160,9 @@ boiler) are tried together over that state when it has at most 4,096 combination
 that looks the state cannot give are not made. The scene's still is the look at the
 start of a new game, and each other look is a variant whose condition holds exactly in
 the combinations that give it: values that give the same rest are merged, and a read
-that does not change the look in that branch is left out.
+that does not change the look in that branch is left out. A set of a variable's values
+is tested as one comparison or a range where it can be, and otherwise one equality per
+value in it, or, when fewer values are outside it, per value outside it.
 
 A still with nothing drawn over its image is named by the SHA-256 of the image's bytes,
 as in the stateless lowering. A composited still is named by the SHA-256 of a text that

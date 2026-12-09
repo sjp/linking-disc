@@ -272,6 +272,12 @@ pub(crate) fn in_set(variable: VariableId, values: u16, set: &BTreeSet<u16>) -> 
             _ => Tri::all([compare(Comparison::Ge, low), compare(Comparison::Le, high)]),
         };
     }
+    // Any other set: one comparison per value, or per value outside it if there are
+    // fewer of those.
+    let outside: BTreeSet<u16> = (0..values).filter(|v| !set.contains(v)).collect();
+    if outside.len() < set.len() {
+        return in_set(variable, values, &outside).not();
+    }
     Tri::any(set.into_iter().map(|v| compare(Comparison::Eq, v)))
 }
 
