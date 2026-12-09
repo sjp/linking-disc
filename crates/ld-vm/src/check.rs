@@ -144,7 +144,9 @@ pub enum Finding {
     },
     /// A key press reads register bits the exploration was told no play from the
     /// menu's scene reads before writing them ([`Options::dead`]), or leaves their
-    /// value where play goes on to read it, so states it took as one may differ.
+    /// value where play goes on to read it, or enters an [`Area`] (or depends on its
+    /// bits) and, pressed with another value the area's bits hold outside it, leads to
+    /// a state the exploration did not follow: so states it took as one may differ.
     DeadRead {
         /// The menu.
         menu: MenuRef,
@@ -392,6 +394,36 @@ pub struct Options {
     /// the arrow keys select from its own and select it back, and the exploration
     /// presses Enter on each button the arrow keys select. Off by default.
     pub by_menu: bool,
+    /// Parts of the game outside every region whose scenes alone read and change some
+    /// register bits kept for the whole game: see [`Area`]. None by default; at most
+    /// 64 are taken.
+    pub areas: Vec<Area>,
+}
+
+/// Scenes that alone read and change some register bits, which keep their value while
+/// play is elsewhere: the state of a puzzle, say, among the scenes of its area.
+///
+/// Outside the area, the bits do not tell states apart, so its states are not
+/// multiplied by those of other areas. Their value is not lost: the exploration keeps
+/// the values they hold outside the area, and each key press that enters the area
+/// from outside, or depends on the bits there, as the machine follows them bit by bit,
+/// is pressed again at the end with each of those values in their place. Each must
+/// lead to a state already explored, or the press is a [`Finding::DeadRead`]: so the
+/// states the exploration visits are those of play, and it misses none. This holds
+/// when play in the area can give its bits each value they leave the area with, and
+/// come back to where it entered: when a puzzle can be set to any of its positions
+/// from within its own scenes.
+///
+/// The area's scenes must lie outside every [`Region`], and the bits must be in the
+/// frame of every region and of the screens ([`Options::screen_frame`]), so that the
+/// regions and screens neither read nor change them: the screens shown from the
+/// area's scenes tell states apart by them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Area {
+    /// The scenes.
+    pub scenes: BTreeSet<SceneId>,
+    /// The bits.
+    pub bits: Bits,
 }
 
 /// A part of the game the exploration explores once for all the values of some
@@ -438,6 +470,7 @@ impl Default for Options {
             regions: Vec::new(),
             screen_frame: [0; GPRMS as usize],
             by_menu: false,
+            areas: Vec::new(),
         }
     }
 }
@@ -964,6 +997,11 @@ struct Context {
     frame: Bits,
     /// The dead bits.
     dead: Bits,
+    /// Outside regions, the bits of the areas the state is not in.
+    free: Bits,
+    /// The areas the state is in, as bits (bit `n` for the `n`th area): those of its
+    /// scene, or for the disc's own screens of the scene play was last in.
+    areas: u64,
 }
 
 impl Context {
@@ -980,8 +1018,13 @@ impl Context {
 type Jump = (MenuRef, Registers);
 
 /// A way out of a region to replay: the region state, the button selected and the
-/// key, and the jump it makes first if it keeps the frame until then.
-type Replay = (usize, u32, Key, Option<Jump>);
+/// key, the jump it makes first if it keeps the frame until then, and the areas whose
+/// bits it depends on (see [`Explorer::entered_areas`]).
+type Replay = (usize, u32, Key, Option<Jump>, u64);
+
+/// A way out of a region from one of its states: the button selected, the key, the
+/// jump it makes first and the areas whose bits it depends on.
+type WayOut = (u32, Key, Option<Jump>, u64);
 
 /// What tells replays apart: the jump, which with the same frame leads to the same
 /// state, or else the way out itself.
@@ -1078,9 +1121,9 @@ struct Explorer<'a, 'o> {
     entries: HashMap<(usize, State), usize>,
     /// The moves within its region from each region state.
     edges: BTreeMap<usize, Vec<(u32, Key, usize)>>,
-    /// The ways out of its region from each region state: the button selected and the
-    /// key.
-    exits: HashMap<usize, Vec<(u32, Key, Option<Jump>)>>,
+    /// The ways out of its region from each region state: the button selected, the
+    /// key, the jump it makes first and the areas whose bits it depends on.
+    exits: HashMap<usize, Vec<WayOut>>,
     /// The ways out to replay from the region state each entry reaches first.
     replays: HashMap<usize, Rc<Vec<Replay>>>,
     /// The (region, key, frame) of every entry into a region followed.
@@ -1099,6 +1142,19 @@ struct Explorer<'a, 'o> {
     /// Where the jumps of the ways out replayed for one entry led.
     recall: Recall,
     bounded: bool,
+    /// The bits of each area taken.
+    area_bits: Vec<Bits>,
+    /// The bits of every area taken.
+    all_area_bits: Bits,
+    /// The areas of each scene in some, as bits.
+    areas_of_scene: HashMap<SceneId, u64>,
+    /// The values each area's bits hold in the states visited outside it.
+    area_values: Vec<BTreeSet<Bits>>,
+    /// The key presses to try again with each value of the areas' bits: the state,
+    /// with the button selected, the key and the areas, in the order met.
+    entries_to_check: Vec<(State, Key, u64)>,
+    /// The same, for telling them apart.
+    entries_checked: HashSet<(State, Key, u64)>,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1138,6 +1194,18 @@ impl<'a, 'o> Explorer<'a, 'o> {
             .filter(|(_, r)| r.frame != NO_BITS)
             .flat_map(|(i, r)| r.scenes.iter().map(move |&s| (s, i)))
             .collect();
+        let area_bits: Vec<Bits> = options.areas.iter().take(64).map(|a| a.bits).collect();
+        let all_area_bits = area_bits
+            .iter()
+            .fold(NO_BITS, |all, b| std::array::from_fn(|g| all[g] | b[g]));
+        let mut areas: BTreeMap<SceneId, u64> = BTreeMap::new();
+        for (i, area) in options.areas.iter().take(64).enumerate() {
+            for &scene in &area.scenes {
+                *areas.entry(scene).or_default() |= 1 << i;
+            }
+        }
+        let areas_of_scene = areas.into_iter().collect();
+        let area_values = vec![BTreeSet::new(); area_bits.len()];
         let reach = if options.by_menu {
             disc.titlesets
                 .iter()
@@ -1172,6 +1240,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
             notes: Notes::default(),
             recall: Recall::default(),
             bounded: false,
+            area_bits,
+            all_area_bits,
+            areas_of_scene,
+            area_values,
+            entries_to_check: Vec::new(),
+            entries_checked: Default::default(),
         };
         let scenes: BTreeSet<SceneId> = disc.menus().map(|(_, m)| m.scene).collect();
         explorer.scene_contexts = scenes
@@ -1225,24 +1299,169 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 dead[usize::from(r.gprm())] = 0;
             }
         }
+        let areas = home
+            .and_then(|s| self.areas_of_scene.get(&s).copied())
+            .unwrap_or(0);
+        let ours = self.bits_of(areas);
         let (region, frame) = match home.and_then(|s| self.region_of_scene.get(&s)) {
             Some(&r) => (Some(r), self.options.regions[r].frame),
-            None if screen && self.options.screen_frame != NO_BITS => {
-                (Some(self.screen_region()), self.options.screen_frame)
-            }
+            // The screens shown from an area tell states apart by its bits.
+            None if screen && self.options.screen_frame != NO_BITS => (
+                Some(self.screen_region()),
+                std::array::from_fn(|g| self.options.screen_frame[g] & !ours[g]),
+            ),
             None => (None, NO_BITS),
+        };
+        let free = if region.is_none() {
+            std::array::from_fn(|g| self.all_area_bits[g] & !ours[g])
+        } else {
+            NO_BITS
         };
         Context {
             region,
             frame,
             dead,
+            free,
+            areas,
+        }
+    }
+
+    /// The bits of the areas `areas`.
+    fn bits_of(&self, areas: u64) -> Bits {
+        let mut bits = NO_BITS;
+        for (i, b) in self.area_bits.iter().enumerate() {
+            if areas & 1 << i != 0 {
+                for g in 0..GPRMS as usize {
+                    bits[g] |= b[g];
+                }
+            }
+        }
+        bits
+    }
+
+    /// Every area taken, as bits.
+    fn all_areas(&self) -> u64 {
+        match self.area_bits.len() {
+            64 => u64::MAX,
+            n => (1 << n) - 1,
+        }
+    }
+
+    /// The areas a key press from a state in context `from` to one in context `to`
+    /// enters or depends on, as `taint`, which started from the frame and free bits of
+    /// `from`, followed them: those `from` is outside of whose bits the press read, or
+    /// kept in their place into a state in the area. A value made from any of those
+    /// bits and read, or left where it is not dead, counts for every area.
+    fn entered_areas(&self, from: &Context, to: &Context, taint: &Taint) -> u64 {
+        let outside = self.all_areas() & !from.areas;
+        if outside == 0 {
+            return 0;
+        }
+        let derived = (0..GPRMS as usize).any(|g| taint.derived[g] & !to.dead[g] != 0);
+        if taint.read_derived || derived {
+            return outside;
+        }
+        let mut entered = 0;
+        for (i, b) in self.area_bits.iter().enumerate() {
+            if outside & 1 << i == 0 {
+                continue;
+            }
+            let read = (0..GPRMS as usize).any(|g| taint.read_kept[g] & b[g] != 0);
+            let kept =
+                to.areas & 1 << i != 0 && (0..GPRMS as usize).any(|g| taint.kept[g] & b[g] != 0);
+            if read || kept {
+                entered |= 1 << i;
+            }
+        }
+        entered
+    }
+
+    /// Notes a key press to try again at the end with each value of the bits of the
+    /// areas `areas`.
+    fn note_entry(&mut self, from: State, key: Key, areas: u64) {
+        if areas != 0 && self.entries_checked.insert((from, key, areas)) {
+            self.entries_to_check.push((from, key, areas));
+        }
+    }
+
+    /// Notes the values the bits of the areas `state` is outside of hold.
+    fn note_values(&mut self, state: &State, context: &Context) {
+        let outside = self.all_areas() & !context.areas;
+        for (i, b) in self.area_bits.iter().enumerate() {
+            if outside & 1 << i != 0 {
+                let value = std::array::from_fn(|g| state.registers.gprms[g] & b[g]);
+                self.area_values[i].insert(value);
+            }
+        }
+    }
+
+    /// The frame bits of `state` in `context` that tell entries into a region apart:
+    /// all but the areas', whose values the region keeps and the areas' entries are
+    /// checked with.
+    fn frame_key(&self, state: &State, context: &Context) -> Bits {
+        std::array::from_fn(|g| {
+            state.registers.gprms[g] & context.frame[g] & !self.all_area_bits[g]
+        })
+    }
+
+    /// Presses each key press noted by [`Explorer::note_entry`] again with every value
+    /// of the bits of its areas met outside them: each must lead to a state already
+    /// followed, or the states taken as one there may differ.
+    fn check_entries(&mut self) {
+        /// The most combinations of values tried for one key press.
+        const MOST: usize = 1 << 16;
+        let entries = std::mem::take(&mut self.entries_to_check);
+        for (from, key, areas) in entries {
+            let mut states = vec![from];
+            for (i, b) in self.area_bits.iter().enumerate() {
+                if areas & 1 << i == 0 {
+                    continue;
+                }
+                if states.len() * self.area_values[i].len() > MOST {
+                    states.clear();
+                    break;
+                }
+                states = states
+                    .iter()
+                    .flat_map(|s| {
+                        self.area_values[i].iter().map(move |v| {
+                            let mut s = *s;
+                            for g in 0..GPRMS as usize {
+                                s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
+                            }
+                            s
+                        })
+                    })
+                    .collect();
+            }
+            let known = !states.is_empty()
+                && states.iter().all(|&s| {
+                    s == from
+                        || match self.vm.press(s, key) {
+                            Ok(next) => self.known(next, &self.context(&next)),
+                            // A fault is reported where play meets it.
+                            Err(_) => true,
+                        }
+                });
+            if !known {
+                let scene = self
+                    .vm
+                    .disc()
+                    .menu(from.menu)
+                    .expect("reached menus exist")
+                    .scene;
+                self.notes.found.insert(Finding::DeadRead {
+                    menu: from.menu,
+                    scene,
+                });
+            }
         }
     }
 
     /// The state as the exploration tells it apart from others: untracked registers
     /// at 0 (but whether they were written, kept), and on the keypads, if they are
     /// explored once, every register but the save code's at 0, and those at 0 unless
-    /// they hold a prefix of a code given; dead and frame bits at 0; and when
+    /// they hold a prefix of a code given; dead, frame and free bits at 0; and when
     /// exploring menu by menu, the button as the first of those the arrow keys select
     /// from it that select it back.
     fn key(&self, mut state: State, context: &Context) -> State {
@@ -1274,7 +1493,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             };
         }
         for (g, value) in gprms.iter_mut().enumerate() {
-            *value &= !(context.dead[g] | context.frame[g]);
+            *value &= !(context.dead[g] | context.frame[g] | context.free[g]);
         }
         state.registers.written &= !context.dead_registers();
         if let Some(reach) = self.reach_of(state.menu) {
@@ -1361,15 +1580,17 @@ impl<'a, 'o> Explorer<'a, 'o> {
     }
 
     /// Presses `key` in `state`, in context `context`: the state it leads to, with its
-    /// context and what the press did with the frame.
+    /// context, what the press did with the frame, and the areas it enters or depends
+    /// on ([`Explorer::entered_areas`]).
     fn press(
         &mut self,
         state: State,
         key: Key,
         context: &Context,
-    ) -> Option<(State, Context, Taint)> {
-        let mut taint = Taint::new(&context.frame, &context.dead);
-        let traced = context.frame != NO_BITS || context.dead != NO_BITS;
+    ) -> Option<(State, Context, Taint, u64)> {
+        let watched: Bits = std::array::from_fn(|g| context.frame[g] | context.free[g]);
+        let mut taint = Taint::new(&watched, &context.dead);
+        let traced = watched != NO_BITS || context.dead != NO_BITS;
         let notes = &mut self.notes;
         let mut note = |n: Note| notes.note(n);
         let result = if traced {
@@ -1407,7 +1628,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 scene,
             });
         }
-        Some((next, to, taint))
+        let entered = if traced {
+            self.entered_areas(context, &to, &taint)
+        } else {
+            0
+        };
+        Some((next, to, taint, entered))
     }
 
     /// The frame bits of `state` in `context`.
@@ -1422,7 +1648,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             Some(r) => self.pairs.contains(&(
                 r,
                 self.entry_key(state, context),
-                Self::frame(&state, context),
+                self.frame_key(&state, context),
             )),
         }
     }
@@ -1432,6 +1658,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
     /// the region's ways out for its frame. `from_outside` is set for a state reached
     /// by a key pressed outside every region, which is pressed once.
     fn follow(&mut self, state: State, context: Context, parent: Parent, from_outside: bool) {
+        self.note_values(&state, &context);
         let key = self.key(state, &context);
         let Some(region) = context.region else {
             if !self.seen.contains(&key)
@@ -1443,11 +1670,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
             return;
         };
         let frame = Self::frame(&state, &context);
+        let frame_key = self.frame_key(&state, &context);
         let entry_key = self.entry_key(state, &context);
         // The screens are entered once from each state outside the regions, so their
         // entries need no record.
         if !(from_outside && region == self.screen_region())
-            && !self.pairs.insert((region, entry_key, frame))
+            && !self.pairs.insert((region, entry_key, frame_key))
         {
             return;
         }
@@ -1470,7 +1698,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             self.recall.clear();
         }
         let mut entry = (self.nodes[via].state == state).then_some(via);
-        for &(exit, button, key, jump) in replays.iter() {
+        for &(exit, button, key, jump, entered) in replays.iter() {
             if self.bounded {
                 return;
             }
@@ -1503,6 +1731,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     }
                 };
             let to = self.context(&next);
+            // Taken to keep the bits of the areas it enters.
+            self.note_entry(from, key, entered | to.areas & !context.areas);
             if self.known(next, &to) {
                 continue;
             }
@@ -1543,7 +1773,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
             let mut edges = Vec::new();
             let mut exits = Vec::new();
             for (button, key) in self.moves(&state) {
-                let Some((next, to, taint)) = self.press(State { button, ..state }, key, &here)
+                let Some((next, to, taint, entered)) =
+                    self.press(State { button, ..state }, key, &here)
                 else {
                     continue;
                 };
@@ -1580,15 +1811,18 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     Exit::Replayed
                 };
                 match exit {
-                    Exit::Once => self.pending.push_back((
-                        next,
-                        to,
-                        Parent::Press {
-                            from: n,
-                            button,
-                            key,
-                        },
-                    )),
+                    Exit::Once => {
+                        self.note_entry(State { button, ..state }, key, entered);
+                        self.pending.push_back((
+                            next,
+                            to,
+                            Parent::Press {
+                                from: n,
+                                button,
+                                key,
+                            },
+                        ));
+                    }
                     Exit::Replayed => {
                         // Ways out that jump to the same menu with the same registers but
                         // for the frame, which they keep, lead to the same state.
@@ -1598,7 +1832,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                             }
                             (at, registers)
                         });
-                        exits.push((button, key, jump));
+                        exits.push((button, key, jump, entered));
                     }
                 }
             }
@@ -1618,9 +1852,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let mut replays = Vec::new();
         let mut jumps = BTreeSet::new();
         while let Some(n) = queue.pop_front() {
-            for &(button, key, jump) in self.exits.get(&n).into_iter().flatten() {
+            for &(button, key, jump, entered) in self.exits.get(&n).into_iter().flatten() {
                 if jump.is_none_or(|j| jumps.insert(j)) {
-                    replays.push((n, button, key, jump));
+                    replays.push((n, button, key, jump, entered));
                 }
             }
             for &(_, _, next) in self.edges.get(&n).into_iter().flatten() {
@@ -1668,10 +1902,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 if self.bounded {
                     break 'explore;
                 }
-                let Some((next, to, _)) = self.press(State { button, ..state }, key, &context)
+                let Some((next, to, _, entered)) =
+                    self.press(State { button, ..state }, key, &context)
                 else {
                     continue;
                 };
+                self.note_entry(State { button, ..state }, key, entered);
                 self.follow(
                     next,
                     to,
@@ -1683,6 +1919,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     true,
                 );
             }
+        }
+        if !self.bounded {
+            self.check_entries();
         }
         let mut found = std::mem::take(&mut self.notes.found);
         if self.bounded {

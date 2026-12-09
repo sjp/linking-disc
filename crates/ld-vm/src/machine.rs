@@ -589,6 +589,11 @@ pub(crate) struct Taint {
     pub reads_frame: bool,
     /// Whether a test or arithmetic depended on dead bits.
     pub reads_dead: bool,
+    /// The frame bits a test or arithmetic depended on while still in their own
+    /// place.
+    pub read_kept: Bits,
+    /// Whether a test or arithmetic depended on a value made from frame bits.
+    pub read_derived: bool,
     /// The frame the taint started with.
     frame: Bits,
     /// The first jump the commands of the key made, with the registers then, if the
@@ -607,6 +612,8 @@ impl Taint {
             dead: std::array::from_fn(|g| dead[g] & !frame[g]),
             reads_frame: false,
             reads_dead: false,
+            read_kept: [0; GPRMS as usize],
+            read_derived: false,
             frame: *frame,
             jump: None,
             jumped: false,
@@ -639,6 +646,10 @@ impl Taint {
     fn read(&mut self, g: usize, bits: u16) {
         if self.frame(g) & bits != 0 {
             self.reads_frame = true;
+        }
+        self.read_kept[g] |= self.kept[g] & bits;
+        if self.derived[g] & bits != 0 {
+            self.read_derived = true;
         }
         if self.dead[g] & bits != 0 {
             self.reads_dead = true;

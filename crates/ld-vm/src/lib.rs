@@ -18,8 +18,8 @@ mod prune;
 mod run;
 
 pub use check::{
-    DEFAULT_MAX_STATES, Finding, FindingKind, Link, Look, MenuPath, Options, ParseFindingKindError,
-    Region, Report, check,
+    Area, DEFAULT_MAX_STATES, Finding, FindingKind, Link, Look, MenuPath, Options,
+    ParseFindingKindError, Region, Report, check,
 };
 pub use machine::{Bits, Fault, Key, Origin, ParseKeyError, Registers, State, Vm};
 pub use prune::{Pruned, checkpoint_codes, compile_pruned, exploration_options};
