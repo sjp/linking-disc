@@ -362,9 +362,50 @@ impl SaveCodes {
         words
     }
 
+    /// The bits of symbol `index` that some field uses, as a number from 0 to 31: all
+    /// five for the check symbol.
+    pub fn symbol_bits(&self, index: usize) -> u8 {
+        if index == self.payload {
+            return 31;
+        }
+        let (word, shift) = self.symbol_position(index);
+        let used = self
+            .slots
+            .iter()
+            .filter(|s| s.word == word)
+            .fold(0u16, |bits, s| bits | s.mask());
+        ((used >> shift) & 31) as u8
+    }
+
     /// The code of the checkpoint at `scene` with the progress variables' values in
     /// `values` (other variables' values are ignored).
     pub fn encode(
+        &self,
+        scene: SceneId,
+        values: &BTreeMap<VariableId, u16>,
+    ) -> Result<Code, EncodeError> {
+        let code = self.spell(scene, values)?;
+        let loaded = self
+            .decode(&code)
+            .expect("a code made from values in range decodes");
+        for v in self.progress() {
+            let (value, restored) = (values[&v.id], loaded.values[&v.id]);
+            if value != restored {
+                return Err(EncodeError::NotRestored {
+                    variable: v.id,
+                    value,
+                    restored,
+                });
+            }
+        }
+        Ok(code)
+    }
+
+    /// The code that holds the bits of `values` that codes keep and the checkpoint at
+    /// `scene`, whether or not loading it gives the values back: what a code shown in
+    /// that state spells. [`encode`](Self::encode) refuses the states it does not give
+    /// back.
+    pub fn spell(
         &self,
         scene: SceneId,
         values: &BTreeMap<VariableId, u16>,
@@ -396,21 +437,7 @@ impl SaveCodes {
             })
             .collect();
         symbols.push(self.check_symbol(&symbols));
-        let code = Code(symbols);
-        let loaded = self
-            .decode(&code)
-            .expect("a code made from values in range decodes");
-        for v in self.progress() {
-            let (value, restored) = (values[&v.id], loaded.values[&v.id]);
-            if value != restored {
-                return Err(EncodeError::NotRestored {
-                    variable: v.id,
-                    value,
-                    restored,
-                });
-            }
-        }
-        Ok(code)
+        Ok(Code(symbols))
     }
 
     /// The checkpoint `code` loads: its scene, and every variable as loading the code

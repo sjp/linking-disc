@@ -222,8 +222,11 @@ fn bits_the_code_does_not_keep_must_be_restorable() {
             restored: 95,
         })
     );
+    // Spelt as it is, the state loads with the bit set.
+    let spelt = codes.spell(SceneId(100), &values).unwrap();
+    assert_eq!(codes.decode(&spelt).unwrap().values[&VariableId(RED)], 95);
     values.insert(VariableId(RED), 95);
-    assert!(codes.encode(SceneId(100), &values).is_ok());
+    assert_eq!(codes.encode(SceneId(100), &values), Ok(spelt));
     values.insert(VariableId(HELD), 14);
     assert_eq!(
         codes.encode(SceneId(100), &values),
@@ -443,4 +446,31 @@ proptest! {
         }
         assert_errors_caught(&codes, &code);
     }
+}
+
+#[test]
+fn symbol_bits_are_those_the_fields_use() {
+    for (ways, points) in [(false, 1), (true, 6)] {
+        let codes = myst(ways, points);
+        for i in 0..codes.len() {
+            let (word, shift) = codes.symbol_position(i);
+            // Every field at its widest: its bits in the symbol, and nothing else.
+            let mut words = vec![0u16; codes.words()];
+            for slot in codes.slots() {
+                words[slot.word] |= ((1 << slot.width) - 1) << slot.shift;
+            }
+            let expected = if i == codes.payload_symbols() {
+                31
+            } else {
+                ((words[word] >> shift) & 31) as u8
+            };
+            assert_eq!(codes.symbol_bits(i), expected, "{ways} {points}: {i}");
+        }
+    }
+    // Myst Island's 19 bits leave one of the four payload symbols' 20 unused.
+    let codes = myst(false, 1);
+    let unused: u32 = (0..codes.payload_symbols())
+        .map(|i| 5 - codes.symbol_bits(i).count_ones())
+        .sum();
+    assert_eq!(unused, 1);
 }
