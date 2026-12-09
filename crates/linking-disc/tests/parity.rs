@@ -35,14 +35,17 @@ use std::process::{Command, Output};
 use ld_cache::Digest;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
-use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef, compile};
+use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef};
 use ld_dvd::{DiscMedia, menu_overlay};
 use ld_ir::{ButtonId, MediaRef, SceneId, VideoStandard};
 use ld_mohawk::Archive;
-use ld_myst::{NavGraph, Stack, lower_stack, start_card};
+use ld_myst::{Age, NavGraph, Stack, lower_game, start_card};
 use ld_testkit::ScratchDir;
-use ld_vm::{Key, State, Vm};
+use ld_vm::{FindingKind, Key, Options, State, Vm, compile_pruned};
 use serde_json::Value;
+
+/// The ages `build` builds the game from, in its order.
+const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
 
 /// The backends, as `build --backend` names them, and the limits each compiles under.
 const BACKENDS: [(&str, Limits); 2] =
@@ -111,24 +114,56 @@ fn program(
     standard: VideoStandard,
     limits: &Limits,
 ) -> (CompiledDisc, BTreeMap<MenuRef, [bool; 4]>) {
-    let path = sorted_dir_entries(&dir.join("work/extract"))
+    // The ages as `build` lowers them: each whose archive was extracted, with cards.
+    let files = sorted_dir_entries(&dir.join("work/extract"))
         .unwrap()
         .iter()
-        .map(|e| e.path().join("files/myst.dat"))
-        .find(|p| p.is_file())
+        .map(|e| e.path().join("files"))
+        .find(|p| p.join("myst.dat").is_file())
         .expect("the build extracted myst.dat");
-    let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
-    let stack = Stack::read("myst", &mut archive).unwrap();
-    let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
-    let lowering = lower_stack(&stack, &graph, &mut archive).unwrap();
-    let program = compile(
-        &lowering.disc,
+    let mut archives = Vec::new();
+    let mut stacks = Vec::new();
+    for name in AGES {
+        let path = files.join(format!("{name}.dat"));
+        if !path.is_file() {
+            continue;
+        }
+        let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+        let stack = Stack::read(name, &mut archive).unwrap();
+        if !stack.cards.is_empty() {
+            stacks.push(stack);
+            archives.push(archive);
+        }
+    }
+    let graphs: Vec<NavGraph> = stacks
+        .iter()
+        .map(|s| NavGraph::build(s, start_card(&s.name).unwrap()).unwrap())
+        .collect();
+    let mut ages: Vec<Age<'_, _>> = stacks
+        .iter()
+        .zip(&graphs)
+        .zip(archives.iter_mut())
+        .map(|((stack, graph), archive)| Age {
+            stack,
+            graph,
+            archive,
+        })
+        .collect();
+    let game = lower_game(&mut ages).unwrap();
+    let options = Options {
+        allow: [FindingKind::StateBound].into(),
+        ..Options::default()
+    };
+    let pruned = compile_pruned(
+        &game.disc,
         &AdjacencyOverrides::default(),
         standard,
         limits,
+        &options,
     )
     .unwrap();
-    let media = DiscMedia::new(&lowering.disc, BTreeMap::new());
+    let program = pruned.program;
+    let media = DiscMedia::new(&pruned.disc, BTreeMap::new());
     let inks = program
         .menus()
         .map(|(at, _)| {
@@ -264,7 +299,7 @@ fn play(
     let iso = dir.join(stdout.lines().next().unwrap());
     let manifest = dir
         .join(&out)
-        .join(format!("linking-disc-myst-{standard}.manifest.json"));
+        .join(format!("linking-disc-{standard}.manifest.json"));
     let manifest: Value = serde_json::from_str(&fs::read_to_string(manifest).unwrap()).unwrap();
 
     let (program, inks) = program(dir, standard, &limits);

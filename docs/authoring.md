@@ -266,18 +266,25 @@ the source disc (`cargo test -p linking-disc --test parity -- --ignored`).
 
 ## The build command
 
-`linking-disc build [--standard pal|ntsc] [--stack myst] [--out out]` runs every stage
-from the source image to the disc image, printing one line per stage with the time it
-took:
+`linking-disc build [--standard pal|ntsc] [--stack <age>] [--out out]` runs every
+stage from the source image to the disc image, printing one line per stage with the
+time it took:
 
 1. **extract** (cached): the archives, from the source image;
-2. **lower**: read the stack, build its navigation graph from the start card and lower
-   it to the IR;
-3. **compile**: lay out the arrow keys, with the stack's overrides from
-   `overrides/adjacency/<stack>.json` if that file exists, and compile the menu
+2. **lower**: read each age's stack (Myst Island, Stoneship, Mechanical, Selenitic,
+   Channelwood and D'ni, leaving out an archive the image does not have or that has no
+   cards), build its navigation graph from its start card, and lower the whole game,
+   with its state, to one IR disc ([lowering.md › The whole game](lowering.md#the-whole-game));
+3. **compile**: lay out the arrow keys, with each age's overrides from
+   `overrides/adjacency/<stack>.json` where that file exists, and compile the menu
    program for the standard, checked against the backend's limits
    (`Limits::NATIVE`, or `Limits::DVDAUTHOR` with `--backend dvdauthor`);
-4. **check**: run the program in `ld-vm`; any finding fails the build;
+4. **check**: run the program in `ld-vm`, typing a code for each checkpoint, and
+   compile it again without the menus no play reaches, until it shows them all
+   ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)); any
+   other finding fails the build. If the exploration stops at its bound (a million
+   states), nothing is pruned, the menus it did not reach are kept unchecked, and the
+   build says so;
 5. **stills** (cached): encode every still the program shows: the game's, then, on a
    disc with state, the title and pause menus' text screens, drawn by
    `ld_media::TextScreen` ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus));
@@ -285,20 +292,25 @@ took:
    `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
 7. **image** (cached): the disc image, written by `ld-udf`.
 
-The PAL standard is the default, and only `myst` (Myst Island) can be built for now.
+The PAL standard is the default. `--stack` builds one age alone, lowered with its state
+from its start card, for debugging: `myst`, `stone`, `mechan`, `selen`, `channel` or
+`dunny`; its links to other ages are left out.
 The work cache is always `work/`; its path is made absolute, since the tools run
 inside cache entries. genisoimage, and dvdauthor when it is used, get the fixed
 `SOURCE_DATE_EPOCH` ([design.md › Determinism](design.md#determinism)).
 
-The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
-`linking-disc-<stack>-<standard>.manifest.json` is written beside it, holding:
+The image is copied to `<out>/linking-disc-<standard>.iso` (for one age,
+`<out>/linking-disc-<stack>-<standard>.iso`, and so on for the files below), and
+`linking-disc-<standard>.manifest.json` is written beside it, holding:
 
 - `input`: the source image's identity, and `verified`, false for an unknown image
   (allowed with `--allow-unknown-input`);
-- `pipeline_version`, `source_date_epoch`, `stack` and `standard`;
+- `pipeline_version`, `source_date_epoch`, `stack` (the age built alone, or null) and
+  `standard`;
 - `tools`: the version line of each tool the build ran, and whether it is the pinned
   one;
-- `adjacency_overrides_sha256`: the override file's SHA-256, or null;
+- `adjacency_overrides_sha256`: the SHA-256 of the override files, each after its age's
+  name and a newline, in age order, or null if there are none;
 - `stages`, in pipeline order, so two builds can be compared stage by stage: the
   `cache_key` of each cached stage (for `stills`, the SHA-256 of the stills' cache keys,
   one per line, in still order), and the `output_sha256` of what every stage but
@@ -306,16 +318,19 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
   SHA-256 of the stills' file hashes, one per line, in still order (`stills`), the
   SHA-256 of one `<path> <sha256>` line per file of `VIDEO_TS`, in path order
   (`author` or `dvdauthor`), and the image (`genisoimage`);
-- `disc`: the number of scenes, menus and titlesets;
+- `disc`: the number of scenes, menus and titlesets, the menus pruned, the states the
+  check explored and whether it stopped at its bound, and for each age (`ages`) its
+  scenes on the disc, those the check reached (from first play or a checkpoint's code)
+  and its menus;
 - `output`: the image's file name, size and SHA-256.
 
-`linking-disc-<stack>-<standard>.paths.txt`, also beside the image, is the script for
+`linking-disc-<standard>.paths.txt`, also beside the image, is the script for
 playing the disc by hand: the shortest key sequence from first play to every menu, as
 the **check** stage found them, one menu per line in menu order, such as
 `titleset 1 menu 5 (scene 4022): Enter Enter`, or `(first play)` for the menu the disc
 opens on. It holds only menu numbers, scene IDs and key names.
 
-`linking-disc-<stack>-<standard>.registers.json`, beside them, is the register report
+`linking-disc-<standard>.registers.json`, beside them, is the register report
 ([dvd-limits.md › Registers](dvd-limits.md#registers)): for each general register what
 it is for (`program` with its role, `backend`, or `game` with its bits used and the
 field of each variable kept in it), and the bits used and available in all. It holds
@@ -364,7 +379,8 @@ later stage's, recorded again.
 code: every archive the pipeline extracts and an empty `QTW` folder, with six Myst
 Island cards in `MYST.DAT` (generated geometric pictures, one of them a compressed
 Windows bitmap, go-to-card hotspots, one navigation script, cursor lists and hot
-points). The image is the same on every machine, so it is a known input,
+points) and two Stoneship cards in `STONE.DAT`, with a link from the island to
+Stoneship's arrival and one back to the dock. The image is the same on every machine, so it is a known input,
 `synthetic-test`, and builds without `--allow-unknown-input`. Write it with
 
 ```sh

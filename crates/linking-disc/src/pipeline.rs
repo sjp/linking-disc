@@ -1,19 +1,22 @@
 //! The `build` command: every stage from the source image to the DVD-Video disc image.
 //!
-//! extract → read the stack → navigation graph → lower to the IR → compile the menu
-//! program → check it in the `ld-vm` player → encode the stills → author `VIDEO_TS`
+//! extract → read the ages' stacks → navigation graphs → lower the game, with its
+//! state, to the IR → compile the menu program and check it in the `ld-vm` player,
+//! leaving out the menus no play reaches → encode the stills → author `VIDEO_TS`
 //! (natively, or with dvdauthor for comparison) → write the image. The stages that run
 //! external tools go through the work cache, so a second build of the same input is all
 //! cache hits.
 //!
-//! The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, next to a
+//! The whole game is built by default; one age alone with `--stack`, for debugging. The
+//! image is copied to `<out>/linking-disc-<standard>.iso` (with one age,
+//! `<out>/linking-disc-<stack>-<standard>.iso`), next to a
 //! manifest (`….manifest.json`) that records the input, the pipeline version, the tool
 //! versions, what each stage produced and the image's SHA-256, and to the shortest key
 //! sequence from first play to every menu (`….paths.txt`), as the `ld-vm` check found
 //! them, and to the report on the general parameter registers (`….registers.json`):
 //! what each is for, and where each state variable is kept.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -23,13 +26,16 @@ use anyhow::{Context, Result, bail};
 use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
-use ld_compile::{AdjacencyOverrides, Limits, allocate, compile};
+use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, allocate};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
-use ld_ir::{MediaKind, MediaRef, VideoStandard};
+use ld_ir::{Disc, MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{Layer, Line, composite, draw_lines, encode_still};
 use ld_mohawk::{Archive, decode_image};
-use ld_myst::{ImageRef, NavGraph, Stack, Still, lower_stack, start_card};
+use ld_myst::{
+    Age, Game, ImageRef, NavGraph, Stack, Still, lower_game, lower_stack_with_state, start_card,
+};
 use ld_udf::{GenisoimageWriter, ImageWriter};
+use ld_vm::{FindingKind, Report, compile_pruned};
 
 use crate::PIPELINE_VERSION;
 use crate::extract;
@@ -46,8 +52,9 @@ use crate::tools::Tools;
 /// image either. It must not be 0, which genisoimage takes to mean "now".
 pub const SOURCE_DATE_EPOCH: u64 = 946_684_800;
 
-/// The stacks that can be built. Only Myst Island, as stills, for now.
-pub const STACKS: [&str; 1] = ["myst"];
+/// The ages of the game, which can each be built alone: Myst Island first, where play
+/// starts, then the others in the order of the save code's checkpoints.
+pub const STACKS: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
 
 /// The directory of the committed adjacency override files, `<stack>.json`, relative
 /// to the current directory.
@@ -76,15 +83,19 @@ impl Authoring {
 /// What to build, and where to put it.
 #[derive(Debug)]
 pub struct Options {
-    pub stack: String,
+    /// One age to build alone, or `None` for the whole game.
+    pub stack: Option<String>,
     pub standard: VideoStandard,
     pub out: PathBuf,
     pub authoring: Authoring,
 }
 
-/// The base name of the output files of a build.
-pub fn output_name(stack: &str, standard: VideoStandard) -> String {
-    format!("linking-disc-{stack}-{standard}")
+/// The base name of the output files of a build: of the whole game, or of one age.
+pub fn output_name(stack: Option<&str>, standard: VideoStandard) -> String {
+    match stack {
+        Some(stack) => format!("linking-disc-{stack}-{standard}"),
+        None => format!("linking-disc-{standard}"),
+    }
 }
 
 /// Reports the time each stage took, on stderr.
@@ -229,10 +240,12 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Re
 /// Builds the disc image described by `options` from `source`, with the work cache in
 /// `work`, printing progress to stderr.
 pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> Result<Built> {
-    let name = options.stack.to_ascii_lowercase();
-    if !STACKS.contains(&name.as_str()) {
+    let single = options.stack.as_ref().map(|s| s.to_ascii_lowercase());
+    if let Some(name) = &single
+        && !STACKS.contains(&name.as_str())
+    {
         bail!(
-            "cannot build the stack {name:?}: only {} can be built for now",
+            "cannot build the stack {name:?}: only {} can be built",
             STACKS.join(", ")
         );
     }
@@ -254,37 +267,102 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     ));
     progress.done("extract", extracted.summary());
 
-    let mut archive = extract::open_archive(&extracted.entry, &name)?;
-    let start = start_card(&name).expect("every buildable stack has a start card");
-    let stack =
-        Stack::read(&name, &mut archive).with_context(|| format!("cannot read {name}.dat"))?;
-    let graph = NavGraph::build(&stack, start)?;
-    let lowering = lower_stack(&stack, &graph, &mut archive)
-        .with_context(|| format!("cannot lower {name}"))?;
-    let disc = &lowering.disc;
+    // The ages: the one asked for, or every age whose archive the image has, with
+    // cards.
+    let names: Vec<&str> = match &single {
+        Some(name) => vec![name.as_str()],
+        None => STACKS.to_vec(),
+    };
+    let mut archives = Vec::new();
+    let mut stacks = Vec::new();
+    for &name in &names {
+        if single.is_none() && !extract::has_archive(&extracted.entry, name) {
+            progress.done("read", format!("{name}: no archive, left out"));
+            continue;
+        }
+        let mut archive = extract::open_archive(&extracted.entry, name)?;
+        let stack =
+            Stack::read(name, &mut archive).with_context(|| format!("cannot read {name}.dat"))?;
+        if single.is_none() && stack.cards.is_empty() {
+            progress.done("read", format!("{name}: no cards, left out"));
+            continue;
+        }
+        stacks.push(stack);
+        archives.push(archive);
+    }
+    let graphs = stacks
+        .iter()
+        .map(|stack| {
+            let start = start_card(&stack.name).expect("every age has a start card");
+            NavGraph::build(stack, start)
+                .with_context(|| format!("cannot build the navigation graph of {}", stack.name))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let game = match single {
+        Some(_) => {
+            let lowering = lower_stack_with_state(&stacks[0], &graphs[0], &mut archives[0])
+                .with_context(|| format!("cannot lower {}", stacks[0].name))?;
+            Game {
+                disc: lowering.disc.clone(),
+                ages: vec![lowering],
+            }
+        }
+        None => {
+            let mut ages: Vec<Age<'_, _>> = stacks
+                .iter()
+                .zip(&graphs)
+                .zip(archives.iter_mut())
+                .map(|((stack, graph), archive)| Age {
+                    stack,
+                    graph,
+                    archive,
+                })
+                .collect();
+            lower_game(&mut ages).context("cannot lower the game")?
+        }
+    };
+    let ir = &game.disc;
     stages.push(StageHashes::new(
         "lower",
         None,
-        Some(Digest::of_bytes(disc.to_json().as_bytes())),
+        Some(Digest::of_bytes(ir.to_json().as_bytes())),
     ));
-    let r = &lowering.report;
+    for (lowering, graph) in game.ages.iter().zip(&graphs) {
+        let r = &lowering.report;
+        progress.done(
+            "lower",
+            format!(
+                "{}: from card {}, {} scenes, {} buttons, {} stills",
+                r.stack,
+                graph.start,
+                r.scenes,
+                r.buttons,
+                lowering.stills.len()
+            ),
+        );
+    }
     progress.done(
         "lower",
         format!(
-            "{} cards reachable from {start}: {} scenes, {} buttons, {} stills",
-            graph.reachable.len(),
-            r.scenes,
-            r.buttons,
-            lowering.stills.len()
+            "{} scenes, {} variables, {} checkpoints",
+            ir.scenes.len(),
+            ir.variables.len(),
+            ir.checkpoints.as_ref().map_or(0, |c| c.scenes.len())
         ),
     );
 
-    let (overrides, overrides_digest) = adjacency_overrides(&name)?;
+    let built: Vec<&str> = stacks.iter().map(|s| s.name.as_str()).collect();
+    let (overrides, overrides_digest) = adjacency_overrides(&built)?;
     let limits = options.authoring.limits();
-    let program = compile(disc, &overrides, standard, &limits)
-        .with_context(|| format!("cannot compile {name} for {standard}"))?;
-    let registers = allocate(disc, &limits)
-        .with_context(|| format!("cannot fit the state of {name} in the registers"))?;
+    let check_options = ld_vm::Options {
+        allow: [FindingKind::StateBound].into(),
+        ..ld_vm::Options::default()
+    };
+    let pruned = compile_pruned(ir, &overrides, standard, &limits, &check_options)
+        .with_context(|| format!("cannot compile the disc for {standard}"))?;
+    let (disc, program, report) = (&pruned.disc, &pruned.program, &pruned.report);
+    let registers =
+        allocate(disc, &limits).context("cannot fit the game's state in the registers")?;
     let menus = program.menus().count();
     stages.push(StageHashes::new(
         "compile",
@@ -294,8 +372,9 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     progress.done(
         "compile",
         format!(
-            "{menus} menus in {} titlesets for {standard}{}",
+            "{menus} menus in {} titlesets for {standard}, compiled {} times{}",
             program.titlesets.len(),
+            pruned.rounds,
             if overrides_digest.is_some() {
                 ", with adjacency overrides"
             } else {
@@ -306,7 +385,6 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
 
     progress.done("registers", registers.summary());
 
-    let report = ld_vm::check(&program, &ld_vm::Options::default());
     if !report.passed() {
         for finding in &report.findings {
             eprintln!("check: {finding}");
@@ -316,28 +394,70 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
             report.findings.len()
         );
     }
+    let bounded = report
+        .allowed
+        .iter()
+        .any(|f| f.kind() == FindingKind::StateBound);
     let longest = report.paths.iter().map(|p| p.keys.len()).max().unwrap_or(0);
     progress.done(
         "check",
-        format!("every menu and button reachable; at most {longest} key presses to a menu"),
+        if bounded {
+            format!(
+                "stopped at {} states: {} menus not reached, none pruned; at most {longest} \
+                 key presses to a menu reached",
+                report.states,
+                report
+                    .allowed
+                    .iter()
+                    .filter(|f| matches!(
+                        f.kind(),
+                        FindingKind::UnusedMenu | FindingKind::UnreachableMenu
+                    ))
+                    .count()
+            )
+        } else {
+            format!(
+                "{} states; {} menus and {} scenes no play reaches left out; at most \
+                 {longest} key presses to a menu",
+                report.states,
+                pruned.menus_pruned,
+                pruned.scenes_pruned.len()
+            )
+        },
     );
+    if bounded {
+        eprintln!(
+            "warning: the check stopped at its bound of {} states, so the menus it did not \
+             reach are kept and not checked",
+            check_options.max_states
+        );
+    }
+    let ages = ages_json(&game, disc, program, report);
 
+    // The stills the program shows, each made from the archive of the first age that
+    // has it, in age and hash order.
+    let shown: BTreeSet<MediaRef> = program.menus().filter_map(|(_, m)| m.still).collect();
     let mut stills = BTreeMap::new();
     let mut still_keys = Vec::new();
     let mut still_hashes = Vec::new();
     let mut still_bytes = 0;
-    for (hash, recipe) in &lowering.stills {
-        let decoded = render_still(&mut archive, recipe)?;
-        let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
-            .with_context(|| format!("cannot encode still {hash}"))?;
-        let still = MediaRef {
-            hash: *hash,
-            kind: MediaKind::Still,
-        };
-        still_keys.push(encoded.key.to_string());
-        still_hashes.push(file_digest(&encoded.path)?.to_string());
-        still_bytes += encoded.bytes;
-        stills.insert(still, encoded.path);
+    for (lowering, archive) in game.ages.iter().zip(archives.iter_mut()) {
+        for (hash, recipe) in &lowering.stills {
+            let still = MediaRef {
+                hash: *hash,
+                kind: MediaKind::Still,
+            };
+            if !shown.contains(&still) || stills.contains_key(&still) {
+                continue;
+            }
+            let decoded = render_still(archive, recipe)?;
+            let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
+                .with_context(|| format!("cannot encode still {hash}"))?;
+            still_keys.push(encoded.key.to_string());
+            still_hashes.push(file_digest(&encoded.path)?.to_string());
+            still_bytes += encoded.bytes;
+            stills.insert(still, encoded.path);
+        }
     }
     // The disc's own screens (the title and pause menus of a disc with state), after
     // the game's stills.
@@ -365,7 +485,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let (stage, video_ts) = match &tools.dvdauthor {
         None => (
             ld_dvd::NATIVE_STAGE,
-            NativeBackend::new(cache.clone(), tools.ffmpeg.clone()).author(&program, &media),
+            NativeBackend::new(cache.clone(), tools.ffmpeg.clone()).author(program, &media),
         ),
         Some((spumux, dvdauthor)) => (
             ld_dvd::DVDAUTHOR_STAGE,
@@ -378,7 +498,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
                 },
                 SOURCE_DATE_EPOCH,
             )
-            .author(&program, &media),
+            .author(program, &media),
         ),
     };
     let video_ts = video_ts.context("cannot author VIDEO_TS")?;
@@ -395,7 +515,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         .context("cannot write the disc image")?;
     progress.done("image", format!("{}", image.path.display()));
 
-    let base = output_name(&name, standard);
+    let base = output_name(single.as_deref(), standard);
     let iso_name = format!("{base}.iso");
     let (size, sha256) = copy_out(&image.path, &options.out, &iso_name)?;
     stages.push(StageHashes::new(
@@ -407,7 +527,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         .with("input", identity_json(&source.identity))
         .with("verified", source.identity.is_known())
         .with("pipeline_version", PIPELINE_VERSION)
-        .with("stack", name.as_str())
+        .with("stack", single.as_deref().map_or(Json::Null, Json::from))
         .with("standard", standard.name())
         .with("source_date_epoch", SOURCE_DATE_EPOCH)
         .with(
@@ -422,8 +542,12 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         .with(
             "disc",
             Json::object()
+                .with("ages", ages)
                 .with("scenes", disc.scenes.len() as u64)
                 .with("menus", menus as u64)
+                .with("menus_pruned", pruned.menus_pruned as u64)
+                .with("check_states", report.states as u64)
+                .with("check_bounded", bounded)
                 .with("titlesets", program.titlesets.len() as u64),
         )
         .with(
@@ -458,18 +582,65 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     })
 }
 
-/// The adjacency overrides of `stack` from [`ADJACENCY_OVERRIDES_DIR`], and the
-/// SHA-256 of the file, or no overrides if there is no file.
-fn adjacency_overrides(stack: &str) -> Result<(AdjacencyOverrides, Option<Digest>)> {
-    let path = Path::new(ADJACENCY_OVERRIDES_DIR).join(format!("{stack}.json"));
-    if !path.exists() {
-        return Ok((AdjacencyOverrides::default(), None));
+/// The adjacency overrides of the ages `stacks` from [`ADJACENCY_OVERRIDES_DIR`], one
+/// file per age, put together, and the SHA-256 of the files' contents, each after its
+/// age's name and a newline, in age order; no overrides if there is no file.
+fn adjacency_overrides(stacks: &[&str]) -> Result<(AdjacencyOverrides, Option<Digest>)> {
+    let mut overrides = AdjacencyOverrides::default();
+    let mut texts = String::new();
+    for stack in stacks {
+        let path = Path::new(ADJACENCY_OVERRIDES_DIR).join(format!("{stack}.json"));
+        if !path.exists() {
+            continue;
+        }
+        let text =
+            fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        let more = AdjacencyOverrides::from_json(&text)
+            .with_context(|| format!("cannot parse {}", path.display()))?;
+        overrides.scenes.extend(more.scenes);
+        texts.push_str(&format!("{stack}\n{text}"));
     }
-    let text =
-        fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
-    let overrides = AdjacencyOverrides::from_json(&text)
-        .with_context(|| format!("cannot parse {}", path.display()))?;
-    Ok((overrides, Some(Digest::of_bytes(text.as_bytes()))))
+    let digest = (!texts.is_empty()).then(|| Digest::of_bytes(texts.as_bytes()));
+    Ok((overrides, digest))
+}
+
+/// What each age has on the disc, for the manifest: its scenes, those play reaches
+/// from first play or a checkpoint's code, and its menus.
+fn ages_json(game: &Game, disc: &Disc, program: &CompiledDisc, report: &Report) -> Json {
+    let reached: BTreeSet<SceneId> = report.paths.iter().map(|p| p.scene).collect();
+    let mut menus: BTreeMap<SceneId, u64> = BTreeMap::new();
+    for (_, m) in program.menus() {
+        *menus.entry(m.scene).or_default() += 1;
+    }
+    let on_disc: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
+    Json::Array(
+        game.ages
+            .iter()
+            .map(|lowering| {
+                let scenes: Vec<SceneId> = lowering
+                    .disc
+                    .scenes
+                    .iter()
+                    .map(|s| s.id)
+                    .filter(|id| on_disc.contains(id))
+                    .collect();
+                Json::object()
+                    .with("stack", lowering.report.stack.as_str())
+                    .with("scenes", scenes.len() as u64)
+                    .with(
+                        "scenes_reached",
+                        scenes.iter().filter(|s| reached.contains(s)).count() as u64,
+                    )
+                    .with(
+                        "menus",
+                        scenes
+                            .iter()
+                            .map(|s| menus.get(s).copied().unwrap_or(0))
+                            .sum::<u64>(),
+                    )
+            })
+            .collect(),
+    )
 }
 
 /// The SHA-256 of the file at `path`.
@@ -576,8 +747,9 @@ mod tests {
     #[test]
     fn output_names_carry_stack_and_standard() {
         assert_eq!(
-            output_name("myst", VideoStandard::Ntsc),
+            output_name(Some("myst"), VideoStandard::Ntsc),
             "linking-disc-myst-ntsc"
         );
+        assert_eq!(output_name(None, VideoStandard::Pal), "linking-disc-pal");
     }
 }

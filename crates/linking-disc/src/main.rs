@@ -63,9 +63,10 @@ enum Command {
         /// The video standard.
         #[arg(long, default_value_t = VideoStandard::Pal)]
         standard: VideoStandard,
-        /// The stack to build; only `myst` (Myst Island) for now.
-        #[arg(long, default_value = "myst")]
-        stack: String,
+        /// One age to build alone, for debugging (`myst`, `stone`, `mechan`, `selen`,
+        /// `channel` or `dunny`) [default: the whole game].
+        #[arg(long)]
+        stack: Option<String>,
         /// The directory the image and its manifest are written to.
         #[arg(long, value_name = "DIR", default_value = "out")]
         out: PathBuf,
@@ -175,13 +176,7 @@ fn run(cli: Cli) -> Result<()> {
                 Some(standard) => vec![standard],
                 None => vec![VideoStandard::Pal, VideoStandard::Ntsc],
             };
-            verify::run(
-                &source,
-                &tools,
-                Path::new(WORK_DIR),
-                pipeline::STACKS[0],
-                &standards,
-            )
+            verify::run(&source, &tools, Path::new(WORK_DIR), &standards)
         }
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         Command::Debug(DebugCommand::DumpImages { stack }) => {

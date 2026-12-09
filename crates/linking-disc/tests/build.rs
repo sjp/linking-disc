@@ -117,10 +117,10 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         assert!(stderr.contains("3 menus in 1 titlesets"), "{stderr}");
         assert!(stderr.contains("output is unverified"), "{stderr}");
 
-        let iso = dir.join(format!("out/linking-disc-myst-{standard}.iso"));
-        let manifest_path = dir.join(format!("out/linking-disc-myst-{standard}.manifest.json"));
-        let paths_path = dir.join(format!("out/linking-disc-myst-{standard}.paths.txt"));
-        let registers_path = dir.join(format!("out/linking-disc-myst-{standard}.registers.json"));
+        let iso = dir.join(format!("out/linking-disc-{standard}.iso"));
+        let manifest_path = dir.join(format!("out/linking-disc-{standard}.manifest.json"));
+        let paths_path = dir.join(format!("out/linking-disc-{standard}.paths.txt"));
+        let registers_path = dir.join(format!("out/linking-disc-{standard}.registers.json"));
         let stdout = String::from_utf8_lossy(&output.stdout);
         for path in [&iso, &manifest_path, &paths_path, &registers_path] {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -147,7 +147,9 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
 
         let m = manifest(&manifest_path);
         assert_eq!(m["standard"], standard);
-        assert_eq!(m["stack"], "myst");
+        assert_eq!(m["stack"], Value::Null);
+        assert_eq!(m["disc"]["ages"][0]["stack"], "myst");
+        assert_eq!(m["disc"]["ages"][0]["scenes_reached"], 3);
         assert_eq!(m["verified"], false);
         assert_eq!(m["input"]["known"], false);
         assert_eq!(m["source_date_epoch"], 946_684_800);
@@ -196,8 +198,8 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_text);
         assert_eq!(fs::read_to_string(&paths_path).unwrap(), paths);
     }
-    let pal = manifest(&dir.join("out/linking-disc-myst-pal.manifest.json"));
-    let ntsc = manifest(&dir.join("out/linking-disc-myst-ntsc.manifest.json"));
+    let pal = manifest(&dir.join("out/linking-disc-pal.manifest.json"));
+    let ntsc = manifest(&dir.join("out/linking-disc-ntsc.manifest.json"));
     assert_ne!(pal["output"]["sha256"], ntsc["output"]["sha256"]);
 }
 
@@ -214,30 +216,45 @@ fn out_names_the_output_directory() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(dir.join("elsewhere/linking-disc-myst-pal.iso").is_file());
+    assert!(dir.join("elsewhere/linking-disc-pal.iso").is_file());
     assert!(
-        dir.join("elsewhere/linking-disc-myst-pal.manifest.json")
+        dir.join("elsewhere/linking-disc-pal.manifest.json")
             .is_file()
     );
+    assert!(dir.join("elsewhere/linking-disc-pal.paths.txt").is_file());
     assert!(
-        dir.join("elsewhere/linking-disc-myst-pal.paths.txt")
-            .is_file()
-    );
-    assert!(
-        dir.join("elsewhere/linking-disc-myst-pal.registers.json")
+        dir.join("elsewhere/linking-disc-pal.registers.json")
             .is_file()
     );
     assert!(!dir.join("out").exists());
 }
 
 #[test]
-fn only_myst_island_can_be_built() {
+fn one_age_can_be_built_alone() {
+    if !tools_installed() {
+        return;
+    }
     let dir = work_dir("stack");
     write_disc(&dir);
-    let output = build(&dir, &["--stack", "stone"]);
+    let output = build(&dir, &["--stack", "myst"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let m = manifest(&dir.join("out/linking-disc-myst-pal.manifest.json"));
+    assert_eq!(m["stack"], "myst");
+    assert_eq!(m["disc"]["menus"], 3);
+}
+
+#[test]
+fn only_the_ages_can_be_built() {
+    let dir = work_dir("not-an-age");
+    write_disc(&dir);
+    let output = build(&dir, &["--stack", "intro"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("only myst can be built"), "{stderr}");
+    assert!(
+        stderr.contains("only myst, stone, mechan, selen, channel, dunny can be built"),
+        "{stderr}"
+    );
 }
 
 #[test]

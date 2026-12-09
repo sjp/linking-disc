@@ -1,11 +1,13 @@
 //! A synthetic game disc: an image with the layout of the real one, holding a small
-//! Myst Island stack made entirely in code.
+//! Myst Island and a small Stoneship made entirely in code.
 //!
 //! The image has every Mohawk archive the pipeline extracts, at the top of the volume,
-//! and the `QTW` movie directory (empty). Only `MYST.DAT` has content: six cards with
-//! generated geometric pictures, hotspot lists with plain go-to-card records and one
-//! navigation script, cursor lists and cursor hot points. The other archives each hold
-//! one small resource so that they read as archives.
+//! and the `QTW` movie directory (empty). `MYST.DAT` has six cards with generated
+//! geometric pictures, hotspot lists with plain go-to-card records, one navigation
+//! script and a link to Stoneship, cursor lists and cursor hot points. `STONE.DAT` has
+//! two cards: the one a link to the age arrives on, and one with a link back to Myst
+//! Island's dock. The other archives each hold one small resource so that they read as
+//! archives, with no cards.
 //!
 //! The bytes are a pure function of the code: [`game_iso`] gives the same image on
 //! every machine, so the image can be identified by its hash like the real disc.
@@ -23,18 +25,26 @@ pub const START_CARD: u16 = 4134;
 /// The number of cards in the synthetic `MYST.DAT`, all reachable from the start card.
 pub const CARD_COUNT: usize = 6;
 
+/// The card a link to Stoneship arrives on.
+pub const STONESHIP_ARRIVAL: u16 = 2029;
+
 /// The width and height of a card picture.
 const SIZE: (u32, u32) = (544, 333);
 
 /// The script opcode that goes to another card.
 const CHANGE_CARD: u16 = 34;
+/// The script opcode that links to another age, by its index in the engine's table.
+const CHANGE_STACK: u16 = 40;
+/// The engine's indices of Stoneship and of Myst Island's dock.
+const TO_STONESHIP: u16 = 1;
+const TO_MYST_DOCK: u16 = 7;
 
-/// The archives of the real disc other than `MYST.DAT`, by path in the image.
-const OTHER_ARCHIVES: [&str; 9] = [
+/// The archives of the real disc other than `MYST.DAT` and `STONE.DAT`, by path in the
+/// image.
+const OTHER_ARCHIVES: [&str; 8] = [
     "CHANNEL.DAT",
     "MECHAN.DAT",
     "SELEN.DAT",
-    "STONE.DAT",
     "DUNNY.DAT",
     "CREDITS.DAT",
     "INTRO.DAT",
@@ -95,6 +105,8 @@ struct Card {
     hotspots: &'static [(u16, [i16; 4], u16)],
     /// A hotspot whose script goes to this card, if any.
     script_to: Option<u16>,
+    /// A hotspot that links to the age of this index, if any.
+    link: Option<u16>,
 }
 
 /// Forward (kind 4), turn left (1) and turn right (2), around a ring of four cards with
@@ -110,6 +122,7 @@ const CARDS: [Card; CARD_COUNT] = [
             (2, [454, 0, 544, 333], START_CARD + 2),
         ],
         script_to: None,
+        link: None,
     },
     Card {
         id: START_CARD + 1,
@@ -120,6 +133,7 @@ const CARDS: [Card; CARD_COUNT] = [
             (2, [454, 0, 544, 333], START_CARD + 2),
         ],
         script_to: Some(START_CARD + 4),
+        link: None,
     },
     Card {
         id: START_CARD + 2,
@@ -130,6 +144,7 @@ const CARDS: [Card; CARD_COUNT] = [
             (2, [454, 0, 544, 333], START_CARD + 3),
         ],
         script_to: None,
+        link: None,
     },
     Card {
         id: START_CARD + 3,
@@ -140,6 +155,7 @@ const CARDS: [Card; CARD_COUNT] = [
             (2, [454, 0, 544, 333], START_CARD),
         ],
         script_to: None,
+        link: None,
     },
     Card {
         id: START_CARD + 4,
@@ -150,6 +166,7 @@ const CARDS: [Card; CARD_COUNT] = [
             (2, [454, 0, 544, 333], START_CARD + 1),
         ],
         script_to: None,
+        link: None,
     },
     Card {
         id: START_CARD + 5,
@@ -157,6 +174,28 @@ const CARDS: [Card; CARD_COUNT] = [
         wdib: false,
         hotspots: &[(2, [454, 0, 544, 333], START_CARD)],
         script_to: None,
+        link: Some(TO_STONESHIP),
+    },
+];
+
+/// Stoneship: the arrival goes forward to a card that turns back to it and links back
+/// to Myst Island's dock.
+const STONESHIP: [Card; 2] = [
+    Card {
+        id: STONESHIP_ARRIVAL,
+        pattern: Pattern::Rings,
+        wdib: true,
+        hotspots: &[(4, [180, 80, 364, 253], STONESHIP_ARRIVAL + 1)],
+        script_to: None,
+        link: None,
+    },
+    Card {
+        id: STONESHIP_ARRIVAL + 1,
+        pattern: Pattern::Grid,
+        wdib: true,
+        hotspots: &[(1, [0, 0, 90, 333], STONESHIP_ARRIVAL)],
+        script_to: None,
+        link: Some(TO_MYST_DOCK),
     },
 ];
 
@@ -174,13 +213,23 @@ fn cursor(kind: u16) -> u16 {
 
 /// The bytes of the synthetic `MYST.DAT`.
 pub fn myst_archive() -> Vec<u8> {
+    archive(&CARDS, 20)
+}
+
+/// The bytes of the synthetic `STONE.DAT`.
+pub fn stone_archive() -> Vec<u8> {
+    archive(&STONESHIP, 30)
+}
+
+/// An archive of `cards`, their pictures tinted from `tint` up.
+fn archive(cards: &[Card], tint: u8) -> Vec<u8> {
     let (width, height) = SIZE;
     let mut archive = MohawkBuilder::new();
     for (id, point) in CURSORS {
         archive = archive.resource(*b"CLRC", id, None, &hot_point(point.0, point.1));
     }
-    for (n, card) in CARDS.iter().enumerate() {
-        let rgb = card.pattern.pixels(40 * n as u8 + 20);
+    for (n, card) in cards.iter().enumerate() {
+        let rgb = card.pattern.pixels(40 * n as u8 + tint);
         archive = if card.wdib {
             archive.resource(
                 *b"WDIB",
@@ -207,6 +256,17 @@ pub fn myst_archive() -> Vec<u8> {
             );
             cursors = cursors.cursor(card.hotspots.len() as u16, cursor(4));
         }
+        if let Some(age) = card.link {
+            let index = card.hotspots.len() + usize::from(card.script_to.is_some());
+            hotspots = hotspots.hotspot(
+                5,
+                2,
+                [380, 120, 450, 220],
+                0,
+                &script(&[(CHANGE_STACK, 0, &[age, card.id, 0])]),
+            );
+            cursors = cursors.cursor(index as u16, cursor(4));
+        }
         let view = CardBuilder::new()
             .image(card.id)
             .references(card.id, card.id, 0, 0)
@@ -224,6 +284,7 @@ pub fn game_iso() -> Vec<u8> {
     let mut iso = IsoBuilder::new();
     iso.volume_id(VOLUME_ID);
     iso.add_file("MYST.DAT", myst_archive());
+    iso.add_file("STONE.DAT", stone_archive());
     for (n, name) in OTHER_ARCHIVES.iter().enumerate() {
         let placeholder = MohawkBuilder::new()
             .resource(*b"RSFL", n as u16 + 1, None, &[0, 0])
@@ -245,12 +306,14 @@ mod tests {
 
     #[test]
     fn every_hotspot_leads_to_a_card_of_the_stack() {
-        for card in &CARDS {
-            for &(_, _, to) in card.hotspots {
-                assert!(CARDS.iter().any(|c| c.id == to), "{} → {to}", card.id);
-            }
-            if let Some(to) = card.script_to {
-                assert!(CARDS.iter().any(|c| c.id == to), "{} → {to}", card.id);
+        for cards in [&CARDS[..], &STONESHIP[..]] {
+            for card in cards {
+                for &(_, _, to) in card.hotspots {
+                    assert!(cards.iter().any(|c| c.id == to), "{} → {to}", card.id);
+                }
+                if let Some(to) = card.script_to {
+                    assert!(cards.iter().any(|c| c.id == to), "{} → {to}", card.id);
+                }
             }
         }
     }

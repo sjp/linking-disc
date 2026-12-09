@@ -30,7 +30,7 @@ done
 failures=0
 for standard in pal ntsc; do
     for ext in iso manifest.json paths.txt; do
-        name=linking-disc-myst-$standard.$ext
+        name=linking-disc-$standard.$ext
         if cmp "$scratch/run1/out/$name" "$scratch/run2/out/$name"; then
             echo "identical: $name ($(sha256sum < "$scratch/run1/out/$name" | cut -d' ' -f1))"
         else
@@ -40,10 +40,10 @@ for standard in pal ntsc; do
     done
 done
 if [ "$failures" -gt 0 ]; then
-    diff "$scratch/run1/out/linking-disc-myst-pal.manifest.json" \
-        "$scratch/run2/out/linking-disc-myst-pal.manifest.json" >&2 || true
-    diff "$scratch/run1/out/linking-disc-myst-ntsc.manifest.json" \
-        "$scratch/run2/out/linking-disc-myst-ntsc.manifest.json" >&2 || true
+    diff "$scratch/run1/out/linking-disc-pal.manifest.json" \
+        "$scratch/run2/out/linking-disc-pal.manifest.json" >&2 || true
+    diff "$scratch/run1/out/linking-disc-ntsc.manifest.json" \
+        "$scratch/run2/out/linking-disc-ntsc.manifest.json" >&2 || true
     exit 1
 fi
 

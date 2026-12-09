@@ -178,16 +178,10 @@ pub fn first_difference(expected: &[Expected], built: &[Expected]) -> Option<Dif
     None
 }
 
-/// The `verify` command: builds `stack` for each of `standards` in a fresh work cache
+/// The `verify` command: builds the game for each of `standards` in a fresh work cache
 /// under `work` and compares each stage with the expected hashes. Fails if any stage
 /// differs or if there are no expected hashes for the input on this architecture.
-pub fn run(
-    source: &Source,
-    tools: &Tools,
-    work: &Path,
-    stack: &str,
-    standards: &[VideoStandard],
-) -> Result<()> {
+pub fn run(source: &Source, tools: &Tools, work: &Path, standards: &[VideoStandard]) -> Result<()> {
     let InputIdentity::Known(known) = &source.identity else {
         bail!(
             "cannot verify an unknown source image: expected hashes are only recorded for \
@@ -202,11 +196,11 @@ pub fn run(
             fs::remove_dir_all(&dir).with_context(|| format!("cannot remove {}", dir.display()))?;
         }
         eprintln!(
-            "verify: building {stack} for {standard} in {}",
+            "verify: building the game for {standard} in {}",
             dir.display()
         );
         let options = Options {
-            stack: stack.to_owned(),
+            stack: None,
             standard,
             out: dir.join("out"),
             authoring: pipeline::Authoring::Native,

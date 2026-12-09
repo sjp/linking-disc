@@ -90,6 +90,11 @@ pub fn ensure(source: &Source, work: &Path) -> Result<Extracted> {
     })
 }
 
+/// Whether the extract stage's `entry` has the archive `<stack>.dat`.
+pub fn has_archive(entry: &Entry, stack: &str) -> bool {
+    entry.files_dir().join(format!("{stack}.dat")).is_file()
+}
+
 /// Opens the archive `<stack>.dat` of the extract stage's `entry`.
 pub fn open_archive(entry: &Entry, stack: &str) -> Result<Archive<BufReader<File>>> {
     let path = entry.files_dir().join(format!("{stack}.dat"));

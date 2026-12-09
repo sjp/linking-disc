@@ -102,7 +102,7 @@ fn verify_passes_and_names_a_perturbed_stage() {
     assert_eq!(text(&output.stdout), "pal\tstills\n");
     // The differing build is kept for comparison.
     assert!(
-        dir.join("work/verify/pal/out/linking-disc-myst-pal.iso")
+        dir.join("work/verify/pal/out/linking-disc-pal.iso")
             .is_file()
     );
 }
