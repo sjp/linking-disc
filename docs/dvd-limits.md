@@ -637,12 +637,14 @@ build's check explores the disc again with the areas' state kept whole, so a puz
 that does not fit costs states rather than failing the build.
 
 On the real disc, five areas are found (the island's puzzles lowered so far, from 2 to
-8 scenes each), but the check visits the same 3,339,949 states as without them, in
-about the same time and with the same menus: play does not yet leave those puzzles in
-another position than it found them. What still grows as a product is the island's
+8 scenes each), but the check visits the same states as without them, in about the
+same time and with the same menus: play does not yet leave those puzzles in another
+position than it found them. What still grows as a product is the island's
 state that save codes or the pages screen keep, with all that is used together with
 it: the marker switches, read together at the dock's vault, and the pages form one
-group of 17 variables.
+group of 17 variables. A variable local to one scene, such as the combination book's
+page, is not an area: the scene's states are its values times the island's state that
+play can bring to it (about 1.5 million of the combination book's 150 pages).
 
 ### Pruning the menus no play reaches
 
@@ -689,16 +691,16 @@ replaying them as scripts.
 3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
 The whole game ([lowering.md › The whole game](lowering.md#the-whole-game)) compiles
-into 3,691 menus in 5 titlesets under `Limits::NATIVE`, under dvdauthor's ceiling of
-3,822 but not within its 98 menus per titleset: four Myst Island scenes have 309 menus
-each. Explored state by state it does not finish (Myst Island alone passes 30 million
-states). Taken apart, its check explores 3,339,949 states in about 23 s and
-reaches every scene that play can reach, and pruning leaves 1,371 menus in 2 titlesets,
-the same for PAL and NTSC:
+into 3,844 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling of
+3,822 and its 98 menus per titleset: four Myst Island scenes have 309 menus each.
+Explored state by state it does not finish (Myst Island alone passes 30 million
+states). Taken apart, its check explores 4,865,709 states and reaches every scene that
+play can reach, and pruning leaves 1,524 menus in 2 titlesets, the same for PAL and
+NTSC:
 
 | Age | Menus before | Menus after |
 |---|---:|---:|
-| Myst Island | 2,474 | 621 |
+| Myst Island | 2,627 | 774 |
 | Stoneship | 82 | 60 |
 | Mechanical | 181 | 131 |
 | Selenitic | 183 | 183 |
@@ -707,8 +709,9 @@ the same for PAL and NTSC:
 | The disc's own screens | 207 | 204 |
 
 121 scenes no play reaches are left out, most of them behind puzzles not yet lowered.
-Of the 3,339,949 states, about 3.05 million are Myst Island's and its screens', and
-about 281,000 the other ages', each explored once for every state of the island.
+Of the 4,865,709 states, about 4.6 million are Myst Island's and its screens' (about
+1.5 million of them in the combination book), and about 281,000 the other ages', each
+explored once for every state of the island.
 
 ## Myst Island
 
