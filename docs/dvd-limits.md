@@ -545,8 +545,8 @@ without buttons only Title, Menu and Return do anything.
 
 `check` explores every (menu, selected button, registers) state breadth first from
 first play, trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order.
-It only visits register values the program produces, up to a bound (a million states
-by default). Registers can be left untracked (`Options::untracked`): a state that
+It only visits register values the program produces, up to a bound (ten million
+states by default). Registers can be left untracked (`Options::untracked`): a state that
 differs from one already visited only in them is not visited again. By default these
 are the two registers a save code is typed into, `g2` and `g3`, since the keypad takes
 32 to the power of the code's length codes: the exploration types one code (the first
@@ -575,15 +575,56 @@ synthetic disc with save codes, that is over four times the states. It reports:
 | `unwritten_read` | A command reads a register the program has not written (a program register such as scratch, or one the program does not use); the registers holding game state start at 0 by design. |
 | `overflow` | Register arithmetic stops at an end of the range or divides by 0; the compiled program never means to. |
 | `state_bound` | The exploration stopped at its bound, so states may be missing. |
+| `dead_read` | A key press read register bits the exploration was told no play from the scene reads (below). |
 
 Menus of scenes listed as end screens may have no way out.
+
+#### Taking the state apart
+
+The game's state is a product: every switch of Myst Island times every lever of the
+age play is in. Explored as it is, the whole game does not finish. Four options let the
+exploration visit fewer states for the same menus, and `ld_vm::exploration_options`
+sets them from where the disc keeps its variables:
+
+- **dead bits** (`Options::dead`): in each scene, the bits of the variables local to
+  other scenes (which play resets on entering those), the scratch register, and the
+  save code's registers. States that differ only in them are one state. Each key press
+  is followed bit by bit through the commands it runs; one whose outcome depends on a
+  dead bit is a `dead_read` finding, so a wrong list fails the check rather than
+  missing menus;
+- **regions** (`Options::regions`): each checkpoint region (an age) whose scenes use no
+  game-long variable but those a save code keeps. The rest of the game-long state, the
+  island's switches say, is its *frame*: play in the region neither reads nor changes
+  it. The region's states are explored once, without the frame; its moves are the key
+  presses that, followed bit by bit, keep the frame and depend on nothing in it. Every
+  other key press is a way out, and each time play enters the region with a frame not
+  met before, the ways out its states lead to are replayed with that frame. So what
+  play does past the region is explored for every frame, while the region itself is
+  explored once. A way out whose result does not depend on the frame is followed once;
+- **the screens' frame** (`Options::screen_frame`): the code and pages screens,
+  shown from outside every region, read only the variables a save code keeps and the
+  pages'. The other bits are their frame, as for a region;
+- **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
+  that the arrow keys select from its own and back, and Enter is pressed on each
+  button the arrow keys select.
+
+Each part of a state that is left out is either checked to be unread (dead bits, the
+frames' moves) or put back where it matters (the frames' ways out), so the menus
+reached are those the exploration of every state reaches. `ld-vm/tests/explore.rs`
+checks this on a small game of an island and an age. The paths are then the arrow keys
+and presses of the way the exploration found, played out and checked on the machine:
+the same on every run, but not always the shortest.
+
+What still grows with the game is Myst Island's own state, explored whole: each of its
+puzzles multiplies the states by the values of its variables that play can give
+together.
 
 ### Pruning the menus no play reaches
 
 The compiler makes a menu for every look a scene's conditions can give, whether or
 not play gives it. `ld_vm::compile_pruned` compiles the disc, checks it with the codes
 of every checkpoint (with each progress variable at its initial value) added to those
-the exploration types, and compiles it again (`ld_compile::compile_keeping`) without
+the exploration types and the state taken apart as above, and compiles it again (`ld_compile::compile_keeping`) without
 what the check found no play reaches, until nothing more is left out:
 
 - a scene's looks no play shows while it shows others (`unused_menu`): the scene makes
@@ -625,9 +666,24 @@ replaying them as scripts.
 The whole game ([lowering.md › The whole game](lowering.md#the-whole-game)) compiles
 into 3,691 menus in 5 titlesets under `Limits::NATIVE`, under dvdauthor's ceiling of
 3,822 but not within its 98 menus per titleset: four Myst Island scenes have 309 menus
-each. Its exploration does not finish (a million states in about 2 s; Myst Island alone
-passes 30 million), so `build` allows `state_bound` as a warning, prunes nothing and
-leaves 2,558 menus unchecked.
+each. Explored state by state it does not finish (Myst Island alone passes 30 million
+states). Taken apart, its check explores 3,339,949 states in about 23 s and
+reaches every scene that play can reach, and pruning leaves 1,371 menus in 2 titlesets,
+the same for PAL and NTSC:
+
+| Age | Menus before | Menus after |
+|---|---:|---:|
+| Myst Island | 2,474 | 621 |
+| Stoneship | 82 | 60 |
+| Mechanical | 181 | 131 |
+| Selenitic | 183 | 183 |
+| Channelwood | 532 | 147 |
+| D'ni | 32 | 25 |
+| The disc's own screens | 207 | 204 |
+
+121 scenes no play reaches are left out, most of them behind puzzles not yet lowered.
+Of the 3,339,949 states, about 3.05 million are Myst Island's and its screens', and
+about 281,000 the other ages', each explored once for every state of the island.
 
 ## Myst Island
 

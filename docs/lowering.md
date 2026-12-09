@@ -337,21 +337,23 @@ game starts in. The ages other than Myst Island are reached from the island only
 through links behind its puzzles, so until those are lowered, play reaches them only by
 a save code that names their arrival.
 
-From the real disc, with `build` (the check typing the code of each checkpoint, and
-stopping at its bound of a million states, so the scenes reached are a lower bound):
+From the real disc, with `build` (the check typing the code of each checkpoint; the
+menus are those compiled before pruning, and the menus kept those left after it):
 
-| Age | Scenes | Buttons | Stills | Scenes reached | Menus |
-|---|---:|---:|---:|---:|---:|
-| Myst Island | 276 | 869 | 2,143 | 269 | 2,474 |
-| Stoneship | 64 | 202 | 73 | 60 | 82 |
-| Mechanical | 123 | 368 | 152 | 84 | 181 |
-| Selenitic | 147 | 419 | 162 | 53 | 183 |
-| Channelwood | 261 | 768 | 396 | 117 | 532 |
-| D'ni | 25 | 63 | 29 | 25 | 32 |
-| The game | 896 | 2,689 | 2,955 | 608 | 3,484 |
+| Age | Scenes | Buttons | Stills | Scenes reached | Menus | Menus kept |
+|---|---:|---:|---:|---:|---:|---:|
+| Myst Island | 276 | 869 | 2,143 | 276 | 2,474 | 621 |
+| Stoneship | 64 | 202 | 73 | 60 | 82 | 60 |
+| Mechanical | 123 | 368 | 152 | 123 | 181 | 131 |
+| Selenitic | 147 | 419 | 162 | 147 | 183 | 183 |
+| Channelwood | 261 | 768 | 396 | 144 | 532 | 147 |
+| D'ni | 25 | 63 | 29 | 25 | 32 | 25 |
+| The game | 896 | 2,689 | 2,955 | 775 | 3,484 | 1,167 |
 
-with 69 variables in 77 bits, and 207 menus more for the disc's own screens. Explored
-alone, each age but Myst Island finishes (Stoneship 2,008 states, Mechanical 22,062,
+with 69 variables in 77 bits, and 207 menus more for the disc's own screens (204
+kept). The whole game's check finishes, taking its state apart
+([dvd-limits.md › Taking the state apart](dvd-limits.md#taking-the-state-apart)).
+Explored alone and state by state, each age but Myst Island finishes (Stoneship 2,008 states, Mechanical 22,062,
 Selenitic 1,050,081, Channelwood 11,945, D'ni 933), and pruning leaves out of Channelwood
 117 of its 261 scenes; Myst Island alone passes 30 million states. Most scenes not
 reached are behind puzzles not yet lowered (such as Selenitic's sound receiver and

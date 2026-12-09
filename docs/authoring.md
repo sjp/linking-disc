@@ -282,9 +282,9 @@ time it took:
 4. **check**: run the program in `ld-vm`, typing a code for each checkpoint, and
    compile it again without the menus no play reaches, until it shows them all
    ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)); any
-   other finding fails the build. If the exploration stops at its bound (a million
+   other finding fails the build. If the exploration stops at its bound (ten million
    states), nothing is pruned, the menus it did not reach are kept unchecked, and the
-   build says so;
+   build says so; otherwise it gives the menus kept of each age;
 5. **stills** (cached): encode every still the program shows: the game's, then, on a
    disc with state, the title and pause menus' text screens, drawn by
    `ld_media::TextScreen` ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus));
@@ -320,8 +320,8 @@ The image is copied to `<out>/linking-disc-<standard>.iso` (for one age,
   (`author` or `dvdauthor`), and the image (`genisoimage`);
 - `disc`: the number of scenes, menus and titlesets, the menus pruned, the states the
   check explored and whether it stopped at its bound, and for each age (`ages`) its
-  scenes on the disc, those the check reached (from first play or a checkpoint's code)
-  and its menus;
+  scenes on the disc, those the check reached (from first play or a checkpoint's code),
+  its menus and the menus pruned from it;
 - `output`: the image's file name, size and SHA-256.
 
 `linking-disc-<standard>.paths.txt`, also beside the image, is the script for
@@ -337,17 +337,18 @@ field of each variable kept in it), and the bits used and available in all. It h
 only register numbers, variable IDs and bit positions. `build` prints the paths of the
 image, the manifest and these two files.
 
-A second build of the same input is all cache hits. For the whole game from the real
-disc in the devcontainer, natively, starting from a work cache that already holds the
-extract:
+A second build of the same input is all cache hits but for compiling and checking,
+which are not cached. For the whole game from the real disc in the devcontainer,
+natively, starting from a work cache that already holds the extract:
 
 | Standard | Cold build | Second build | Menus | Image |
 |---|---|---|---|---|
-| PAL | 140 s | 14 s | 3,691 in 5 titlesets | 257,028,096 bytes |
-| NTSC | 184 s | 14 s | 3,691 in 5 titlesets | 233,070,592 bytes |
+| PAL | 116 s | 59 s | 1,371 in 2 titlesets | 87,752,704 bytes |
+| NTSC | 116 s | 59 s | 1,371 in 2 titlesets | 79,163,392 bytes |
 
-Almost all of a cold build is encoding the 3,127 stills (130 s for PAL, 174 s for
-NTSC); lowering takes 2 s, compiling and checking 2 s, authoring 5 s. A second build
+A cold build is about half encoding the 1,180 stills the pruned program shows (58 s)
+and half compiling and checking (53 s, in two rounds);
+lowering takes 2 s, authoring 2 s. A second build
 still draws every still from the archives to find its cache entry. With
 `--backend dvdauthor` the whole game does not compile: four Myst Island scenes have
 309 menus each, over the 98 a titleset holds there
