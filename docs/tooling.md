@@ -17,9 +17,9 @@ so it can later be replaced.
 | MPEG-2 video encode | **ffmpeg** `mpeg2video` | ❌ | No usable Rust MPEG-2 encoder. A still-only I-frame encoder in Rust is possible later. |
 | Audio encode | ffmpeg `ac3` (or LPCM written in Rust) | partial | LPCM is trivial in Rust but large; AC-3 needs ffmpeg. |
 | Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
-| DVD authoring (IFO/VOB/nav commands) | Phase 1: **dvdauthor**; Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| DVD authoring (IFO/VOB/nav commands) | Phase 2: **dvdauthor**; Phase 3: native Rust writer, with dvdauthor kept for comparison | ❌ → ✅ | See below. |
 | UDF/ISO image | Phase 1: `genisoimage -dvd-video -udf` (cdrkit); Phase 2: native Rust writer | ❌ → ✅ | See below. |
-| Testing | Own DVD VM (`ld-vm`); libdvdnav via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
+| Testing | Own DVD VM (`ld-vm`); libdvdnav replaying `ld-vm`'s key sequences (backend parity test), and via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
 | Reference implementation | ScummVM `engines/mohawk` (behavioural reference only) | — | GPL-3.0 and this project is MIT: consult for understanding, never copy or port code (see design.md › Licensing). |
 | Environment | Devcontainer (Debian trixie) with pinned packages; optionally Nix later | — | Reproducible toolchain is a prerequisite for determinism. See *Development environment*. |
 

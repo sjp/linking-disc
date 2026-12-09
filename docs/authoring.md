@@ -1,15 +1,22 @@
-# Authoring with dvdauthor
+# Authoring
 
 `ld-dvd` turns a `CompiledDisc` ([dvd-limits.md](dvd-limits.md)) and its encoded stills
-into a `VIDEO_TS` directory. The build goes through the `Backend` trait;
-`DvdauthorBackend`, the only implementation for now, uses the pinned `ffmpeg`, `spumux`
-and `dvdauthor`. Everything dvdauthor-specific stays in that crate, so a native writer
-can replace it without touching the stages above. That native writer, the
-[IFO writer](#the-native-ifo-writer), the [subpicture encoder](#the-native-subpicture-encoder)
-and the [menu VOB muxer](#the-native-menu-vob-muxer), is described below; the build does
-not use it yet.
+into a `VIDEO_TS` directory. The build goes through the `Backend` trait, which has two
+implementations:
 
-## Steps
+- `NativeBackend`, which the build uses: `ld-dvd`'s own
+  [IFO writer](#the-native-ifo-writer), [subpicture encoder](#the-native-subpicture-encoder)
+  and [menu VOB muxer](#the-native-menu-vob-muxer), through
+  [one cached stage](#the-native-backend). The program is compiled under
+  `Limits::NATIVE`.
+- `DvdauthorBackend`, with the pinned `ffmpeg`, `spumux` and `dvdauthor`, under
+  `Limits::DVDAUTHOR`. It is kept to compare the two
+  ([backend parity](#backend-parity)); `build --backend dvdauthor` uses it.
+
+Everything specific to either stays in `ld-dvd`, so the stages above do not depend on
+the backend.
+
+## The dvdauthor backend
 
 Every step is a run of the work cache, so every intermediate is kept and nothing is
 rebuilt unless its inputs change.
@@ -46,7 +53,7 @@ rebuilt unless its inputs change.
    every VOB, the epoch and the dvdauthor version. The entry keeps `dvdauthor.xml` and
    `VIDEO_TS`; the linked VOBs are removed before it is committed.
 
-## Determinism
+### Determinism
 
 `VIDEO_TS` is byte-identical between two builds in separate work caches, for the
 synthetic test disc and for Myst Island in both standards (`ld-dvd/tests/author.rs`,
@@ -63,11 +70,13 @@ and the ignored `ld-dvd/tests/real_author.rs`). Nothing had to be fixed:
 - ffmpeg's `dvd` muxer and AC-3 encoder are bitexact with one thread; spumux, like
   dvdauthor, imports no clock or random functions.
 
-## Myst Island
+### Myst Island
 
 The 240 menus of Myst Island in three titlesets give a `VIDEO_TS` of 18,087,936 bytes
 for PAL and 16,357,376 bytes for NTSC, almost all of it the menu VOBs
-(`VTS_0n_0.VOB`).
+(`VTS_0n_0.VOB`). Authored natively, in one titleset, they are 17,860,608 and
+16,066,560 bytes: the native muxer's subpicture units are smaller than spumux's, and
+one titleset carries one set of IFOs.
 
 ## The native IFO writer
 
@@ -211,6 +220,42 @@ default, the same highlight and select colours once the palette indices are reso
 and buttons round the ring and back, and the Menu and Title keys leading to the entry.
 On 150 menus in one titleset it went round all of them; libdvdread printed no warning.
 
+## The native backend
+
+`NativeBackend` writes `VIDEO_TS` with `author_native` in one run of the `author` stage.
+The AC-3 frame of silence every VOB holds comes from its own stage
+(`ld_media::encode_silence`, the only use of `ffmpeg` here). The run is keyed on the
+program (its JSON), the content of every still, the subpicture of every menu's overlay
+(its unit, palette, colours and display area, one line per menu) and the frame of
+silence; a change to the muxer or the IFO writer that changes the bytes for the same
+inputs bumps the stage version. The entry keeps `VIDEO_TS`. The VOBs are not cached
+menu by menu: a NAV pack holds its sector and its buttons' commands, which change
+whenever a menu before it or a target does, and muxing is fast (a few seconds for
+Myst Island's 240 menus).
+
+`ld-dvd/tests/author.rs` authors the three-scene disc natively in two work caches:
+the same key and the same bytes, and a second run is a cache hit.
+
+## Backend parity
+
+`linking-disc/tests/parity.rs` builds the synthetic test disc with both backends in
+both standards, each compiled under its own limits, and plays the images in libdvdnav
+6.1.1 through a small C program (`tests/dvdnav/replay.c`). `ld-vm` explores each
+program from first play; from every state it reaches (a menu and its selected button)
+every key of the remote is pressed, replaying the key sequence from first play each
+time. At every step both images show the menu and the button `ld-vm` shows, the NAV
+pack's highlight information gives every button the program's rectangle and
+neighbours, and libdvdread prints no `CHECK_VALUE` warning. Between the backends, each
+scene's menu has the same highlight and select colours, resolved through each program
+chain's palette (the two order their palettes differently). Only the colours of a
+pixel index the overlay uses are compared: spumux makes an unused one black and
+transparent, where the native muxer writes the same four colours on every menu; it
+never shows.
+
+The synthetic disc is checked in CI, in the devcontainer (which has libdvdnav's
+development files). The same test on Myst Island is ignored by default, since it needs
+the source disc (`cargo test -p linking-disc --test parity -- --ignored`).
+
 ## The build command
 
 `linking-disc build [--standard pal|ntsc] [--stack myst] [--out out]` runs every stage
@@ -222,15 +267,17 @@ took:
    it to the IR;
 3. **compile**: lay out the arrow keys, with the stack's overrides from
    `overrides/adjacency/<stack>.json` if that file exists, and compile the menu
-   program for the standard, checked against the dvdauthor limits;
+   program for the standard, checked against the backend's limits
+   (`Limits::NATIVE`, or `Limits::DVDAUTHOR` with `--backend dvdauthor`);
 4. **check**: run the program in `ld-vm`; any finding fails the build;
 5. **stills** (cached): encode every still the program shows;
-6. **author** (cached): `VIDEO_TS`, as above;
+6. **author** (cached): `VIDEO_TS`, natively (stage `author`), or with
+   `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
 7. **image** (cached): the disc image, written by `ld-udf`.
 
 The PAL standard is the default, and only `myst` (Myst Island) can be built for now.
 The work cache is always `work/`; its path is made absolute, since the tools run
-inside cache entries. dvdauthor and genisoimage both get the fixed
+inside cache entries. genisoimage, and dvdauthor when it is used, get the fixed
 `SOURCE_DATE_EPOCH` ([design.md › Determinism](design.md#determinism)).
 
 The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
@@ -239,7 +286,8 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
 - `input`: the source image's identity, and `verified`, false for an unknown image
   (allowed with `--allow-unknown-input`);
 - `pipeline_version`, `source_date_epoch`, `stack` and `standard`;
-- `tools`: the version line of each tool, and whether it is the pinned one;
+- `tools`: the version line of each tool the build ran, and whether it is the pinned
+  one;
 - `adjacency_overrides_sha256`: the override file's SHA-256, or null;
 - `stages`, in pipeline order, so two builds can be compared stage by stage: the
   `cache_key` of each cached stage (for `stills`, the SHA-256 of the stills' cache keys,
@@ -247,7 +295,7 @@ The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, and
   `extract` produced: the IR as JSON (`lower`), the program as JSON (`compile`), the
   SHA-256 of the stills' file hashes, one per line, in still order (`stills`), the
   SHA-256 of one `<path> <sha256>` line per file of `VIDEO_TS`, in path order
-  (`dvdauthor`), and the image (`genisoimage`);
+  (`author` or `dvdauthor`), and the image (`genisoimage`);
 - `disc`: the number of scenes, menus and titlesets;
 - `output`: the image's file name, size and SHA-256.
 
@@ -270,12 +318,14 @@ the extract, about 1 s):
 
 | Standard | Cold build | Second build | Menus | Image |
 |---|---|---|---|---|
-| PAL | 31 s | 1.4 s | 240 in 3 titlesets | 19,019,776 bytes |
-| NTSC | 27 s | 1.3 s | 240 in 3 titlesets | 17,289,216 bytes |
+| PAL | 14 s | 0.8 s | 240 in 1 titleset | 18,739,200 bytes |
+| NTSC | 12 s | 0.8 s | 240 in 1 titleset | 16,945,152 bytes |
 
-Almost all of a cold build is encoding the 237 stills (about 12 s) and muxing the
-menu VOBs (about 15 s). The images are the same from work caches on different file
-systems.
+Almost all of a cold build is encoding the 237 stills (about 12 s); authoring natively
+takes under half a second. With `--backend dvdauthor` the cold builds took 31 s and
+27 s, half of it muxing the menu VOBs with ffmpeg and spumux, and gave images of
+19,019,776 and 17,289,216 bytes in 3 titlesets. The images are the same from work
+caches on different file systems.
 
 ## Verification
 

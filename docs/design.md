@@ -184,7 +184,8 @@ crates/
   ld-compile    IR → DVD navigation: GPRM allocation, PGC graph, command generation
   ld-media      movie probing, still/motion encoding, subpicture generation, audio
                 (orchestrates ffmpeg)
-  ld-dvd        IFO/BUP/VOB writer (initially a dvdauthor backend; see tooling.md)
+  ld-dvd        IFO/BUP/VOB writer (native, with a dvdauthor backend kept for
+                comparison; see authoring.md)
   ld-udf        UDF 1.02 + ISO 9660 bridge image writer
   ld-vm         DVD VM interpreter used to test the compiled disc (reachability, puzzles)
   ld-testkit    test-only fixture builders (synthetic ISO images, Mohawk archives)
@@ -209,11 +210,11 @@ Determinism is a design requirement, not a hope. Rules:
   `SOURCE_DATE_EPOCH`), no locale, hostname, user, or environment-dependent paths.
 - **Fixed epoch:** every build uses one project constant as its `SOURCE_DATE_EPOCH`:
   946684800, 2000-01-01 00:00:00 UTC (`SOURCE_DATE_EPOCH` in
-  `crates/linking-disc/src/pipeline.rs`). It is passed to dvdauthor and genisoimage and
-  dates every file and volume descriptor of the image. It is not taken from the
-  environment or from the commit time, so a build at another time, or from a commit
-  that changes nothing in the output, gives the same image. It cannot be 0, which
-  genisoimage takes to mean "now".
+  `crates/linking-disc/src/pipeline.rs`). It is passed to genisoimage (and to dvdauthor,
+  when building with it) and dates every file and volume descriptor of the image. It is
+  not taken from the environment or from the commit time, so a build at another time, or
+  from a commit that changes nothing in the output, gives the same image. It cannot be
+  0, which genisoimage takes to mean "now".
 - **Pipeline version:** the crate version and the commit the binary was built from
   (`0.1.0+g0123456789ab`), captured by `crates/linking-disc/build.rs` with
   `git rev-parse HEAD` (`unknown` outside a git checkout). Only committed state is

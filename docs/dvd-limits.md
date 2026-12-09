@@ -2,8 +2,8 @@
 
 `ld_compile::compile` turns an IR disc into a `CompiledDisc`: the disc's navigation,
 independent of the authoring backend. This page lists the DVD-Video limits that program
-must stay within, the tighter ones of dvdauthor (the current backend) and those of the
-native writer, and how the program is laid out to fit them and checked for
+must stay within, the tighter ones of dvdauthor (the backend kept for comparison) and
+those of the native writer (the build's), and how the program is laid out to fit them and checked for
 reachability.
 
 ## Limits
@@ -17,8 +17,9 @@ reachability.
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
 | General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved | none reserved |
 
-`Limits::DVDAUTHOR` is the default. `Limits::NATIVE` is for the native writer
-(`ld_dvd::native_layout`, [authoring.md](authoring.md#the-native-ifo-writer)), which has
+`Limits::DVDAUTHOR` is the type's default; `build` compiles under `Limits::NATIVE`,
+or `Limits::DVDAUTHOR` with `--backend dvdauthor`. `Limits::NATIVE` is for the native
+writer (`ld_dvd::native_layout`, [authoring.md](authoring.md#the-native-ifo-writer)), which has
 none of dvdauthor's restrictions; `Limits::authoring` says which of the two lays the
 commands out, and so [how they are counted](#counting-commands), and
 `Limits::reserved_gprms` names the registers the backend keeps for itself. Every limit
