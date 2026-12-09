@@ -92,8 +92,9 @@ pub fn write_native(
     let mut pending = Vec::new();
     for (titleset, t) in program.titlesets.iter().zip(1u32..) {
         let menus: Vec<MenuRef> = (1u32..)
-            .take(titleset.menus.len())
-            .map(|menu| MenuRef { titleset: t, menu })
+            .zip(&titleset.menus)
+            .filter(|(_, m)| m.still.is_some())
+            .map(|(menu, _)| MenuRef { titleset: t, menu })
             .collect();
         let list: Vec<VobAt> = menus.iter().copied().map(VobAt::Menu).collect();
         let path = dir.join(format!("VTS_{t:02}_0.VOB"));
@@ -107,11 +108,26 @@ pub fn write_native(
     let native = native_layout(program, &vobs)?;
     write(&native.layout)?.write_to(dir)?;
 
+    // Each titleset's menus with a still are its VOBs 1, 2 and so on, in order.
+    let mut vob_ids = std::collections::BTreeMap::new();
+    for p in &pending {
+        if let VobAt::Menu(m) = p.at {
+            let next = vob_ids
+                .range(
+                    MenuRef {
+                        titleset: m.titleset,
+                        menu: 0,
+                    }..m,
+                )
+                .count();
+            vob_ids.insert(m, u16::try_from(next + 1).unwrap_or(u16::MAX));
+        }
+    }
     let mut file: Option<(&Path, File)> = None;
     for p in &pending {
         let (vob_id, commands) = match p.at {
             VobAt::Menu(m) => (
-                u16::try_from(m.menu).unwrap_or(u16::MAX),
+                vob_ids[&m],
                 native.buttons.get(&m).map_or(&[][..], Vec::as_slice),
             ),
             VobAt::Title(_) => (1, &[][..]),
@@ -142,16 +158,17 @@ pub fn author_native(
 ) -> Result<NativeProgram> {
     let still = |at: MenuRef| -> Result<Vec<u8>> {
         let menu = program.menu(at).ok_or(Error::NoMenu(at))?;
-        let path = media.stills.get(&menu.still).ok_or(Error::MissingStill {
+        let still = menu.still.ok_or(Error::NoStill(at))?;
+        let path = media.stills.get(&still).ok_or(Error::MissingStill {
             at,
-            still: menu.still.hash,
+            still: still.hash,
         })?;
         fs::read(path).at(path)
     };
     write_native(dir, program, |at| {
         let (video, overlay) = match at {
             VobAt::Menu(m) => (still(m)?, Some(menu_overlay(program, media, m)?)),
-            VobAt::Title(titleset) => (still(MenuRef { titleset, menu: 1 })?, None),
+            VobAt::Title(titleset) => (still(first_still(program, titleset)?)?, None),
         };
         MuxedVob::mux(&VobStreams {
             standard: program.standard,
@@ -161,4 +178,13 @@ pub fn author_native(
         })
         .map_err(|source| Error::Mux { at, source })
     })
+}
+
+/// The first menu of `titleset` with a still.
+pub(crate) fn first_still(program: &CompiledDisc, titleset: u32) -> Result<MenuRef> {
+    program
+        .menus()
+        .find(|(at, m)| at.titleset == titleset && m.still.is_some())
+        .map(|(at, _)| at)
+        .ok_or(Error::NoStillInTitleset(titleset))
 }

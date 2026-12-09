@@ -1,0 +1,536 @@
+//! The menus of one scene: one per still and set of shown buttons the scene can have,
+//! and the chains of commands that pick among them.
+//!
+//! Before the scenes are placed in titlesets, jumps are written with provisional
+//! targets: [`LOCAL`] for the scene's own menus (`menu` counted from 1 in the scene's
+//! list) and [`ENTER`] for the entry of another scene (`menu` its ID). Placement turns
+//! them into real ones.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ld_ir::{Button, ButtonId, Condition, Disc, Life, MAX_STATES_CHECKED, Scene, VariableId};
+use ld_media::FrameGeometry;
+
+use crate::adjacency::{Adjacency, Direction, Links, SceneOverrides, layout_with};
+use crate::code::Code;
+use crate::limits::{Limits, menu_commands};
+use crate::program::{Command, CompileError, Menu, MenuButton, MenuRef, Pgc};
+
+/// The provisional titleset of a jump to one of the scene's own menus.
+pub const LOCAL: u32 = 0;
+/// The provisional titleset of a jump to the entry of the scene whose ID is `menu`.
+pub const ENTER: u32 = u32::MAX;
+
+/// A jump to the scene's own menu `menu`, counted from 1.
+fn local(menu: usize) -> Command {
+    Command::JumpMenu(MenuRef {
+        titleset: LOCAL,
+        menu: u32::try_from(menu).expect("a scene has few menus"),
+    })
+}
+
+/// A program chain of `pre` commands only.
+fn commands_only(scene: &Scene, pre: Vec<Command>) -> Menu {
+    Menu {
+        scene: scene.id,
+        still: None,
+        default_button: 0,
+        buttons: Vec::new(),
+        pre,
+        post: Vec::new(),
+    }
+}
+
+/// What one of the scene's still menus shows: the still of a variant (or the
+/// scene's own still if none), and which buttons, by index.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Look {
+    variant: Option<usize>,
+    shown: Vec<bool>,
+}
+
+/// The menus of a scene, with provisional jumps.
+pub struct SceneMenus<'a> {
+    scene: &'a Scene,
+    disc: &'a Disc,
+    code: Option<Code<'a>>,
+    limits: &'a Limits,
+    /// The scene's menus: one per look first, then chains of commands.
+    pub menus: Vec<Menu>,
+    /// The menu that entering the scene shows, counted from 1.
+    pub entry: usize,
+    looks: Vec<Look>,
+}
+
+impl<'a> SceneMenus<'a> {
+    /// The menus of `scene` of `disc`, whose state is in `code` (none for a stateless
+    /// disc), laid out from `full` (the layout of all its buttons) with `overrides`
+    /// and `geometry`.
+    pub fn build(
+        scene: &'a Scene,
+        disc: &'a Disc,
+        code: Option<Code<'a>>,
+        limits: &'a Limits,
+        full: &Adjacency,
+        overrides: &SceneOverrides,
+        geometry: &FrameGeometry,
+    ) -> Result<Self, CompileError> {
+        let looks = looks(scene, disc)?;
+        let mut built = SceneMenus {
+            scene,
+            disc,
+            code,
+            limits,
+            menus: Vec::new(),
+            entry: 1,
+            looks,
+        };
+        for look in &built.looks {
+            let still = look
+                .variant
+                .map_or(scene.still, |v| scene.variants[v].still);
+            let mut menu = commands_only(scene, Vec::new());
+            menu.still = Some(still);
+            built.menus.push(menu);
+        }
+
+        let on_enter = match &built.code {
+            Some(code) => code.effects(&scene.on_enter)?,
+            None => Vec::new(),
+        };
+        let (entry, show) = if built.looks.len() == 1 && on_enter.is_empty() {
+            (1, 1)
+        } else {
+            let select = if built.looks.len() > 1 {
+                let all: Vec<usize> = (0..built.looks.len()).collect();
+                built.select(all, 0)?
+            } else {
+                vec![local(1)]
+            };
+            let mut first = on_enter.clone();
+            first.extend(select.iter().copied());
+            let entry = built.chain(first)?;
+            let effects_only = scene.buttons.iter().any(|b| b.action.go_to.is_none());
+            let show = if on_enter.is_empty() {
+                entry
+            } else if built.looks.len() == 1 {
+                1
+            } else if effects_only {
+                built.chain(select)?
+            } else {
+                entry
+            };
+            (entry, show)
+        };
+        built.entry = entry;
+
+        for index in 0..built.looks.len() {
+            let look = built.looks[index].clone();
+            let shown: Vec<&Button> = scene
+                .buttons
+                .iter()
+                .zip(&look.shown)
+                .filter(|&(_, &s)| s)
+                .map(|(b, _)| b)
+                .collect();
+            let adjacency = if shown.len() == scene.buttons.len() {
+                Some(full.clone())
+            } else if shown.is_empty() {
+                None
+            } else {
+                Some(layout_shown(scene, &shown, overrides)?)
+            };
+            let numbers: BTreeMap<ButtonId, u32> = shown.iter().map(|b| b.id).zip(1..).collect();
+            let mut buttons = Vec::new();
+            for b in &shown {
+                let rect = geometry
+                    .button_rect(b.rect)
+                    .ok_or(CompileError::InvisibleButton {
+                        scene: scene.id,
+                        button: b.id,
+                    })?;
+                let number = numbers[&b.id];
+                let to = |d| {
+                    adjacency
+                        .as_ref()
+                        .and_then(|a| a.neighbour(b.id, d))
+                        .map_or(number, |n| numbers[&n])
+                };
+                let (before, command) = built.button(b, entry, show)?;
+                buttons.push(MenuButton {
+                    number,
+                    source: b.id,
+                    rect,
+                    up: to(Direction::Up),
+                    down: to(Direction::Down),
+                    left: to(Direction::Left),
+                    right: to(Direction::Right),
+                    before,
+                    command,
+                });
+            }
+            let menu = &mut built.menus[index];
+            menu.default_button = adjacency.map_or(0, |a| numbers[&a.default]);
+            menu.buttons = buttons;
+        }
+        Ok(built)
+    }
+
+    fn pgc(&self) -> Pgc {
+        Pgc::Menu(self.scene.id)
+    }
+
+    /// The commands of button `b`: its effects, the resets of the variables its move
+    /// enters from outside, and the jump to its target's entry, or to `show` if it
+    /// has none. `entry` is the scene's own entry.
+    fn button(
+        &self,
+        b: &Button,
+        entry: usize,
+        show: usize,
+    ) -> Result<(Vec<Command>, Command), CompileError> {
+        let mut before = match &self.code {
+            Some(code) => code.effects(&b.action.effects)?,
+            None => Vec::new(),
+        };
+        let here = self.scene.id;
+        let command = match b.action.go_to {
+            None => local(show),
+            Some(to) => {
+                if let Some(code) = &self.code {
+                    for v in &self.disc.variables {
+                        if let Life::Local(list) = &v.life
+                            && list.contains(&to)
+                            && !list.contains(&here)
+                        {
+                            before.extend(code.reset(v.id));
+                        }
+                    }
+                }
+                if to == here {
+                    local(entry)
+                } else {
+                    Command::JumpMenu(MenuRef {
+                        titleset: ENTER,
+                        menu: to.0,
+                    })
+                }
+            }
+        };
+        Ok((before, command))
+    }
+
+    /// Whether the condition numbered `j` (the variants' conditions, then those of
+    /// the buttons that have one) holds in `look`: `None` if it does not matter.
+    fn holds_in(&self, look: &Look, j: usize) -> Option<bool> {
+        let variants = self.scene.variants.len();
+        if j < variants {
+            return match look.variant {
+                Some(v) if j < v => Some(false),
+                Some(v) if j == v => Some(true),
+                Some(_) => None,
+                None => Some(false),
+            };
+        }
+        let button = self.guarded()[j - variants];
+        Some(look.shown[button])
+    }
+
+    /// The indices of the buttons that have a condition.
+    fn guarded(&self) -> Vec<usize> {
+        let buttons = self.scene.buttons.iter().enumerate();
+        buttons
+            .filter(|(_, b)| b.when.is_some())
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn condition(&self, j: usize) -> &'a Condition {
+        let scene = self.scene;
+        match scene.variants.get(j) {
+            Some(v) => &v.when,
+            None => {
+                let button = self.guarded()[j - scene.variants.len()];
+                scene.buttons[button]
+                    .when
+                    .as_ref()
+                    .expect("a guarded button")
+            }
+        }
+    }
+
+    /// The commands that jump to the menu of whichever of `looks` the state shows,
+    /// testing the conditions from the one numbered `j` on.
+    fn select(&mut self, looks: Vec<usize>, j: usize) -> Result<Vec<Command>, CompileError> {
+        let conditions = self.scene.variants.len() + self.guarded().len();
+        let split = (j..conditions).find(|&k| {
+            let says = |want| {
+                looks
+                    .iter()
+                    .any(|&l| self.holds_in(&self.looks[l], k) == Some(want))
+            };
+            says(true) && says(false)
+        });
+        let Some(k) = split else {
+            // The looks differ in some condition, so only one is left.
+            debug_assert_eq!(looks.len(), 1, "looks that no condition tells apart");
+            return Ok(vec![local(looks[0] + 1)]);
+        };
+        let (yes, no): (Vec<usize>, Vec<usize>) = (
+            looks
+                .iter()
+                .copied()
+                .filter(|&l| self.holds_in(&self.looks[l], k) != Some(false))
+                .collect(),
+            looks
+                .iter()
+                .copied()
+                .filter(|&l| self.holds_in(&self.looks[l], k) != Some(true))
+                .collect(),
+        );
+        let body = self.select(yes, k + 1)?;
+        let rest = self.select(no, k + 1)?;
+        let code = self.code.expect("a scene with several looks has state");
+        let condition = self.condition(k);
+        let mut out = code.when(condition, body, &mut |long| Ok(local(self.chain(long)?)))?;
+        out.extend(rest);
+        Ok(out)
+    }
+
+    /// The cost of a chain of `pre` commands only.
+    fn chain_cost(&self, pre: &[Command]) -> usize {
+        let menu = commands_only(self.scene, pre.to_vec());
+        provisional_commands(&menu, self.limits)
+    }
+
+    /// Puts `code` in chains of commands only, each linking to the next, and returns
+    /// the first, counted from 1 among the scene's menus. Each chain holds as much as
+    /// fits; a block that does not fit in a chain of its own has its commands moved to
+    /// one more chain, which it jumps to.
+    pub fn chain(&mut self, code: Vec<Command>) -> Result<usize, CompileError> {
+        let max = self.limits.commands_per_pgc;
+        let items = items(&code);
+        self.menus.push(commands_only(self.scene, Vec::new()));
+        let first = self.menus.len();
+        let mut at = first;
+        let mut current: Vec<Command> = Vec::new();
+        let count = items.len();
+        for (n, item) in items.into_iter().enumerate() {
+            let last = n + 1 == count;
+            let mut item = item;
+            loop {
+                let mut candidate = current.clone();
+                candidate.extend(item.iter().copied());
+                if !last {
+                    candidate.push(local(1));
+                }
+                let cost = self.chain_cost(&candidate);
+                if cost <= max {
+                    current.extend(item);
+                    break;
+                }
+                if current.is_empty() {
+                    match item.as_slice() {
+                        [Command::If { test, .. }, body @ ..] if body.len() > 1 => {
+                            let test = *test;
+                            let moved = self.chain(body.to_vec())?;
+                            item = vec![Command::If { test, then: 1 }, local(moved)];
+                            continue;
+                        }
+                        _ => {
+                            return Err(CompileError::TooManyCommands {
+                                pgc: self.pgc(),
+                                commands: cost,
+                                max,
+                            });
+                        }
+                    }
+                }
+                self.menus.push(commands_only(self.scene, Vec::new()));
+                let next = self.menus.len();
+                current.push(local(next));
+                self.menus[at - 1].pre = std::mem::take(&mut current);
+                at = next;
+            }
+        }
+        self.menus[at - 1].pre = current;
+        Ok(first)
+    }
+
+    /// Moves the commands of the button of the scene's menu `index` (counted from 0)
+    /// numbered `number` into a chain of their own, which the button jumps to.
+    pub fn spill(&mut self, index: usize, number: u32) -> Result<(), CompileError> {
+        let button = self.menus[index]
+            .buttons
+            .iter()
+            .position(|b| b.number == number)
+            .expect("the button exists");
+        let commands = self.menus[index].buttons[button].commands();
+        let chain = self.chain(commands)?;
+        let b = &mut self.menus[index].buttons[button];
+        b.before.clear();
+        b.command = local(chain);
+        Ok(())
+    }
+}
+
+/// The number of commands of `menu` before it is placed: jumps within the scene
+/// count as jumps within a titleset, jumps to other scenes as jumps to another.
+pub fn provisional_commands(menu: &Menu, limits: &Limits) -> usize {
+    menu_commands(
+        menu,
+        MenuRef {
+            titleset: LOCAL,
+            menu: 0,
+        },
+        0,
+        limits.authoring,
+    )
+}
+
+/// The top-level items of `code`: single commands, and blocks with their test.
+fn items(code: &[Command]) -> Vec<Vec<Command>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < code.len() {
+        let end = match code[i] {
+            Command::If { then, .. } => (i + 1 + usize::from(then)).min(code.len()),
+            _ => i + 1,
+        };
+        out.push(code[i..end].to_vec());
+        i = end;
+    }
+    out
+}
+
+/// Lays out the buttons `shown` of `scene` with the overrides that concern them.
+fn layout_shown(
+    scene: &Scene,
+    shown: &[&Button],
+    overrides: &SceneOverrides,
+) -> Result<Adjacency, CompileError> {
+    let ids: BTreeSet<ButtonId> = shown.iter().map(|b| b.id).collect();
+    let keep = |id: Option<ButtonId>| id.filter(|b| ids.contains(b));
+    let filtered = SceneOverrides {
+        default: keep(overrides.default),
+        links: overrides
+            .links
+            .iter()
+            .filter(|(from, _)| ids.contains(from))
+            .map(|(&from, l)| {
+                let links = Links {
+                    up: keep(l.up),
+                    down: keep(l.down),
+                    left: keep(l.left),
+                    right: keep(l.right),
+                };
+                (from, links)
+            })
+            .collect(),
+    };
+    let mut sub = scene.clone();
+    sub.buttons = shown.iter().map(|&b| b.clone()).collect();
+    Ok(layout_with(&sub, &filtered)?)
+}
+
+/// The values of a variable that tell apart every way the conditions `read` can
+/// compare it: where some comparison changes, or every value if a bit is tested.
+fn telling_values(variable: VariableId, values: u16, read: &[&Condition]) -> Vec<u16> {
+    fn walk(c: &Condition, v: VariableId, points: &mut BTreeSet<u32>, bits: &mut bool) {
+        match c {
+            Condition::Compare {
+                variable, value, ..
+            } if *variable == v => {
+                points.insert(u32::from(*value));
+                points.insert(u32::from(*value) + 1);
+            }
+            Condition::AnyBits { variable, .. } if *variable == v => *bits = true,
+            Condition::And(list) | Condition::Or(list) => {
+                for c in list {
+                    walk(c, v, points, bits);
+                }
+            }
+            Condition::Not(c) => walk(c, v, points, bits),
+            _ => {}
+        }
+    }
+    let mut points = BTreeSet::from([0u32]);
+    let mut bits = false;
+    for c in read {
+        walk(c, variable, &mut points, &mut bits);
+    }
+    if bits {
+        return (0..values).collect();
+    }
+    points
+        .into_iter()
+        .filter(|&p| p < u32::from(values))
+        .map(|p| u16::try_from(p).expect("below a u16"))
+        .collect()
+}
+
+/// Every look `scene` of `disc` can have: which variant's still it shows and which
+/// buttons, for some values of the variables its conditions read, in order.
+fn looks(scene: &Scene, disc: &Disc) -> Result<Vec<Look>, CompileError> {
+    let mut read: Vec<&Condition> = scene.variants.iter().map(|v| &v.when).collect();
+    read.extend(scene.buttons.iter().filter_map(|b| b.when.as_ref()));
+    if read.is_empty() {
+        return Ok(vec![Look {
+            variant: None,
+            shown: vec![true; scene.buttons.len()],
+        }]);
+    }
+    let mut variables = BTreeSet::new();
+    for c in &read {
+        c.variables(&mut variables);
+    }
+    let candidates: Vec<(VariableId, Vec<u16>)> = variables
+        .into_iter()
+        .map(|v| {
+            let values = disc
+                .variable(v)
+                .expect("a valid disc has every variable")
+                .values;
+            (v, telling_values(v, values, &read))
+        })
+        .collect();
+    let states = candidates
+        .iter()
+        .try_fold(1u64, |n, (_, c)| n.checked_mul(c.len() as u64))
+        .unwrap_or(u64::MAX);
+    if states > MAX_STATES_CHECKED {
+        return Err(CompileError::TooManyStates {
+            scene: scene.id,
+            states,
+            max: MAX_STATES_CHECKED,
+        });
+    }
+    let mut found = BTreeSet::new();
+    let mut at = vec![0usize; candidates.len()];
+    loop {
+        let value = |v: VariableId| {
+            candidates
+                .iter()
+                .zip(&at)
+                .find(|((id, _), _)| *id == v)
+                .map_or(0, |((_, c), &i)| c[i])
+        };
+        found.insert(Look {
+            variant: scene.variants.iter().position(|v| v.when.holds(&value)),
+            shown: scene.buttons.iter().map(|b| b.shown_in(&value)).collect(),
+        });
+        // Count up from the last variable.
+        let mut k = candidates.len();
+        loop {
+            if k == 0 {
+                return Ok(found.into_iter().collect());
+            }
+            k -= 1;
+            at[k] += 1;
+            if at[k] < candidates[k].1.len() {
+                break;
+            }
+            at[k] = 0;
+        }
+    }
+}

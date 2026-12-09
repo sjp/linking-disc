@@ -93,6 +93,9 @@ pub enum Fault {
         /// The missing button's number.
         number: u32,
     },
+    /// A chain of commands only ends without a jump, so there is nothing to show.
+    #[error("{0} has no still, and its commands jump nowhere")]
+    NoStill(MenuRef),
     /// The commands run on entering menus jump round in a circle, so none is ever shown.
     #[error("the commands run on entering {0} jump round in a circle")]
     JumpLoop(MenuRef),
@@ -134,7 +137,9 @@ impl<'a> Vm<'a> {
             .disc
             .menu(state.menu)
             .ok_or(Fault::NoSuchMenu(state.menu))?;
-        let remote = |command: Option<Command>| command.map_or(Ok(state), |c| self.execute(c));
+        let remote = |command: Option<Command>| {
+            command.map_or(Ok(state), |c| self.run(&[c]).unwrap_or(Ok(state)))
+        };
         match key {
             Key::Title => return remote(self.disc.remote.title),
             Key::Menu => return remote(self.disc.remote.menu),
@@ -162,16 +167,14 @@ impl<'a> Vm<'a> {
             Key::Down => select(button.down),
             Key::Left => select(button.left),
             Key::Right => select(button.right),
-            Key::Enter => self.execute(button.command),
+            Key::Enter => self.run(&button.commands()).unwrap_or(Ok(state)),
             Key::Title | Key::Menu | Key::Return => unreachable!("remote keys are handled above"),
         }
     }
 
-    /// The state after `command` runs.
-    pub fn execute(&self, command: Command) -> Result<State, Fault> {
-        match command {
-            Command::JumpMenu(at) => self.enter(at),
-        }
+    /// The state after `commands` run, or `None` if they jump nowhere.
+    pub fn execute(&self, commands: &[Command]) -> Option<Result<State, Fault>> {
+        self.run(commands)
     }
 
     /// The state after jumping to the menu `at`: the menu its pre commands lead to,
@@ -181,13 +184,14 @@ impl<'a> Vm<'a> {
         let mut current = at;
         loop {
             let menu = self.disc.menu(current).ok_or(Fault::NoSuchMenu(current))?;
-            match menu.pre.first() {
-                Some(Command::JumpMenu(next)) => {
-                    if !seen.insert(*next) {
+            match first_jump(&menu.pre) {
+                Some(next) => {
+                    if !seen.insert(next) {
                         return Err(Fault::JumpLoop(at));
                     }
-                    current = *next;
+                    current = next;
                 }
+                None if menu.still.is_none() => return Err(Fault::NoStill(current)),
                 None if menu.buttons.is_empty() => {
                     return Ok(State {
                         menu: current,
@@ -212,6 +216,22 @@ impl<'a> Vm<'a> {
 
     /// Runs `commands` in order: `None` if none of them jumps.
     fn run(&self, commands: &[Command]) -> Option<Result<State, Fault>> {
-        commands.first().map(|c| self.execute(*c))
+        first_jump(commands).map(|at| self.enter(at))
     }
+}
+
+/// The menu the first jump of `commands` leads to, if they have one. Registers are not
+/// modelled: register arithmetic changes nothing, and the commands under a test are
+/// never run.
+fn first_jump(commands: &[Command]) -> Option<MenuRef> {
+    let mut i = 0;
+    while i < commands.len() {
+        match commands[i] {
+            Command::JumpMenu(at) => return Some(at),
+            Command::Set(_) => {}
+            Command::If { then, .. } => i += usize::from(then),
+        }
+        i += 1;
+    }
+    None
 }

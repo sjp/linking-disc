@@ -401,6 +401,7 @@ dependencies = [
  "ld-media",
  "ld-mohawk",
  "ld-myst",
+ "ld-testkit",
  "proptest",
  "serde",
  "serde_json",

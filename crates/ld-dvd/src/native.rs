@@ -7,11 +7,16 @@
 //!
 //! - Each titleset's menu domain has one program chain per menu, in menu order, so
 //!   that menu `m` of the program is chain `m`, and then, if the Menu key does
-//!   something, the root menu, which runs the Menu key's command. A menu's chain
+//!   something, the root menu, which runs the Menu key's command. A still menu's chain
 //!   selects the default button, runs the menu's pre commands, shows its one cell (the
-//!   whole of the menu's VOB, VOB `m` of the domain) until a button is activated, and
-//!   then runs its post commands. The menu VOBs follow each other in menu order. The
-//!   chains of the dispatchers (below) come last.
+//!   whole of the menu's VOB) until a button is activated, and then runs its post
+//!   commands; a menu of commands only is a chain of its pre commands with no cell.
+//!   The still menus' VOBs follow each other in menu order. The chains of the
+//!   dispatchers (below) come last.
+//! - Commands are lowered with [`ld_compile::lower`]. A button whose commands are one
+//!   instruction has it in the NAV pack; any other sets `g1` to the button's number
+//!   and links to the end of its menu's chain, where a jump table on `g1` leads to its
+//!   instructions, ahead of the menu's post commands.
 //! - Each titleset has one title, which plays the titleset's title VOB once and calls
 //!   the root menu (if there is one). Nothing leads to it.
 //! - The video manager has the first-play commands and, if the Title key does
@@ -39,6 +44,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ld_compile::lower::{lower, native_menu};
 use ld_compile::nav::{CallTarget, Compare, Instruction, Link, MenuKind, Target};
 use ld_compile::{
     Command, CompiledDisc, MenuRef, NavCommand, Operand, ProgramRegister, Set, SetOp,
@@ -162,31 +168,29 @@ pub fn native_layout(
         let mut pgcs = Vec::new();
         let mut sectors = 0;
         let mut vobus = Vec::new();
+        let mut vob_id = 0u16;
         for (menu, m) in titleset.menus.iter().zip(1u32..) {
             let at = MenuRef {
                 titleset: t,
                 menu: m,
             };
+            let laid = native_menu(menu, &mut |to| lower.jump(to, here));
+            if menu.still.is_none() {
+                let mut pgc = Pgc::commands(None, laid.pre);
+                pgc.post = laid.post;
+                pgcs.push(pgc);
+                continue;
+            }
             let vob = vobs.menus.get(&at).ok_or(NativeError::MissingMenuVob(at))?;
             check_vob(vob, || at.to_string())?;
-            let mut pre = Vec::new();
-            if !menu.buttons.is_empty() {
-                let button = u16::try_from(menu.default_button).unwrap_or(u16::MAX);
-                pre.push(Instruction::SelectButton(Operand::Constant(button)).into());
-            }
-            pre.extend(lower.commands(&menu.pre, here));
-            let commands = menu
-                .buttons
-                .iter()
-                .map(|b| lower.button(&b.command, t))
-                .collect();
-            buttons.insert(at, commands);
+            buttons.insert(at, laid.buttons);
+            vob_id += 1;
             pgcs.push(Pgc {
                 entry: None,
-                pre,
-                post: lower.commands(&menu.post, here),
+                pre: laid.pre,
+                post: laid.post,
                 cell_commands: Vec::new(),
-                cells: vec![cell(vob, pgc_number(m), sectors)],
+                cells: vec![cell(vob, vob_id, sectors)],
                 palette: vob.palette,
                 go_up: 0,
             });
@@ -197,7 +201,7 @@ pub fn native_layout(
         if let Some(key) = &program.remote.menu {
             pgcs.push(Pgc::commands(
                 Some(MenuKind::Root),
-                lower.command(key, here),
+                lower.commands(&[*key], here),
             ));
         }
         if lower.ways_out.contains_key(&t) {
@@ -266,7 +270,7 @@ pub fn native_layout(
     if let Some(key) = &program.remote.title {
         manager_menus.push(Pgc::commands(
             Some(MenuKind::Title),
-            lower.command(key, RunsIn::Manager),
+            lower.commands(&[*key], RunsIn::Manager),
         ));
     }
     let reached: BTreeSet<u32> = lower.ways_out.values().flatten().copied().collect();
@@ -443,10 +447,16 @@ impl<'a> Lowering<'a> {
             for menu in &titleset.menus {
                 let commands = menu.pre.iter().chain(&menu.post);
                 jumps.extend(commands.map(|&c| (here, c)));
-                jumps.extend(menu.buttons.iter().map(|b| (here, b.command)));
+                for b in &menu.buttons {
+                    jumps.extend(b.commands().into_iter().map(|c| (here, c)));
+                }
             }
         }
-        for (from, Command::JumpMenu(to)) in jumps {
+        let jumps = jumps.into_iter().filter_map(|(from, c)| match c {
+            Command::JumpMenu(to) => Some((from, to)),
+            Command::Set(_) | Command::If { .. } => None,
+        });
+        for (from, to) in jumps {
             if program.menu(to).is_none() {
                 return Err(NativeError::NoSuchMenu(to));
             }
@@ -488,14 +498,11 @@ impl<'a> Lowering<'a> {
     }
 
     fn commands(&self, commands: &[Command], from: RunsIn) -> Vec<NavCommand> {
-        commands
-            .iter()
-            .flat_map(|c| self.command(c, from))
-            .collect()
+        lower(commands, 1, &mut |to| self.jump(to, from))
     }
 
-    fn command(&self, command: &Command, from: RunsIn) -> Vec<NavCommand> {
-        let Command::JumpMenu(to) = *command;
+    /// The instructions of a jump to the menu `to` from `from`.
+    fn jump(&self, to: MenuRef, from: RunsIn) -> Vec<NavCommand> {
         match from {
             RunsIn::Titleset(t) if t == to.titleset => {
                 vec![Instruction::Link(Link::Pgc(pgc_number(to.menu))).into()]
@@ -517,16 +524,5 @@ impl<'a> Lowering<'a> {
                 Instruction::Jump(dispatch_target(to.titleset)).into(),
             ],
         }
-    }
-
-    /// A button's command: one instruction, as a NAV pack holds.
-    fn button(&self, command: &Command, titleset: u32) -> NavCommand {
-        let mut commands = self.command(command, RunsIn::Titleset(titleset));
-        debug_assert_eq!(
-            commands.len(),
-            1,
-            "every jump from a titleset is one instruction"
-        );
-        commands.remove(0)
     }
 }

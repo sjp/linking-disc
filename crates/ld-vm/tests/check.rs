@@ -38,6 +38,7 @@ fn button(number: u32, links: [u32; 4], to: MenuRef) -> MenuButton {
         down,
         left,
         right,
+        before: Vec::new(),
         command: jump(to),
     }
 }
@@ -50,10 +51,10 @@ fn lone(number: u32, to: MenuRef) -> MenuButton {
 fn menu(scene: u32, buttons: Vec<MenuButton>) -> Menu {
     Menu {
         scene: SceneId(scene),
-        still: MediaRef {
+        still: Some(MediaRef {
             hash: ContentHash([0; 32]),
             kind: MediaKind::Still,
-        },
+        }),
         default_button: 1,
         buttons,
         pre: Vec::new(),

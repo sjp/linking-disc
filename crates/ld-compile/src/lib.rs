@@ -19,10 +19,13 @@
 //! them back.
 
 mod adjacency;
+mod code;
 mod limits;
+pub mod lower;
 pub mod nav;
 mod program;
 mod registers;
+mod scene;
 
 pub use adjacency::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,
@@ -31,8 +34,8 @@ pub use adjacency::{
 pub use limits::{Authoring, Limits};
 pub use nav::NavCommand;
 pub use program::{
-    Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Titleset,
-    compile,
+    Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Test,
+    Titleset, compile,
 };
 pub use registers::{
     Allocation, Field, GPRMS, Gprms, Operand, ProgramRegister, Set, SetOp, allocate,

@@ -2,11 +2,12 @@
 //! and an error for each DVD limit it can exceed.
 
 use ld_compile::{
-    AdjacencyOverrides, Command, CompileError, CompiledDisc, Limits, MenuRef, Pgc, compile,
+    AdjacencyOverrides, Authoring, Command, CompileError, CompiledDisc, Limits, MenuRef, Pgc,
+    compile,
 };
 use ld_ir::{
-    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, Life, MediaKind, MediaRef, Scene,
-    SceneId, SourceRect, SourceSize, Variable, VariableId, VideoStandard,
+    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
+    SourceRect, SourceSize, VideoStandard,
 };
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> SourceRect {
@@ -126,7 +127,9 @@ fn every_command_leads_to_the_menu_of_its_target() {
     for limits in [Limits::DVDAUTHOR, small_titlesets(2), small_titlesets(1)] {
         let program = compile_with(&disc, &limits).unwrap();
         let scene_at = |c: Command| {
-            let Command::JumpMenu(at) = c;
+            let Command::JumpMenu(at) = c else {
+                panic!("not a jump");
+            };
             program.menu(at).unwrap().scene
         };
         assert_eq!(scene_at(program.first_play[0]), disc.entry);
@@ -138,7 +141,7 @@ fn every_command_leads_to_the_menu_of_its_target() {
         assert_eq!(menus.len(), disc.scenes.len());
         for ((_, menu), scene) in menus.iter().zip(&disc.scenes) {
             assert_eq!(menu.scene, scene.id);
-            assert_eq!(menu.still, scene.still);
+            assert_eq!(menu.still, Some(scene.still));
             for (b, source) in menu.buttons.iter().zip(&scene.buttons) {
                 assert_eq!(b.source, source.id);
                 assert_eq!(Some(scene_at(b.command)), source.action.target());
@@ -251,19 +254,6 @@ fn a_menu_holds_36_buttons() {
 }
 
 #[test]
-fn a_disc_with_state_is_refused() {
-    let mut disc = ring(2);
-    disc.variables.push(Variable {
-        id: VariableId(0),
-        values: 2,
-        initial: 0,
-        life: Life::Game,
-    });
-    let err = compile_with(&disc, &Limits::DVDAUTHOR).unwrap_err();
-    assert!(matches!(err, CompileError::Stateful { variables: 1 }));
-}
-
-#[test]
 fn a_menu_with_37_buttons_is_an_error() {
     let disc = Disc {
         scenes: vec![row(1, 37, 1)],
@@ -286,30 +276,82 @@ fn a_menu_with_37_buttons_is_an_error() {
 }
 
 #[test]
-fn too_many_commands_in_a_menu_is_an_error() {
-    // Each jump to another titleset takes three instructions in the menu's program
-    // chain: 36 of them, the jump table and the rest need 148.
-    let disc = Disc {
-        scenes: vec![row(1, 36, 2), row(2, 1, 1)],
-        entry: SceneId(1),
-        variables: Vec::new(),
+fn buttons_that_overfill_a_menu_move_to_chains_of_their_own() {
+    // Each jump to another titleset takes three instructions, which dvdauthor puts in
+    // the menu's program chain behind a jump table: 36 of them would need 148
+    // commands. The menu of scene 1 is also the first of its titleset, where dvdauthor
+    // puts its jumppad. Buttons move their jump into a chain of its own, longest
+    // first, until the menu fits.
+    let mut disc = ring(60);
+    disc.scenes[0] = row(1, 36, 60);
+    let limits = Limits {
+        menus_per_titleset: 40,
+        ..Limits::DVDAUTHOR
     };
-    let err = compile_with(&disc, &small_titlesets(1)).unwrap_err();
-    assert!(matches!(
-        err,
-        CompileError::TooManyCommands {
-            pgc: Pgc::Menu(SceneId(1)),
-            commands: 148,
-            max: 128
-        }
-    ));
+    let program = compile_with(&disc, &limits).unwrap();
+    assert_eq!(sizes(&program).len(), 2);
+    let first = &program.titlesets[0].menus[0];
+    assert_eq!(first.scene, SceneId(1));
+    let chains: Vec<_> = first
+        .buttons
+        .iter()
+        .filter_map(|b| {
+            let Command::JumpMenu(to) = b.command else {
+                panic!("not a jump");
+            };
+            let target = program.menu(to).unwrap();
+            target.still.is_none().then_some((b.number, to, target))
+        })
+        .collect();
+    assert!(!chains.is_empty());
+    for (number, to, chain) in &chains {
+        assert_eq!(to.titleset, 1, "button {number}");
+        assert_eq!(chain.scene, SceneId(1));
+        let Command::JumpMenu(on) = chain.pre[0] else {
+            panic!("not a jump");
+        };
+        assert_eq!(program.menu(on).unwrap().scene, SceneId(60));
+    }
+    // The buttons that moved are the first ones.
+    let moved: Vec<u32> = chains.iter().map(|c| c.0).collect();
+    assert_eq!(moved, (1..=moved.len() as u32).collect::<Vec<_>>());
+    assert!(
+        program
+            .command_counts(limits.authoring)
+            .all(|(_, n)| n <= 128)
+    );
+    // With every chain in the same titleset, nothing moves.
+    let program = compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
+    assert_eq!(sizes(&program), [60]);
+}
+
+#[test]
+fn a_menu_that_cannot_be_made_to_fit_is_an_error() {
+    // Two menus in one titleset: the first holds dvdauthor's jumppad, two
+    // instructions and one for each of the two menus, the root menu and the title, as
+    // well as its own two commands.
+    let limits = |commands_per_pgc| Limits {
+        commands_per_pgc,
+        ..Limits::DVDAUTHOR
+    };
+    let err = compile_with(&ring(2), &limits(12)).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            CompileError::TooManyCommands {
+                pgc: Pgc::Menu(SceneId(1)),
+                commands: 13,
+                max: 12
+            }
+        ),
+        "{err}"
+    );
     assert_eq!(
         err.to_string(),
-        "the menu of scene 1 needs 148 navigation commands; \
-         a program chain can have at most 128"
+        "the menu of scene 1 needs 13 navigation commands; \
+         a program chain can have at most 12"
     );
-    // Within one titleset every jump is a single instruction.
-    compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
+    compile_with(&ring(2), &limits(13)).unwrap();
 }
 
 #[test]
@@ -355,18 +397,30 @@ fn native_limits_spread_menus_over_titlesets_of_256() {
 }
 
 #[test]
-fn the_smallest_menu_needs_five_commands() {
+fn the_smallest_menu_needs_two_commands() {
+    // Selecting the default button, and the exit dvdauthor puts in place of post
+    // commands; and, in the first menu of a titleset, dvdauthor's jumppad.
     let limits = Limits {
         commands_per_pgc: 2,
         ..Limits::DVDAUTHOR
     };
-    // Selecting the default button, the jump table of one button and the exit.
+    let program = compile_with(&ring(3), &Limits::DVDAUTHOR).unwrap();
+    let counts: Vec<usize> = program
+        .command_counts(Authoring::Dvdauthor)
+        .map(|(_, n)| n)
+        .collect();
+    assert_eq!(counts, [2 + 12, 2, 2]);
+    let counts: Vec<usize> = program
+        .command_counts(Authoring::Native)
+        .map(|(_, n)| n)
+        .collect();
+    assert_eq!(counts, [1, 1, 1]);
     let err = compile_with(&ring(1), &limits).unwrap_err();
     assert!(matches!(
         err,
         CompileError::TooManyCommands {
             pgc: Pgc::Menu(SceneId(1)),
-            commands: 5,
+            commands: 12,
             max: 2
         }
     ));
@@ -384,20 +438,20 @@ fn too_many_scenes_for_the_titlesets_is_an_error() {
     assert!(matches!(
         err,
         CompileError::TooManyMenus {
-            scenes: 3,
+            menus: 3,
             menus_per_titleset: 1,
             titlesets: 2
         }
     ));
     assert_eq!(
         err.to_string(),
-        "3 scenes do not fit in 2 titlesets of at most 1 menus each"
+        "3 menus do not fit in 2 titlesets of at most 1 menus each"
     );
     // 39 titlesets of 98 menus.
     assert!(compile_with(&ring(3822), &Limits::DVDAUTHOR).is_ok());
     assert!(matches!(
         compile_with(&ring(3823), &Limits::DVDAUTHOR),
-        Err(CompileError::TooManyMenus { scenes: 3823, .. })
+        Err(CompileError::TooManyMenus { menus: 3823, .. })
     ));
 }
 

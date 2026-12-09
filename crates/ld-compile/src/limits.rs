@@ -3,8 +3,10 @@
 //!
 //! See `docs/dvd-limits.md` for where each number comes from.
 
-use crate::program::{Command, Menu};
-use crate::registers::Gprms;
+use crate::lower::{lower, native_menu};
+use crate::nav::{Instruction, Link, NavCommand, Target};
+use crate::program::{Command, Menu, MenuRef};
+use crate::registers::{Gprms, Operand, Set, SetOp};
 
 /// The authoring backend a disc is compiled for, which decides how its navigation
 /// commands are laid out and so how many each program chain holds.
@@ -24,7 +26,7 @@ pub struct Limits {
     pub buttons_per_menu: usize,
     /// The most navigation commands (pre, post and cell together) in one program chain.
     pub commands_per_pgc: usize,
-    /// The most scene menus in the menu domain of one titleset.
+    /// The most menus of the program in the menu domain of one titleset.
     pub menus_per_titleset: usize,
     /// The most titlesets on the disc.
     pub titlesets: usize,
@@ -68,9 +70,10 @@ impl Default for Limits {
     }
 }
 
-/// The number of VM instructions `command` takes, as `authoring` lays it out, in a
-/// program chain of the menu domain of `titleset`, or of the first-play chain when
-/// `titleset` is `None`.
+/// Stands for the instructions a jump to `to` takes, as `authoring` lays it out, in
+/// a program chain of the menu domain of `titleset`, or of the first-play chain or the
+/// video manager's menus when `titleset` is `None`: only their number and kind are
+/// right.
 ///
 /// A jump to a menu of the same titleset is one `LinkPGCN`. Any other jump to a menu
 /// goes through the video manager, because the VM cannot jump from one titleset's menus
@@ -79,45 +82,74 @@ impl Default for Limits {
 /// for the chapter, and one `JumpSS`. The native writer sets `g0` to the target and
 /// links to its titleset's dispatcher in one instruction, or, from first play, sets
 /// `g0` and jumps to the target titleset's dispatcher.
-pub(crate) fn instructions(
-    command: &Command,
-    titleset: Option<u32>,
-    authoring: Authoring,
-) -> usize {
-    match (command, authoring) {
-        (Command::JumpMenu(to), _) if Some(to.titleset) == titleset => 1,
-        (Command::JumpMenu(_), Authoring::Dvdauthor) => 3,
-        (Command::JumpMenu(_), Authoring::Native) if titleset.is_some() => 1,
-        (Command::JumpMenu(_), Authoring::Native) => 2,
+fn jump(to: MenuRef, titleset: Option<u32>, authoring: Authoring) -> Vec<NavCommand> {
+    let set = Set {
+        gprm: 0,
+        op: SetOp::Mov,
+        operand: Operand::Constant(0),
+    };
+    let jump_ss = Instruction::Jump(Target::FirstPlay).into();
+    if Some(to.titleset) == titleset {
+        return vec![Link::Pgc(1).into()];
+    }
+    match (authoring, titleset) {
+        (Authoring::Dvdauthor, _) => vec![set.into(), set.into(), jump_ss],
+        (Authoring::Native, Some(_)) => vec![
+            Instruction::SetLink {
+                set,
+                link: Link::Pgc(1),
+            }
+            .into(),
+        ],
+        (Authoring::Native, None) => vec![set.into(), jump_ss],
     }
 }
 
-/// The number of navigation commands the program chain of `menu`, in `titleset`, holds
-/// once authored by `authoring`.
+/// The number of VM instructions `commands` take, as `authoring` lays them out, in a
+/// program chain of the menu domain of `titleset`, or of the first-play chain when
+/// `titleset` is `None`: see [`lower`].
+pub(crate) fn instructions(
+    commands: &[Command],
+    titleset: Option<u32>,
+    authoring: Authoring,
+) -> usize {
+    lower(commands, 1, &mut |to| jump(to, titleset, authoring)).len()
+}
+
+/// The number of navigation commands the program chain of `menu` holds once authored
+/// by `authoring`, when it is menu `at` and its titleset has `menus` menus.
 ///
-/// dvdauthor writes the pre commands and one more to select the default button; a
-/// jump table into the button commands that do not fit in one instruction (two
-/// instructions, plus one per button), which follow the post commands (or a single
-/// exit if there are none). The native writer writes the selection of the default
-/// button, the pre commands and the post commands: every button command is one
-/// instruction, in the NAV pack.
-pub(crate) fn menu_commands(menu: &Menu, titleset: u32, authoring: Authoring) -> usize {
-    let count = |commands: &[Command]| -> usize {
-        commands
-            .iter()
-            .map(|c| instructions(c, Some(titleset), authoring))
-            .sum()
-    };
+/// dvdauthor writes the selection of the default button (for a menu with buttons),
+/// the pre commands and the post commands, or an exit if there are none. A button
+/// command of more than one instruction goes into the chain: before the post commands
+/// a jump table of two instructions and one per such button, and after them the
+/// commands themselves. With jumppad, dvdauthor also puts its dispatcher at the start
+/// of the first menu of every titleset: two instructions, one per program chain of
+/// the menu domain (the menus and the root menu) and two more, and four for the one
+/// title of one chapter. The native writer's layout is [`native_menu`]'s.
+pub(crate) fn menu_commands(menu: &Menu, at: MenuRef, menus: usize, authoring: Authoring) -> usize {
+    let here = Some(at.titleset);
     match authoring {
         Authoring::Dvdauthor => {
-            let spilled: usize = menu
+            let count = |commands: &[Command]| instructions(commands, here, authoring);
+            let spilled: Vec<usize> = menu
                 .buttons
                 .iter()
-                .map(|b| instructions(&b.command, Some(titleset), authoring))
+                .map(|b| count(&b.commands()))
                 .filter(|&n| n > 1)
-                .sum();
-            1 + count(&menu.pre) + 2 + menu.buttons.len() + count(&menu.post).max(1) + spilled
+                .collect();
+            let table = if spilled.is_empty() {
+                0
+            } else {
+                2 + spilled.len() + spilled.iter().sum::<usize>()
+            };
+            let jumppad = if at.menu == 1 { menus + 1 + 8 } else { 0 };
+            jumppad
+                + usize::from(!menu.buttons.is_empty())
+                + count(&menu.pre)
+                + table
+                + count(&menu.post).max(1)
         }
-        Authoring::Native => 1 + count(&menu.pre) + count(&menu.post),
+        Authoring::Native => native_menu(menu, &mut |to| jump(to, here, authoring)).len(),
     }
 }

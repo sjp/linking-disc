@@ -379,7 +379,8 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
         }
         let way_out = selectable.iter().any(|n| {
             let b = m.button(*n).expect("only existing buttons are selectable");
-            vm.execute(b.command).is_ok_and(|s| s.menu != menu)
+            vm.execute(&b.commands())
+                .is_some_and(|s| s.is_ok_and(|s| s.menu != menu))
         });
         if !way_out && !options.end_screens.contains(&scene) {
             found.insert(Finding::NoWayOut { menu, scene });
@@ -408,7 +409,9 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
 /// missing button.
 fn check_targets(disc: &CompiledDisc, found: &mut BTreeSet<Finding>) {
     let mut command = |from: Origin, command: &Command| {
-        let Command::JumpMenu(target) = *command;
+        let Command::JumpMenu(target) = *command else {
+            return;
+        };
         if disc.menu(target).is_none() {
             found.insert(Finding::DanglingCommand { from, target });
         }
@@ -434,13 +437,15 @@ fn check_targets(disc: &CompiledDisc, found: &mut BTreeSet<Finding>) {
             command(Origin::Post { menu }, c);
         }
         for b in &m.buttons {
-            command(
-                Origin::Button {
-                    menu,
-                    button: b.number,
-                },
-                &b.command,
-            );
+            for c in &b.commands() {
+                command(
+                    Origin::Button {
+                        menu,
+                        button: b.number,
+                    },
+                    c,
+                );
+            }
         }
     }
 

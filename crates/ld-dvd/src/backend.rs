@@ -12,7 +12,7 @@ use ld_media::{Overlay, OverlayButton};
 
 use crate::error::{Error, IoContext, Result};
 use crate::menu::{check, file_digest, menu_vob};
-use crate::native_video_ts::{VobAt, author_native};
+use crate::native_video_ts::{VobAt, author_native, first_still};
 use crate::xml::{VOB_DIR, dvdauthor_xml, menu_vob_file, title_vob_file};
 
 /// The media of a disc, resolved to files, and what the backend needs to know about
@@ -149,13 +149,16 @@ impl Backend for DvdauthorBackend {
         // Every VOB the control file names, by that name.
         let mut vobs: BTreeMap<String, PathBuf> = BTreeMap::new();
         for (at, menu) in program.menus() {
-            let still = media.stills.get(&menu.still).ok_or(Error::MissingStill {
+            let Some(still) = menu.still else {
+                continue;
+            };
+            let path = media.stills.get(&still).ok_or(Error::MissingStill {
                 at,
-                still: menu.still.hash,
+                still: still.hash,
             })?;
             let overlay = menu_overlay(program, media, at)?;
-            let built = menu_vob(&self.cache, ffmpeg, spumux, still, &overlay)?;
-            if at.menu == 1 {
+            let built = menu_vob(&self.cache, ffmpeg, spumux, path, &overlay)?;
+            if first_still(program, at.titleset)? == at {
                 vobs.insert(title_vob_file(at.titleset), built.still);
             }
             vobs.insert(menu_vob_file(at), built.menu);
@@ -241,7 +244,10 @@ impl Backend for NativeBackend {
             stills.push(format!("{} {}", still.hash, file_digest(path)?));
         }
         let mut overlays = Vec::new();
-        for (at, _) in program.menus() {
+        for (at, menu) in program.menus() {
+            if menu.still.is_none() {
+                continue;
+            }
             let sub = menu_overlay(program, media, at)?
                 .subpicture()
                 .map_err(|source| Error::Mux {

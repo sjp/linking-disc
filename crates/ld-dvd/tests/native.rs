@@ -160,7 +160,9 @@ fn land(layout: &VideoTsLayout, domain: Domain, commands: &[NavCommand]) -> Menu
 fn every_jump_lands(program: &CompiledDisc, native: &NativeProgram) {
     let layout = &native.layout;
     let to = |c: Command| {
-        let Command::JumpMenu(at) = c;
+        let Command::JumpMenu(at) = c else {
+            panic!("not a jump");
+        };
         at
     };
     assert_eq!(

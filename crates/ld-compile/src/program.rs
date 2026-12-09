@@ -4,16 +4,21 @@
 //! `docs/dvd-limits.md` for the limits the program is checked against and how the
 //! scenes are split across titlesets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use ld_ir::{ButtonId, Disc, Invalid, MediaRef, SceneId, VariableId, VideoStandard};
+use ld_ir::{
+    ButtonId, Comparison, Disc, Invalid, Life, MediaRef, SceneId, VariableId, VideoStandard,
+};
 use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
 use thiserror::Error;
 
-use crate::adjacency::{AdjacencyOverrides, Direction, LayoutError, layout_disc};
-use crate::limits::{Limits, instructions, menu_commands};
+use crate::adjacency::{AdjacencyOverrides, LayoutError, SceneOverrides, layout_disc};
+use crate::code::Code;
+use crate::limits::{Authoring, Limits, instructions, menu_commands};
+use crate::registers::{GPRMS, ProgramRegister, Set, allocate};
+use crate::scene::{ENTER, LOCAL, SceneMenus};
 
 /// A menu of the compiled disc: the menu `menu` (counted from 1) of the menu domain of
 /// titleset `titleset` (counted from 1).
@@ -31,16 +36,46 @@ impl fmt::Display for MenuRef {
     }
 }
 
-/// A navigation command.
+/// A navigation command. Commands run in order; see `docs/dvd-limits.md` for how
+/// each becomes VM instructions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
     /// Show another menu.
     JumpMenu(MenuRef),
+    /// Register arithmetic: one instruction.
+    Set(Set),
+    /// Run the next `then` commands (or as many as are left) only if `test` holds;
+    /// otherwise go on after them.
+    If {
+        /// The test.
+        test: Test,
+        /// The number of commands the test guards.
+        then: u16,
+    },
+}
+
+/// A comparison of a register with a constant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+pub struct Test {
+    /// The register.
+    pub gprm: u8,
+    /// How it is compared.
+    pub compare: Comparison,
+    /// The constant.
+    pub value: u16,
+}
+
+impl Test {
+    /// Whether the test holds for the registers `gprms`.
+    pub fn holds(&self, gprms: &[u16; GPRMS as usize]) -> bool {
+        self.compare
+            .holds(gprms[usize::from(self.gprm)], self.value)
+    }
 }
 
 /// A button of a menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct MenuButton {
     /// The button's number on the menu, counted from 1 in IR button order.
     pub number: u32,
@@ -57,18 +92,34 @@ pub struct MenuButton {
     pub left: u32,
     /// The button the right key selects, or the button's own number.
     pub right: u32,
-    /// What activating the button does.
+    /// Commands run when the button is activated, before `command`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<Command>,
+    /// The last command run when the button is activated.
     pub command: Command,
 }
 
-/// One menu: a still with buttons, shown until a button is activated.
+impl MenuButton {
+    /// Every command activating the button runs, in order.
+    pub fn commands(&self) -> Vec<Command> {
+        let mut all = self.before.clone();
+        all.push(self.command);
+        all
+    }
+}
+
+/// One menu: a still with buttons, shown until a button is activated, or a program
+/// chain of commands only.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Menu {
     /// The IR scene it comes from.
     pub scene: SceneId,
-    /// The still shown, which never ends.
-    pub still: MediaRef,
-    /// The number of the button selected when the menu is entered.
+    /// The still shown, which never ends; none for a chain of commands only, which has
+    /// no buttons either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still: Option<MediaRef>,
+    /// The number of the button selected when the menu is entered; 0 on a menu without
+    /// buttons.
     pub default_button: u32,
     /// The buttons, in number order.
     pub buttons: Vec<MenuButton>,
@@ -150,6 +201,25 @@ impl CompiledDisc {
         })
     }
 
+    /// The number of navigation commands of every menu's program chain once authored
+    /// by `authoring`, menu by menu: as dvdauthor writes them, or as the native writer
+    /// lays them out.
+    pub fn command_counts(
+        &self,
+        authoring: Authoring,
+    ) -> impl Iterator<Item = (MenuRef, usize)> + '_ {
+        self.menus().map(move |(at, menu)| {
+            let menus = self.titlesets[at.titleset as usize - 1].menus.len();
+            (at, menu_commands(menu, at, menus, authoring))
+        })
+    }
+
+    /// The number of navigation commands of the first-play program chain once
+    /// authored by `authoring`.
+    pub fn first_play_commands(&self, authoring: Authoring) -> usize {
+        instructions(&self.first_play, None, authoring)
+    }
+
     /// The program as pretty-printed JSON with object keys in sorted order and a
     /// trailing newline, so the same program always gives the same text.
     pub fn to_json(&self) -> String {
@@ -185,12 +255,6 @@ pub enum CompileError {
     /// The IR is not well formed.
     #[error("the IR is not valid: {0}")]
     Invalid(#[from] Invalid),
-    /// The disc has state, which the compiler does not handle yet.
-    #[error("the disc has {variables} state variables; only stateless discs can be compiled")]
-    Stateful {
-        /// The number of variables.
-        variables: usize,
-    },
     /// The arrow-key navigation of a scene could not be laid out.
     #[error(transparent)]
     Layout(#[from] LayoutError),
@@ -206,11 +270,11 @@ pub enum CompileError {
     },
     /// The disc has more scenes than the titlesets' menu domains can hold.
     #[error(
-        "{scenes} scenes do not fit in {titlesets} titlesets of at most {menus_per_titleset} menus each"
+        "{menus} menus do not fit in {titlesets} titlesets of at most {menus_per_titleset} menus each"
     )]
     TooManyMenus {
-        /// The number of scenes.
-        scenes: usize,
+        /// The number of menus, those of commands only included.
+        menus: usize,
         /// The most menus in one titleset.
         menus_per_titleset: usize,
         /// The most titlesets.
@@ -249,6 +313,30 @@ pub enum CompileError {
         /// The bits the variables placed before it use.
         bits_used: u32,
     },
+    /// A scene's conditions read more combinations of values than are tried to find
+    /// the menus it needs.
+    #[error(
+        "{scene}: its conditions read {states} combinations of values; at most {max} are tried"
+    )]
+    TooManyStates {
+        /// The scene.
+        scene: SceneId,
+        /// The combinations, or `u64::MAX` if there are more.
+        states: u64,
+        /// The most that are tried.
+        max: u64,
+    },
+    /// An `add` or `subtract` steps a variable with more values than register
+    /// arithmetic can step without passing `0xffff`.
+    #[error("{variable} has {values} values; `add` and `subtract` step at most {max}")]
+    SteppedTooWide {
+        /// The variable.
+        variable: VariableId,
+        /// Its number of values.
+        values: u16,
+        /// The most a stepped variable may have.
+        max: u16,
+    },
     /// A scene's still has no pixels.
     #[error("{scene}: {source}")]
     EmptyStill {
@@ -262,10 +350,13 @@ pub enum CompileError {
 /// Compiles `disc` into its menu program for `standard`, laying out the arrow keys with
 /// `overrides` and checking the result against `limits`.
 ///
-/// Scenes become menus in ID order. They fill as few titlesets as `limits` allow, split
-/// as evenly as possible with the larger titlesets first. Play starts at the entry
-/// scene, and the Title and Menu keys go back to it; Return does nothing. The program
-/// uses no registers, so the disc must be stateless.
+/// Each scene becomes one menu per look it can have (its still or a variant's, and
+/// the buttons shown), and, if it has state, chains of commands that run its `on_enter`
+/// effects and jump to the menu of the look the state gives. The scenes' menus fill as
+/// few titlesets as `limits` allow, in scene ID order, split as evenly as possible
+/// with the larger titlesets first; a scene's menus stay together. Play starts at the
+/// entry scene, and the Title and Menu keys go back to it; Return does nothing. See
+/// `docs/dvd-limits.md`.
 pub fn compile(
     disc: &Disc,
     overrides: &AdjacencyOverrides,
@@ -273,11 +364,6 @@ pub fn compile(
     limits: &Limits,
 ) -> Result<CompiledDisc, CompileError> {
     disc.validate()?;
-    if !disc.is_stateless() {
-        return Err(CompileError::Stateful {
-            variables: disc.variables.len(),
-        });
-    }
     for scene in &disc.scenes {
         if scene.buttons.len() > limits.buttons_per_menu {
             return Err(CompileError::TooManyButtons {
@@ -287,114 +373,221 @@ pub fn compile(
             });
         }
     }
-    let places = place_scenes(disc, limits)?;
+    let allocation = if disc.is_stateless() {
+        None
+    } else {
+        Some(allocate(disc, limits)?)
+    };
+    let code = allocation
+        .as_ref()
+        .map(|allocation| Code { disc, allocation });
     let layouts = layout_disc(disc, overrides)?;
-    let jump = |scene: SceneId| Command::JumpMenu(places[&scene]);
-
-    let mut titlesets: Vec<Titleset> = Vec::new();
+    let none = SceneOverrides::default();
+    let mut scenes = Vec::new();
     for scene in &disc.scenes {
-        let at = places[&scene.id];
         let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
             CompileError::EmptyStill {
                 scene: scene.id,
                 source,
             }
         })?;
-        let layout = &layouts[&scene.id];
-        let numbers: BTreeMap<ButtonId, u32> =
-            scene.buttons.iter().map(|b| b.id).zip(1..).collect();
-        let buttons = scene
-            .buttons
-            .iter()
-            .map(|b| {
-                let rect = geometry
-                    .button_rect(b.rect)
-                    .ok_or(CompileError::InvisibleButton {
-                        scene: scene.id,
-                        button: b.id,
-                    })?;
-                let number = numbers[&b.id];
-                let to = |d| layout.neighbour(b.id, d).map_or(number, |n| numbers[&n]);
-                let target = b.action.target().expect("every action leads to a scene");
-                Ok(MenuButton {
-                    number,
-                    source: b.id,
-                    rect,
-                    up: to(Direction::Up),
-                    down: to(Direction::Down),
-                    left: to(Direction::Left),
-                    right: to(Direction::Right),
-                    command: jump(target),
-                })
-            })
-            .collect::<Result<Vec<_>, CompileError>>()?;
-        let menu = Menu {
-            scene: scene.id,
-            still: scene.still,
-            default_button: numbers[&layout.default],
-            buttons,
-            pre: Vec::new(),
-            post: Vec::new(),
-        };
-        check_commands(
-            Pgc::Menu(scene.id),
-            menu_commands(&menu, at.titleset, limits.authoring),
-            limits,
-        )?;
-        if titlesets.len() < at.titleset as usize {
-            titlesets.push(Titleset { menus: Vec::new() });
+        for b in &scene.buttons {
+            if geometry.button_rect(b.rect).is_none() {
+                return Err(CompileError::InvisibleButton {
+                    scene: scene.id,
+                    button: b.id,
+                });
+            }
         }
-        titlesets.last_mut().expect("just pushed").menus.push(menu);
+        let scene_overrides = overrides.scenes.get(&scene.id).unwrap_or(&none);
+        scenes.push(SceneMenus::build(
+            scene,
+            disc,
+            code,
+            limits,
+            &layouts[&scene.id],
+            scene_overrides,
+            &geometry,
+        )?);
     }
 
-    let first_play = vec![jump(disc.entry)];
+    // Place the menus; move the commands of buttons out of any menu they overfill,
+    // and place them again, until every menu fits.
+    let (titlesets, entries) = loop {
+        let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
+        let places = place(&weights, limits)?;
+        let entries: BTreeMap<SceneId, MenuRef> = scenes
+            .iter()
+            .zip(&places)
+            .map(|(s, &(titleset, first))| {
+                let menu = first + u32::try_from(s.entry).expect("few menus") - 1;
+                (s.menus[0].scene, MenuRef { titleset, menu })
+            })
+            .collect();
+        let mut titlesets: Vec<Titleset> = Vec::new();
+        for (s, &(titleset, first)) in scenes.iter().zip(&places) {
+            if titlesets.len() < titleset as usize {
+                titlesets.push(Titleset { menus: Vec::new() });
+            }
+            let resolve = |c: &Command| resolve(*c, titleset, first, &entries);
+            let menus = &mut titlesets.last_mut().expect("just pushed").menus;
+            for menu in &s.menus {
+                let mut menu = menu.clone();
+                for c in menu.pre.iter_mut().chain(&mut menu.post) {
+                    *c = resolve(c);
+                }
+                for b in &mut menu.buttons {
+                    for c in &mut b.before {
+                        *c = resolve(c);
+                    }
+                    b.command = resolve(&b.command);
+                }
+                menus.push(menu);
+            }
+        }
+        let mut spilled = false;
+        for (s, &(titleset, first)) in scenes.iter_mut().zip(&places) {
+            let count = titlesets[titleset as usize - 1].menus.len();
+            for (i, local) in (0..s.menus.len()).zip(first..) {
+                let at = MenuRef {
+                    titleset,
+                    menu: local,
+                };
+                let menu = &titlesets[titleset as usize - 1].menus[local as usize - 1];
+                let commands = menu_commands(menu, at, count, limits.authoring);
+                if commands <= limits.commands_per_pgc {
+                    continue;
+                }
+                let here = Some(titleset);
+                let longest = menu
+                    .buttons
+                    .iter()
+                    .map(|b| {
+                        (
+                            instructions(&b.commands(), here, limits.authoring),
+                            b.number,
+                        )
+                    })
+                    .filter(|&(n, _)| n > 1)
+                    .max_by_key(|&(n, number)| (n, std::cmp::Reverse(number)));
+                let Some((_, number)) = longest else {
+                    return Err(CompileError::TooManyCommands {
+                        pgc: Pgc::Menu(menu.scene),
+                        commands,
+                        max: limits.commands_per_pgc,
+                    });
+                };
+                s.spill(i, number)?;
+                spilled = true;
+            }
+        }
+        if !spilled {
+            break (titlesets, entries);
+        }
+    };
+    let entry = entries[&disc.entry];
+
+    let mut first_play = Vec::new();
+    if let (Some(allocation), Some(code)) = (&allocation, &code) {
+        first_play.extend(allocation.initialise().into_iter().map(Command::Set));
+        for v in &disc.variables {
+            if let Life::Local(list) = &v.life
+                && list.contains(&disc.entry)
+            {
+                first_play.extend(code.reset(v.id));
+            }
+        }
+    }
+    first_play.push(Command::JumpMenu(entry));
     check_commands(
         Pgc::FirstPlay,
-        first_play
-            .iter()
-            .map(|c| instructions(c, None, limits.authoring))
-            .sum(),
+        instructions(&first_play, None, limits.authoring),
         limits,
     )?;
+    let gprms_used = match &allocation {
+        None => Vec::new(),
+        Some(a) => ProgramRegister::all()
+            .iter()
+            .chain(a.state_gprms().iter())
+            .collect::<BTreeSet<u8>>()
+            .into_iter()
+            .collect(),
+    };
     Ok(CompiledDisc {
         standard,
         first_play,
         remote: RemoteKeys {
-            title: Some(jump(disc.entry)),
-            menu: Some(jump(disc.entry)),
+            title: Some(Command::JumpMenu(entry)),
+            menu: Some(Command::JumpMenu(entry)),
             r#return: None,
         },
         titlesets,
-        gprms_used: Vec::new(),
+        gprms_used,
     })
 }
 
-/// Where each scene's menu goes: scenes in ID order, split evenly over as few
-/// titlesets as the limits allow.
-fn place_scenes(disc: &Disc, limits: &Limits) -> Result<BTreeMap<SceneId, MenuRef>, CompileError> {
-    let scenes = disc.scenes.len();
+/// `command` with its provisional jump made real, for a scene whose menus start at
+/// menu `first` of `titleset`.
+fn resolve(
+    command: Command,
+    titleset: u32,
+    first: u32,
+    entries: &BTreeMap<SceneId, MenuRef>,
+) -> Command {
+    match command {
+        Command::JumpMenu(to) if to.titleset == LOCAL => Command::JumpMenu(MenuRef {
+            titleset,
+            menu: first + to.menu - 1,
+        }),
+        Command::JumpMenu(to) if to.titleset == ENTER => {
+            Command::JumpMenu(entries[&SceneId(to.menu)])
+        }
+        other => other,
+    }
+}
+
+/// Where each scene's menus go, given how many each has (`weights`, in scene ID
+/// order): the titleset (from 1) and the number of its first menu there. The scenes
+/// are split over as few titlesets as the limits allow, each taking scenes in order up
+/// to an even share of the menus, the larger shares first, and the last the rest.
+fn place(weights: &[usize], limits: &Limits) -> Result<Vec<(u32, u32)>, CompileError> {
+    let total: usize = weights.iter().sum();
+    let cap = limits.menus_per_titleset;
     let too_many = || CompileError::TooManyMenus {
-        scenes,
-        menus_per_titleset: limits.menus_per_titleset,
+        menus: total,
+        menus_per_titleset: cap,
         titlesets: limits.titlesets,
     };
-    if limits.menus_per_titleset == 0 {
+    if cap == 0 || weights.iter().any(|&w| w > cap) {
         return Err(too_many());
     }
-    let count = scenes.div_ceil(limits.menus_per_titleset);
-    if count > limits.titlesets {
-        return Err(too_many());
-    }
-    let (base, extra) = (scenes / count, scenes % count);
-    let mut places = BTreeMap::new();
-    let mut ids = disc.scenes.iter().map(|s| s.id);
-    for (index, titleset) in (0..count).zip(1u32..) {
-        let size = base + usize::from(index < extra);
-        for (scene, menu) in ids.by_ref().take(size).zip(1u32..) {
-            places.insert(scene, MenuRef { titleset, menu });
+    for count in total.div_ceil(cap).max(1)..=limits.titlesets {
+        let (base, extra) = (total / count, total % count);
+        let mut places = Vec::with_capacity(weights.len());
+        let (mut titleset, mut size, mut placed, mut share) = (1usize, 0usize, 0usize, 0usize);
+        share += base + usize::from(extra > 0);
+        let mut fits = true;
+        for &w in weights {
+            // Move on once this titleset has its share, unless it is the last.
+            if titleset < count && size > 0 && placed + w > share {
+                titleset += 1;
+                size = 0;
+                share += base + usize::from(titleset <= extra);
+            }
+            if size + w > cap {
+                fits = false;
+                break;
+            }
+            let first = u32::try_from(size + 1).expect("menus per titleset fit a u32");
+            places.push((u32::try_from(titleset).expect("few titlesets"), first));
+            size += w;
+            placed += w;
+        }
+        if fits {
+            return Ok(places);
         }
     }
-    Ok(places)
+    Err(too_many())
 }
 
 fn check_commands(pgc: Pgc, commands: usize, limits: &Limits) -> Result<(), CompileError> {

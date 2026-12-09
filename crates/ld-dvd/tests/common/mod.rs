@@ -240,8 +240,8 @@ pub fn web(scenes: u32) -> Disc {
     disc
 }
 
-/// [`ring`] compiled for `standard`, in as few titlesets of at most
-/// `menus_per_titleset` menus as it needs.
+/// [`ring`] compiled for `standard` under the native limits, in as few titlesets of at
+/// most `menus_per_titleset` menus as it needs.
 pub fn ring_program(
     scenes: u32,
     menus_per_titleset: usize,
@@ -249,7 +249,7 @@ pub fn ring_program(
 ) -> CompiledDisc {
     let limits = Limits {
         menus_per_titleset,
-        ..Limits::DVDAUTHOR
+        ..Limits::NATIVE
     };
     compile(
         &ring(scenes),

@@ -56,7 +56,9 @@ fn myst_island_compiles_for_both_standards() {
             let geometry = FrameGeometry::new(scene.source_size, standard).unwrap();
             let area = geometry.button_area();
             for b in &menu.buttons {
-                let Command::JumpMenu(to) = b.command;
+                let Command::JumpMenu(to) = b.command else {
+                    panic!("not a jump");
+                };
                 assert!(program.menu(to).is_some());
                 buttons += 1;
                 crossing += usize::from(to.titleset != at.titleset);

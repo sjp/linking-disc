@@ -18,6 +18,7 @@ thiserror.workspace = true
 ld-cache = { path = "../ld-cache" }
 ld-mohawk = { path = "../ld-mohawk" }
 ld-myst = { path = "../ld-myst" }
+ld-testkit = { path = "../ld-testkit" }
 proptest.workspace = true
 
 [lints]

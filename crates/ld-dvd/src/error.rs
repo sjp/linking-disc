@@ -29,6 +29,14 @@ pub enum Error {
     #[error("the program has no {0}")]
     NoMenu(MenuRef),
 
+    /// A menu that should show a still has none.
+    #[error("{0} has no still")]
+    NoStill(MenuRef),
+
+    /// No menu of a titleset has a still for its title to show.
+    #[error("no menu of titleset {0} has a still")]
+    NoStillInTitleset(u32),
+
     /// No hint was given for a button, so its highlight cannot be drawn.
     #[error("{at}: no hint for {button} of {scene}")]
     MissingHint {
