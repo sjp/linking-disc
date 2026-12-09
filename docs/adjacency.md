@@ -97,6 +97,6 @@ other links of the scene, and the fix-up, are worked out around them.
 
 ## Myst Island
 
-The 240 scenes and 809 buttons of Myst Island lay out with no overrides into 1305
+The 240 scenes and 813 buttons of Myst Island lay out with no overrides into 1313
 links, by the ignored test `ld-compile/tests/real_layout.rs`. The default button is a
 `forward` button in 211 scenes.

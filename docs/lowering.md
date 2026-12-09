@@ -68,10 +68,10 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower.rs`:
 | Reachable cards | 240 |
 | Scenes | 240 |
 | Dead ends left out | 0 |
-| Buttons | 809 |
+| Buttons | 813 |
 | Most buttons on one scene | 8 |
 | Distinct stills | 237 |
-| Hotspots of the scenes with no button: `action` | 176 |
+| Hotspots of the scenes with no button: `action` | 172 |
 | … `unknown` | 164 |
 | … `conditional` (no edge) | 17 |
 | … `navigation` (leading to a dead end) | 0 |
@@ -84,7 +84,7 @@ needs ([navigation.md](navigation.md#hotspot-classes)), so those four hotspots a
 navigation and 4143 has buttons. Treated as state changing, they left 4143 with no
 buttons, a dead end, and the disc without the start card's way forward.
 
-Stills are 544×333 (219 scenes), 544×332 (20) and 545×334 (1). Button hints: 341
+Stills are 544×333 (219 scenes), 544×332 (20) and 545×334 (1). Button hints: 345
 `forward`, 186 `right`, 184 `left`, 98 `other`.
 
 ## Lowering with state

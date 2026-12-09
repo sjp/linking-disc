@@ -158,8 +158,8 @@ shortest key sequence to each menu, as JSON or as one line per menu
 
 ## Myst Island
 
-The 240 scenes and 809 buttons of Myst Island compile into three titlesets of 80 menus
-for both standards; 102 buttons jump to another titleset. The button
+The 240 scenes and 813 buttons of Myst Island compile into three titlesets of 80 menus
+for both standards; 106 buttons jump to another titleset. The button
 rectangles change 34 buttons for PAL and 38 for NTSC. In both, 30 are buttons that
 reach past column 36 or 684 and grow inwards, by up to 40 columns; among them are the
 9 that had less than 16 columns inside the action-safe area. The others are small

@@ -33,6 +33,7 @@ const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
 /// nothing there. `docs/navigation.md` gives the evidence.
 ///
 /// The others play a movie or a sound, or draw, and change no state at all (*likely*):
+/// Myst Island 104 and 119 (the fireplace's turning movie and the library elevator's);
 /// Channelwood
 /// 100, 101 and 109 (bridges and the stair door), 119 (a hologram), 123 (releases the
 /// lever), 127 (an elevator ride) and 129 (the sound of a dry lever); Mechanical 104,
@@ -40,7 +41,9 @@ const START_CARDS: [(&str, u16); 1] = [("myst", 4134)];
 /// 101 (the maze runner's hint sound again); Stoneship 100 (draws the pump buttons),
 /// 102, 103, 111, 112, 117, 119 and 120 (the book, drawers, hologram, valve, trapdoor
 /// and side doors).
-const NO_STATE_HANDLERS: [(&str, u16); 22] = [
+const NO_STATE_HANDLERS: [(&str, u16); 24] = [
+    ("myst", 104),
+    ("myst", 119),
     ("myst", 198),
     ("channel", 100),
     ("channel", 101),

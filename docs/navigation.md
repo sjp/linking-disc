@@ -59,12 +59,11 @@ A few age handlers called from hotspot scripts are known to change nothing the
 walkthrough needs, and calling one does not make a hotspot an `Action`. The list is a
 table in `ld_myst` keyed by stack and handler number; each entry is checked against the
 game data and [handlers.md](handlers.md), and handlers are not assumed harmless in
-general. Myst Island 104 and 119 (the fireplace's turning movie and the library
-elevator's) change nothing either, but are left out for now: listing them adds four
-buttons to the Myst Island disc, a change left to the lowering of action hotspots.
+general.
 
 | Stack | Handlers | What they do |
 |---|---|---|
+| `myst` | 104, 119 | Play the fireplace's turning movie and the library elevator's, up or down |
 | `myst` | 198 | Run by the four hotspots that leave card 4143, the end of the dock by the marker switch, before they go to their card: if the small vault under the switch is open, turn the switch back on and shut the vault |
 | `channel` | 100, 101, 109, 119, 123, 127, 129 | Play the bridges', stair door's, hologram's and elevators' movies, release a lever, play a dry lever's sound |
 | `mechan` | 104, 105, 121, 123, 125 | Play the snake box's, staircases' and elevator's movies |
@@ -109,13 +108,13 @@ From card 4134, by the ignored test `ld-myst/tests/real_nav.rs`:
 |---|---:|
 | Cards | 309 |
 | Hotspots | 1,423 |
-| Edges | 1,000, of which 8 conditional |
+| Edges | 1,005, of which 8 conditional |
 | Reachable cards | 240 |
 | Unreachable cards | 69 |
-| `Navigation` hotspots | 992 |
+| `Navigation` hotspots | 997 |
 | `Conditional` hotspots | 25, of which 17 have no edge |
-| `Action` hotspots | 207 |
+| `Action` hotspots | 202 |
 | `Unknown` hotspots | 199, of which 133 of kind 8 |
 
 The most edges from one reachable card is 8, well under the 36 buttons of a DVD menu.
-11 action hotspots have a card change in one of their scripts.
+6 action hotspots have a card change in one of their scripts.
