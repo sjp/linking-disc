@@ -71,6 +71,7 @@ fn link() -> impl Strategy<Value = Link> {
 fn set_op() -> impl Strategy<Value = SetOp> {
     proptest::sample::select(vec![
         SetOp::Mov,
+        SetOp::Swap,
         SetOp::Add,
         SetOp::Sub,
         SetOp::Mul,
@@ -91,6 +92,8 @@ fn instruction() -> impl Strategy<Value = Instruction> {
         link().prop_map(Instruction::Link),
         any::<u8>().prop_map(Instruction::JumpTitle),
         any::<u8>().prop_map(Instruction::JumpTitlesetTitle),
+        (any::<u8>(), 0..1100u16)
+            .prop_map(|(title, chapter)| Instruction::JumpTitlesetChapter { title, chapter }),
         target().prop_map(Instruction::Jump),
         (call_target(), any::<u8>()).prop_map(|(target, resume_cell)| Instruction::Call {
             target,

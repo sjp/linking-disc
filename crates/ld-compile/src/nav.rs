@@ -22,7 +22,8 @@
 //! Links: `LinkPGCN` (kind 4) with the program chain in bytes 6–7 (15 bits), `LinkPGN`
 //! (6) with the program in byte 7 (7 bits), `LinkCN` (7) with the cell in byte 7, and
 //! the link sub-instructions (1) with their code in byte 7 bits 4–0. Jumps: `Exit` (1),
-//! `JumpTT` (2) and `JumpVTS_TT` (3) with the title in byte 5 (7 bits), and `JumpSS` (6)
+//! `JumpTT` (2) and `JumpVTS_TT` (3) with the title in byte 5 (7 bits), `JumpVTS_PTT`
+//! (5) with the title in byte 5 and the chapter in bytes 2–3 (10 bits), and `JumpSS` (6)
 //! and `CallSS` (8), whose target is in byte 5 bits 7–6: first play (0), a menu of the
 //! video manager by kind (1, kind in byte 5 bits 3–0), a menu of a titleset by kind
 //! (2; for `JumpSS` the titleset in byte 4 and its title in byte 3), or a program
@@ -307,6 +308,13 @@ pub enum Instruction {
     JumpTitle(u8),
     /// Play title `n` of the current titleset, 1 to 99 (`JumpVTS_TT`).
     JumpTitlesetTitle(u8),
+    /// Play a chapter of a title of the current titleset (`JumpVTS_PTT`).
+    JumpTitlesetChapter {
+        /// The title, 1 to 99.
+        title: u8,
+        /// The chapter, 1 to 999.
+        chapter: u16,
+    },
     /// Jump to another domain (`JumpSS`).
     Jump(Target),
     /// Call another domain, to resume at a cell of the current title later (`CallSS`).
@@ -406,6 +414,12 @@ pub enum EncodeError {
     /// has room to compare two registers.
     #[error("{command}: this instruction can only compare two registers")]
     ConstantCondition {
+        /// The command.
+        command: NavCommand,
+    },
+    /// A swap names a constant instead of a second register.
+    #[error("{command}: a swap needs two registers")]
+    SwapConstant {
         /// The command.
         command: NavCommand,
     },
@@ -639,6 +653,7 @@ impl Encoder {
             Instruction::Exit
             | Instruction::JumpTitle(_)
             | Instruction::JumpTitlesetTitle(_)
+            | Instruction::JumpTitlesetChapter { .. }
             | Instruction::Jump(_)
             | Instruction::Call { .. } => {
                 self.bytes[0] = 0x30;
@@ -652,6 +667,13 @@ impl Encoder {
                             _ => 3,
                         };
                         self.bytes[5] = title;
+                    }
+                    Instruction::JumpTitlesetChapter { title, chapter } => {
+                        self.range("title", u32::from(title), 1, 99)?;
+                        self.range("chapter", u32::from(chapter), 1, 999)?;
+                        self.bytes[1] |= 5;
+                        self.bytes[5] = title;
+                        self.put16(2, chapter);
                     }
                     Instruction::Jump(target) => {
                         self.bytes[1] |= 6;
@@ -683,6 +705,11 @@ impl Encoder {
                 }
             }
             Instruction::Set(set) => {
+                if let (SetOp::Swap, Operand::Constant(_)) = (set.op, set.operand) {
+                    return Err(EncodeError::SwapConstant {
+                        command: self.command,
+                    });
+                }
                 self.bytes[0] = 0x60 | set_code(set.op);
                 self.condition(ConditionForm::Version3)?;
                 self.bytes[3] = self.register(set.gprm)?;
@@ -695,8 +722,9 @@ impl Encoder {
     }
 }
 
-const SET_OPS: [SetOp; 9] = [
+const SET_OPS: [SetOp; 10] = [
     SetOp::Mov,
+    SetOp::Swap,
     SetOp::Add,
     SetOp::Sub,
     SetOp::Mul,
@@ -707,11 +735,12 @@ const SET_OPS: [SetOp; 9] = [
     SetOp::Xor,
 ];
 
-/// The operation's code: 1 `mov`, 3 `add` to 7 `mod`, 9 `and` to 11 `xor`. Code 2
-/// (swap) and 8 (random) are not modelled.
+/// The operation's code: 1 `mov`, 2 `swp`, 3 `add` to 7 `mod`, 9 `and` to 11 `xor`.
+/// Code 8 (random) is not modelled.
 fn set_code(op: SetOp) -> u8 {
     match op {
         SetOp::Mov => 1,
+        SetOp::Swap => 2,
         SetOp::Add => 3,
         SetOp::Sub => 4,
         SetOp::Mul => 5,
@@ -799,6 +828,10 @@ fn decode(b: [u8; COMMAND_SIZE]) -> Option<NavCommand> {
                 1 => Instruction::Exit,
                 2 => Instruction::JumpTitle(b[5]),
                 3 => Instruction::JumpTitlesetTitle(b[5]),
+                5 => Instruction::JumpTitlesetChapter {
+                    title: b[5],
+                    chapter: be16(2),
+                },
                 6 => Instruction::Jump(target()?),
                 8 => Instruction::Call {
                     target: call_target()?,
@@ -1028,8 +1061,8 @@ mod tests {
     #[test]
     fn bytes_outside_the_model_are_refused() {
         for bytes in [
-            // Swap, random.
-            [0x62, 0, 0, 0x01, 0, 0x02, 0, 0],
+            // Swap with a constant, random.
+            [0x72, 0, 0, 0x01, 0, 0x02, 0, 0],
             [0x78, 0, 0, 0x01, 0, 0x02, 0, 0],
             // A system register as an operand.
             [0x61, 0, 0, 0x01, 0, 0x88, 0, 0],

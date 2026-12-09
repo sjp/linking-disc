@@ -149,6 +149,8 @@ impl ProgramRegister {
 pub enum SetOp {
     /// Replace the register's value.
     Mov,
+    /// Exchange the values of two registers; the operand must be a register.
+    Swap,
     /// Add, stopping at `0xffff`.
     Add,
     /// Subtract, stopping at 0.
@@ -206,15 +208,20 @@ impl Set {
     }
 
     /// Runs the instruction on `gprms` as a DVD player does: results that would leave
-    /// 0 to `0xffff` stop at the end of the range.
+    /// 0 to `0xffff` stop at the end of the range. A swap with a constant sets the
+    /// register to it.
     pub fn apply(&self, gprms: &mut [u16; GPRMS as usize]) {
         let b = match self.operand {
             Operand::Gprm(g) => gprms[usize::from(g)],
             Operand::Constant(c) => c,
         };
+        if let (SetOp::Swap, Operand::Gprm(g)) = (self.op, self.operand) {
+            gprms.swap(usize::from(self.gprm), usize::from(g));
+            return;
+        }
         let a = &mut gprms[usize::from(self.gprm)];
         *a = match self.op {
-            SetOp::Mov => b,
+            SetOp::Mov | SetOp::Swap => b,
             SetOp::Add => a.saturating_add(b),
             SetOp::Sub => a.saturating_sub(b),
             SetOp::Mul => a.saturating_mul(b),
