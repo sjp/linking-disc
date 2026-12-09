@@ -19,6 +19,15 @@
 //!   needs its way there (Selenitic reachable, the ship afloat, the gears open,
 //!   Channelwood reachable).
 
+use std::collections::BTreeSet;
+
+use ld_ir::{
+    AtEnd, Checkpoints as IrCheckpoints, Condition, Effect, Kept, Life as IrLife, Restore, SceneId,
+    Variable as IrVariable, VariableId,
+};
+
+use crate::state::{BLUE_PAGES, BOOKS_GONE as GOOD_ENDING, ENDING, RED_PAGES};
+
 /// The age pages: a red and a blue one for the library and each of four ages.
 const AGE_PAGES: u32 = 10;
 /// What can be held besides an age page: nothing, the white page and the two fireplace
@@ -76,5 +85,136 @@ impl Checkpoints {
     /// The bits of the smallest code that numbers every state with its arrival point.
     pub fn bits(&self) -> u32 {
         u64::BITS - (self.with_arrival - 1).leading_zeros()
+    }
+}
+
+/// The cards a save code can put play in, by archive: where linking to each age
+/// arrives (Myst Island at the library), in the order a code numbers them, with the
+/// card its zoom out goes back to after a link, for a card that is zoomed into. Myst
+/// Island's library arrival is a close view that eight cards zoom into; after a link,
+/// its zoom out goes to card 4329, so the checkpoint is the copy zoomed into from 4329
+/// (`docs/lowering.md`, Zoom).
+pub const ARRIVAL_CARDS: [(&str, u16, Option<u16>); 6] = [
+    ("myst", 4396, Some(4329)),
+    ("stone", 2029, None),
+    ("mechan", 6122, None),
+    ("selen", 1282, None),
+    ("channel", 3137, None),
+    ("dunny", 5038, None),
+];
+
+/// The red and blue books' bits: the five age pages (bits 0 to 4), the fireplace page
+/// and "complete".
+const BOOK_PAGES: u8 = 5;
+const FIREPLACE_PAGE: u16 = 1 << 5;
+const COMPLETE: u16 = 1 << 6;
+
+/// The checkpoints of a disc lowered from `stack` with the IR `variables`: its arrival
+/// card, if it has a scene, and the progress variables. A book keeps only its five age
+/// pages: loading a code gives back the "complete" bit when all five are in, and the
+/// fireplace page with the good ending. `None` if no arrival card has a scene.
+pub(crate) fn checkpoints(
+    stack: &str,
+    scenes: &BTreeSet<SceneId>,
+    variables: &[IrVariable],
+) -> Option<IrCheckpoints> {
+    let arrivals: Vec<SceneId> = ARRIVAL_CARDS
+        .iter()
+        .filter(|(name, ..)| *name == stack)
+        .filter_map(|&(_, card, back)| {
+            let card = u32::from(card);
+            let copy = back.map(|b| SceneId(u32::from(b) << 16 | card));
+            [Some(SceneId(card)), copy]
+                .into_iter()
+                .flatten()
+                .find(|s| scenes.contains(s))
+        })
+        .collect();
+    if arrivals.is_empty() {
+        return None;
+    }
+    let has = |number: u16| {
+        let id = VariableId(number.into());
+        variables
+            .iter()
+            .any(|v| v.id == id && v.life == IrLife::Progress)
+            .then_some(id)
+    };
+    let mut kept = Vec::new();
+    let mut restore = Vec::new();
+    for book in [RED_PAGES, BLUE_PAGES].into_iter().filter_map(has) {
+        kept.push(Kept {
+            variable: book,
+            low: 0,
+            width: BOOK_PAGES,
+        });
+        restore.push(Restore {
+            when: Condition::equals(book, (1 << BOOK_PAGES) - 1),
+            effect: Effect::Add {
+                variable: book,
+                amount: COMPLETE,
+                at_end: AtEnd::Clamp,
+            },
+        });
+        if let Some(ending) = has(ENDING) {
+            restore.push(Restore {
+                when: Condition::equals(ending, GOOD_ENDING),
+                effect: Effect::Add {
+                    variable: book,
+                    amount: FIREPLACE_PAGE,
+                    at_end: AtEnd::Clamp,
+                },
+            });
+        }
+    }
+    Some(IrCheckpoints {
+        scenes: arrivals,
+        kept,
+        restore,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variable(number: u16, values: u16, life: IrLife) -> IrVariable {
+        IrVariable {
+            id: VariableId(number.into()),
+            values,
+            initial: 0,
+            life,
+        }
+    }
+
+    #[test]
+    fn myst_island_checkpoints_at_the_library() {
+        let library = SceneId(4329 << 16 | 4396);
+        let scenes: BTreeSet<SceneId> = [SceneId(4134), library, SceneId(2029)].into();
+        let variables = [
+            variable(10, 2, IrLife::Progress),
+            variable(ENDING, 5, IrLife::Progress),
+            variable(RED_PAGES, 128, IrLife::Progress),
+            variable(BLUE_PAGES, 128, IrLife::Game),
+        ];
+        let c = checkpoints("myst", &scenes, &variables).unwrap();
+        assert_eq!(c.scenes, [library]);
+        let red = VariableId(RED_PAGES.into());
+        assert_eq!(
+            c.kept,
+            [Kept {
+                variable: red,
+                low: 0,
+                width: 5
+            }]
+        );
+        assert_eq!(c.restore.len(), 2);
+        assert_eq!(c.restore[0].when, Condition::equals(red, 31));
+        assert_eq!(
+            c.restore[1].when,
+            Condition::equals(VariableId(ENDING.into()), 4)
+        );
+        assert!(checkpoints("myst", &BTreeSet::from([SceneId(4134)]), &variables).is_none());
+        assert!(checkpoints("selen", &scenes, &variables).is_none());
     }
 }

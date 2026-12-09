@@ -33,7 +33,7 @@ mod variables;
 mod variants;
 
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
-pub use checkpoints::Checkpoints;
+pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use lower::{

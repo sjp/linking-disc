@@ -18,6 +18,7 @@ use crate::actions::{
     Case, Left, When, Write, control_cases, handler_cases, puzzle_of, take_from_vault, take_page,
     vault_page,
 };
+use crate::checkpoints::checkpoints;
 use crate::handlers::{HOVER_KIND, control_handlers};
 use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
@@ -1835,11 +1836,13 @@ pub fn lower_stack_with_state<R: Read + Seek>(
         dead_ends,
         state: Some(report_state),
     };
+    let ids: BTreeSet<SceneId> = scenes.iter().map(|s| s.id).collect();
+    let checkpoints = checkpoints(&stack.name, &ids, &variables);
     let mut disc = Disc {
         scenes,
         entry: scene_id(keys[start]),
         variables,
-        checkpoints: None,
+        checkpoints,
     };
     disc.sort_by_id();
     Ok(Lowering {
