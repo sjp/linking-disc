@@ -350,9 +350,10 @@ chains, split so that none holds more than 128.
 |---|---|
 | `g0` | The program's: the scene play is in, for the dispatcher that goes back to it (`ProgramRegister::Scene`). |
 | `g1` | The program's: scratch for reading fields, compare chains and arithmetic, and the target of the native writer's jumps between titlesets (`Scratch`). |
-| `g2` | The program's: the save code being entered, or the symbol being shown (`SaveCode`). |
-| `g3`–`g12` | Game state: 10 registers, 160 bits. |
-| `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (13 registers, 208 bits). |
+| `g2` | The program's: the first word of the save code being entered, or the symbol being shown (`SaveCode`). |
+| `g3` | The program's: the rest of the save code being entered, its second word (`SaveCodeRest`). |
+| `g4`–`g12` | Game state: 9 registers, 144 bits. |
+| `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (12 registers, 192 bits). |
 
 The program's registers come first and stay where they are whatever the backend
 reserves.
@@ -394,12 +395,12 @@ they are reset).
 ([authoring.md](authoring.md)): each register's use, the bits used in each game
 register and the fields in it, and the bits used, before sharing and available in all.
 
-**Myst Island.** The lowering with state has 38 variables (6 `progress`, 18 `game`, 14
-`local`) needing 77 bits; with the local ones sharing they take 64 bits in 4 of the 10
+**Myst Island.** The lowering with state has 39 variables (6 `progress`, 19 `game`, 14
+`local`) needing 80 bits; with the local ones sharing they take 67 bits in 5 of the 9
 registers. This is printed by the ignored test `ld-compile/tests/real_registers.rs`.
 For the whole game, with the planned redesigns and the decided resets, the estimate is
 136 to 145 bits ([variables.md › Bits](variables.md#bits)): 9 or 10 registers, so
-dvdauthor's 10 are just enough and the native backend's 13 leave room.
+dvdauthor's 9 may fall short and the native backend's 12 leave room.
 
 ## Reachability checks
 

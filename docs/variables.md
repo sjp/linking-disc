@@ -455,7 +455,7 @@ Ways to gain more, if needed:
 - Selenitic's receiver card holds 34 of its 57 bits; fewer angle steps shrink the pool.
 
 Items 2 and 3 are decided: the game keeps them. Item 1 follows the planned redesigns. The register allocation
-([dvd-limits.md › Registers](dvd-limits.md#registers)) keeps `g0`–`g2` for the program,
-which leaves ten registers (160 bits) with dvdauthor and thirteen (208) with the native
-backend; it packs the IR's variables, whose ranges and lives come from
+([dvd-limits.md › Registers](dvd-limits.md#registers)) keeps `g0`–`g3` for the program
+(the scene, scratch, and two accumulators for an entered save code), which leaves nine
+registers (144 bits) with dvdauthor and twelve (192) with the native backend; it packs the IR's variables, whose ranges and lives come from
 `ld_myst::catalogue`.

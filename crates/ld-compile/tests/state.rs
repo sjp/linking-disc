@@ -309,7 +309,7 @@ fn a_scene_compiles_to_a_menu_per_look_and_chains_that_pick_one() {
         ]
     );
     // First play starts the dial at 2 and enters the hall.
-    assert_eq!(program.gprms_used, [0, 1, 2, 3]);
+    assert_eq!(program.gprms_used, [0, 1, 2, 3, 4]);
     assert!(
         matches!(program.first_play[0], Command::Set(s) if s.operand == Operand::Constant(2 << 1))
     );

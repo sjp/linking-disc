@@ -1,7 +1,7 @@
 //! Game state in the general parameter registers (GPRMs).
 //!
 //! The DVD VM has 16 registers of 16 bits, `g0`–`g15`. The authoring backend may keep
-//! some for itself ([`Limits::reserved_gprms`]); the program keeps the lowest three for
+//! some for itself ([`Limits::reserved_gprms`]); the program keeps the lowest four for
 //! its own use ([`ProgramRegister`]); the rest hold the game state. [`allocate`] gives
 //! each IR variable a [`Field`]: a run of bits in one register, as wide as its range
 //! needs, never split across two registers. The fields' [`Set`] helpers read and write
@@ -109,7 +109,7 @@ impl fmt::Display for Gprms {
     }
 }
 
-/// The registers the program keeps for itself, whatever the backend: always `g0`–`g2`,
+/// The registers the program keeps for itself, whatever the backend: always `g0`–`g3`,
 /// so that they stay put when a backend frees registers of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -120,16 +120,20 @@ pub enum ProgramRegister {
     /// native writer's jumps between titlesets. The [`Field`] helpers that need a
     /// second register use it.
     Scratch,
-    /// `g2`: the save code being entered, symbol by symbol.
+    /// `g2`: the first word of the save code being entered, symbol by symbol, or the
+    /// symbol of the code being shown.
     SaveCode,
+    /// `g3`: the rest of the save code being entered, its second word.
+    SaveCodeRest,
 }
 
 impl ProgramRegister {
     /// Every program register, in register order.
-    pub const ALL: [ProgramRegister; 3] = [
+    pub const ALL: [ProgramRegister; 4] = [
         ProgramRegister::Scene,
         ProgramRegister::Scratch,
         ProgramRegister::SaveCode,
+        ProgramRegister::SaveCodeRest,
     ];
 
     /// The register.
@@ -792,18 +796,18 @@ mod tests {
         assert_eq!(Gprms::range(0, 15).len(), 16);
         assert_eq!(Gprms::range(4, 4).with(6).with(7).to_string(), "g4, g6–g7");
         assert_eq!(Gprms::NONE.to_string(), "none");
-        assert_eq!(ProgramRegister::all().to_string(), "g0–g2");
+        assert_eq!(ProgramRegister::all().to_string(), "g0–g3");
     }
 
     #[test]
     fn the_program_and_the_backend_keep_their_registers() {
         let a = allocate(&disc(1, Vec::new()), &Limits::DVDAUTHOR).unwrap();
-        assert_eq!(a.game, Gprms::range(3, 12));
+        assert_eq!(a.game, Gprms::range(4, 12));
         assert_eq!(a.reserved, Gprms::range(13, 15));
-        assert_eq!(a.bits_available(), 160);
+        assert_eq!(a.bits_available(), 144);
         let a = allocate(&disc(1, Vec::new()), &Limits::NATIVE).unwrap();
-        assert_eq!(a.game, Gprms::range(3, 15));
-        assert_eq!(a.bits_available(), 208);
+        assert_eq!(a.game, Gprms::range(4, 15));
+        assert_eq!(a.bits_available(), 192);
     }
 
     fn mixed() -> Disc {
@@ -853,16 +857,16 @@ mod tests {
             (f.gprm, f.offset, f.width)
         };
         // Progress first, then the game's, then the local ones, which share bits.
-        assert_eq!(at(1), (3, 0, 1));
-        assert_eq!(at(6), (3, 1, 1));
-        assert_eq!(at(2), (3, 2, 9));
-        assert_eq!(at(3), (3, 11, 3));
-        assert_eq!(at(7), (4, 0, 7));
-        assert_eq!(at(4), (4, 0, 5));
-        assert_eq!(at(5), (4, 0, 5));
+        assert_eq!(at(1), (4, 0, 1));
+        assert_eq!(at(6), (4, 1, 1));
+        assert_eq!(at(2), (4, 2, 9));
+        assert_eq!(at(3), (4, 11, 3));
+        assert_eq!(at(7), (5, 0, 7));
+        assert_eq!(at(4), (5, 0, 5));
+        assert_eq!(at(5), (5, 0, 5));
         assert_eq!(a.bits_used(), 14 + 7);
         assert_eq!(a.variable_bits(), 14 + 17);
-        assert_eq!(a.state_gprms(), Gprms::range(3, 4));
+        assert_eq!(a.state_gprms(), Gprms::range(4, 5));
     }
 
     #[test]
@@ -873,15 +877,15 @@ mod tests {
         assert_eq!(
             at,
             [
-                (3, 0),
-                (3, 5),
-                (3, 10),
                 (4, 0),
                 (4, 5),
                 (4, 10),
                 (5, 0),
                 (5, 5),
-                (5, 10)
+                (5, 10),
+                (6, 0),
+                (6, 5),
+                (6, 10)
             ]
         );
     }
@@ -897,10 +901,10 @@ mod tests {
             matches!(
                 err,
                 CompileError::TooManyStateBits {
-                    variable: VariableId(10),
+                    variable: VariableId(9),
                     width: 16,
-                    gprms: 10,
-                    bits_used: 160,
+                    gprms: 9,
+                    bits_used: 144,
                 }
             ),
             "{err}"
@@ -980,9 +984,9 @@ mod tests {
             },
         ];
         let a = allocate(&d, &Limits::DVDAUTHOR).unwrap();
-        assert_eq!(field(&a, 2).gprm, 3);
-        assert_eq!(field(&a, 3).gprm, 3);
-        assert_eq!(field(&a, 1).gprm, 4);
+        assert_eq!(field(&a, 2).gprm, 4);
+        assert_eq!(field(&a, 3).gprm, 4);
+        assert_eq!(field(&a, 1).gprm, 5);
     }
 
     #[test]
@@ -999,7 +1003,7 @@ mod tests {
             v.initial = initial;
         }
         let a = allocate(&d, &Limits::DVDAUTHOR).unwrap();
-        assert_eq!(a.initialise(), [Set::constant(3, SetOp::Mov, 1 | 3 << 2)]);
+        assert_eq!(a.initialise(), [Set::constant(4, SetOp::Mov, 1 | 3 << 2)]);
     }
 
     fn costs(f: &Field) -> [usize; 5] {

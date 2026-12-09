@@ -141,7 +141,7 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         // none for itself.
         let registers = manifest(&registers_path);
         assert_eq!(registers["variables"], 0);
-        assert_eq!(registers["bits_available"], 208);
+        assert_eq!(registers["bits_available"], 192);
         assert_eq!(registers["gprms"][0]["role"], "scene");
         assert_eq!(registers["gprms"][15]["use"], "game");
 

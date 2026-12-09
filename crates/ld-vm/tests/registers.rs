@@ -90,14 +90,14 @@ fn chain(scene: u32, pre: Vec<Command>) -> Menu {
 }
 
 /// A disc of one titleset whose first play runs `first_play` and then shows menu 1,
-/// keeping game state in `gprms` (with the program's `g0`–`g2`).
+/// keeping game state in `gprms` (with the program's `g0`–`g3`).
 fn disc(first_play: Vec<Command>, menus: Vec<Menu>, gprms: &[u8]) -> CompiledDisc {
     let mut first = first_play;
     first.push(Command::JumpMenu(at(1)));
     let mut gprms_used = if gprms.is_empty() {
         Vec::new()
     } else {
-        vec![0, 1, 2]
+        vec![0, 1, 2, 3]
     };
     gprms_used.extend_from_slice(gprms);
     CompiledDisc {
@@ -288,18 +288,18 @@ fn a_button_without_a_jump_changes_the_registers_and_stays() {
             1,
             vec![button(
                 1,
-                vec![set(3, SetOp::Add, 1)],
-                set(4, SetOp::Add, 2),
+                vec![set(4, SetOp::Add, 1)],
+                set(5, SetOp::Add, 2),
             )],
         )],
-        &[3, 4],
+        &[4, 5],
     );
     let vm = Vm::new(&d);
     let start = vm.start().unwrap();
     let pressed = vm.press(start, Key::Enter).unwrap();
     assert_eq!((pressed.menu, pressed.button), (at(1), 1));
-    assert_eq!(&pressed.registers.gprms[3..5], [1, 2]);
-    // Each press counts on, until g3 and g4 stop at 0xffff.
+    assert_eq!(&pressed.registers.gprms[4..6], [1, 2]);
+    // Each press counts on, until g4 and g5 stop at 0xffff.
     let report = check(&d, &home_options());
     let overflow = |command, gprm| Finding::Overflow {
         from: Origin::Button {
@@ -309,18 +309,18 @@ fn a_button_without_a_jump_changes_the_registers_and_stays() {
         command,
         gprm,
     };
-    assert_eq!(report.findings, [overflow(1, 3), overflow(2, 4)]);
+    assert_eq!(report.findings, [overflow(1, 4), overflow(2, 5)]);
     assert_eq!(report.states, 0x10000);
     assert!(report.states < DEFAULT_MAX_STATES);
 }
 
 #[test]
 fn pre_commands_pick_a_menu_by_the_registers() {
-    // Menu 1's button flips g3 and enters chain 2, which shows menu 3 or menu 4.
+    // Menu 1's button flips g4 and enters chain 2, which shows menu 3 or menu 4.
     let pick = chain(
         2,
         vec![
-            when(3, Comparison::Eq, 1, 1),
+            when(4, Comparison::Eq, 1, 1),
             Command::JumpMenu(at(3)),
             Command::JumpMenu(at(4)),
         ],
@@ -333,7 +333,7 @@ fn pre_commands_pick_a_menu_by_the_registers() {
                 1,
                 vec![button(
                     1,
-                    vec![set(3, SetOp::Xor, 1)],
+                    vec![set(4, SetOp::Xor, 1)],
                     Command::JumpMenu(at(2)),
                 )],
             ),
@@ -341,13 +341,13 @@ fn pre_commands_pick_a_menu_by_the_registers() {
             back(2),
             back(2),
         ],
-        &[3],
+        &[4],
     );
     let vm = Vm::new(&d);
     let trace = vm.run("Enter  # up\nEnter Enter\n").unwrap();
     let menus: Vec<u32> = trace.steps.iter().map(|s| s.state.menu.menu).collect();
     assert_eq!(menus, [1, 3, 1, 4]);
-    assert_eq!(trace.last().state.registers.gprms[3], 0);
+    assert_eq!(trace.last().state.registers.gprms[4], 0);
     assert_eq!(
         trace.to_text(),
         "(first play): titleset 1 menu 1 (scene 1) button 1\n\
@@ -369,20 +369,20 @@ fn pre_commands_pick_a_menu_by_the_registers() {
 
 #[test]
 fn a_chain_may_come_back_to_itself_with_other_registers() {
-    // Chain 2 counts g3 up to 3 before it shows menu 1.
+    // Chain 2 counts g4 up to 3 before it shows menu 1.
     let count = chain(
         2,
         vec![
-            set(3, SetOp::Add, 1),
-            when(3, Comparison::Lt, 3, 1),
+            set(4, SetOp::Add, 1),
+            when(4, Comparison::Lt, 3, 1),
             Command::JumpMenu(at(2)),
             Command::JumpMenu(at(1)),
         ],
     );
-    let mut d = disc(Vec::new(), vec![home(), count], &[3]);
+    let mut d = disc(Vec::new(), vec![home(), count], &[4]);
     d.first_play = vec![Command::JumpMenu(at(2))];
     let vm = Vm::new(&d);
-    assert_eq!(vm.start().unwrap().registers.gprms[3], 3);
+    assert_eq!(vm.start().unwrap().registers.gprms[4], 3);
     assert!(check(&d, &home_options()).passed());
 
     // Without the count, the chain jumps to itself with the same registers.
@@ -407,11 +407,11 @@ fn a_chain_that_runs_past_its_end_is_reported() {
             menu(1, vec![button(1, Vec::new(), Command::JumpMenu(at(2)))]),
             chain(
                 2,
-                vec![when(3, Comparison::Eq, 1, 1), Command::JumpMenu(at(3))],
+                vec![when(4, Comparison::Eq, 1, 1), Command::JumpMenu(at(3))],
             ),
             menu(3, vec![button(1, Vec::new(), Command::JumpMenu(at(1)))]),
         ],
-        &[3],
+        &[4],
     );
     let vm = Vm::new(&d);
     let start = vm.start().unwrap();
@@ -433,37 +433,37 @@ fn a_chain_that_runs_past_its_end_is_reported() {
             },
         ]
     );
-    // With g3 at 1 the chain goes on.
-    d.first_play.insert(0, set(3, SetOp::Mov, 1));
+    // With g4 at 1 the chain goes on.
+    d.first_play.insert(0, set(4, SetOp::Mov, 1));
     assert!(check(&d, &Options::default()).passed());
 }
 
 #[test]
 fn reads_of_registers_the_program_never_wrote_are_reported() {
-    // g1 is scratch, so not written at the start; g3 holds game state, which starts
-    // at 0 by design; g7 is not one of the program's registers.
+    // g1 is scratch, so not written at the start; g4 holds game state, which starts
+    // at 0 by design; g8 is not one of the program's registers.
     let d = disc(
         vec![
-            set_from(4, SetOp::Mov, 3),
-            set(1, SetOp::Add, 1),
-            set_from(4, SetOp::Mov, 1),
-            when(7, Comparison::Eq, 0, 0),
-            set(5, SetOp::Mov, 1),
-            set_from(5, SetOp::Swap, 6),
-            set_from(4, SetOp::Add, 6),
+            set_from(5, SetOp::Mov, 4),
+            set(2, SetOp::Add, 1),
+            set_from(5, SetOp::Mov, 2),
+            when(8, Comparison::Eq, 0, 0),
+            set(6, SetOp::Mov, 1),
+            set_from(6, SetOp::Swap, 7),
+            set_from(5, SetOp::Add, 7),
         ],
         vec![home()],
-        &[3, 4, 5],
+        &[4, 5, 6],
     );
     let read = |command, gprm| Finding::UnwrittenRead {
         from: Origin::FirstPlay,
         command,
         gprm,
     };
-    // The swap reads g6 and makes it written.
+    // The swap reads g7 and makes it written.
     assert_eq!(
         check(&d, &home_options()).findings,
-        [read(2, 1), read(4, 7), read(6, 6)]
+        [read(2, 2), read(4, 8), read(6, 7)]
     );
 }
 
@@ -476,16 +476,16 @@ fn arithmetic_that_leaves_the_range_is_reported() {
             vec![button(
                 1,
                 vec![
-                    set(3, SetOp::Sub, 1),
-                    set(4, SetOp::Mov, 0x8000),
-                    set(4, SetOp::Mul, 2),
-                    set(5, SetOp::Div, 1),
-                    set(5, SetOp::Mod, 0),
+                    set(4, SetOp::Sub, 1),
+                    set(5, SetOp::Mov, 0x8000),
+                    set(5, SetOp::Mul, 2),
+                    set(6, SetOp::Div, 1),
+                    set(6, SetOp::Mod, 0),
                 ],
                 Command::JumpMenu(at(1)),
             )],
         )],
-        &[3, 4, 5],
+        &[4, 5, 6],
     );
     let overflow = |command, gprm| Finding::Overflow {
         from: Origin::Button {
@@ -497,17 +497,17 @@ fn arithmetic_that_leaves_the_range_is_reported() {
     };
     assert_eq!(
         check(&d, &home_options()).findings,
-        [overflow(1, 3), overflow(3, 4), overflow(5, 5)]
+        [overflow(1, 4), overflow(3, 5), overflow(5, 6)]
     );
 }
 
 #[test]
 fn the_exploration_stops_at_its_bound() {
-    // Each press adds 1 to g3, so every press reaches a new state.
+    // Each press adds 1 to g4, so every press reaches a new state.
     let d = disc(
         Vec::new(),
-        vec![menu(1, vec![button(1, Vec::new(), set(3, SetOp::Add, 1))])],
-        &[3],
+        vec![menu(1, vec![button(1, Vec::new(), set(4, SetOp::Add, 1))])],
+        &[4],
     );
     let options = Options {
         max_states: 10,
