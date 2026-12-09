@@ -6,7 +6,7 @@
 use crate::lower::{lower, native_menu};
 use crate::nav::{Instruction, Link, NavCommand, Target};
 use crate::program::{Command, Menu, MenuRef};
-use crate::registers::{Gprms, Operand, Set, SetOp};
+use crate::registers::{Gprms, Operand, ProgramRegister, Set, SetOp};
 
 /// The authoring backend a disc is compiled for, which decides how its navigation
 /// commands are laid out and so how many each program chain holds.
@@ -79,12 +79,12 @@ impl Default for Limits {
 /// goes through the video manager, because the VM cannot jump from one titleset's menus
 /// straight to another's, nor from outside a titleset to any of its menus but the
 /// entry ones. With dvdauthor's jumppad that is one register set for the target, one
-/// for the chapter, and one `JumpSS`. The native writer sets `g0` to the target and
+/// for the chapter, and one `JumpSS`. The native writer sets `g1` to the target and
 /// links to its titleset's dispatcher in one instruction, or, from first play, sets
-/// `g0` and jumps to the target titleset's dispatcher.
+/// `g1` and jumps to the target titleset's dispatcher.
 fn jump(to: MenuRef, titleset: Option<u32>, authoring: Authoring) -> Vec<NavCommand> {
     let set = Set {
-        gprm: 0,
+        gprm: ProgramRegister::Scratch.gprm(),
         op: SetOp::Mov,
         operand: Operand::Constant(0),
     };

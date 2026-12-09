@@ -114,11 +114,11 @@ impl fmt::Display for Gprms {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProgramRegister {
-    /// `g0`: the scene play is in, for the dispatcher that goes back to it, and for
-    /// jumps between titlesets.
+    /// `g0`: the scene play is in, for the dispatcher that goes back to it.
     Scene,
-    /// `g1`: scratch for reading fields, compare chains and arithmetic. The
-    /// [`Field`] helpers that need a second register use it.
+    /// `g1`: scratch for reading fields, compare chains and arithmetic, and for the
+    /// native writer's jumps between titlesets. The [`Field`] helpers that need a
+    /// second register use it.
     Scratch,
     /// `g2`: the save code being entered, symbol by symbol.
     SaveCode,

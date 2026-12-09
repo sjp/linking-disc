@@ -120,17 +120,20 @@ menu (the Menu key) and the video manager's title menu (the Title key) follow, a
 dvdauthor, and each titleset has one placeholder title that plays its VOB and calls the
 root menu. A jump within a titleset is one `LinkPGCN`.
 
-A jump to another titleset goes through dispatchers on `g0` (the program's scene
+A jump to another titleset goes through dispatchers on `g1` (the program's scratch
 register, [dvd-limits.md](dvd-limits.md#registers)), which holds the number of the
 target menu: every menu of the disc counted from 1 in order (`ld_dvd::menu_number`).
+A jump is the last thing its commands do, so nothing else needs the scratch register
+then, and the scene register `g0` keeps the scene play was in across the jump, for the
+pause menu's *Resume*.
 
-- From a titleset, one set-and-link sets `g0` and links to the titleset's *way out*, a
+- From a titleset, one set-and-link sets `g1` and links to the titleset's *way out*, a
   chain after the root menu that jumps to the video manager's dispatcher (`JumpSS` to a
   video manager chain by number). A button's command is that one instruction.
-- The video manager's dispatcher, after the title menu, compares `g0` with the last
-  menu of each titleset in turn (`if g0 > last goto` past a `JumpSS`, since a jump
+- The video manager's dispatcher, after the title menu, compares `g1` with the last
+  menu of each titleset in turn (`if g1 > last goto` past a `JumpSS`, since a jump
   compares only two registers) and jumps to the target titleset's chapter menu.
-- From first play or the title menu, `g0` is set and the jump goes straight to the
+- From first play or the title menu, `g1` is set and the jump goes straight to the
   target titleset's chapter menu: two instructions.
 - A titleset's chapter menu (`DISPATCH_ENTRY`, which no remote key calls) is its
   dispatcher, after the way out: one conditional `LinkPGCN` per menu that a jump from

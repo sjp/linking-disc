@@ -212,7 +212,7 @@ pub const NATIVE_STAGE: &str = "author";
 /// Bumped whenever the natively authored `VIDEO_TS` changes for the same inputs for a
 /// reason the cache key does not otherwise see, such as a change to the muxer or the
 /// IFO writer.
-const NATIVE_STAGE_VERSION: u32 = 1;
+const NATIVE_STAGE_VERSION: u32 = 2;
 
 /// Authors natively, without dvdauthor or spumux ([`author_native`]): the pinned
 /// `ffmpeg` only encodes the one AC-3 frame of silence every VOB holds, in a stage of

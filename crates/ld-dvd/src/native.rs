@@ -25,18 +25,20 @@
 //!
 //! A jump to a menu of the same titleset is one `LinkPGCN`. The VM reaches another
 //! titleset's menus only through the entries of its menu domain, so a jump to another
-//! domain goes through dispatchers on `g0` ([`ProgramRegister::Scene`]), which holds
+//! domain goes through dispatchers on `g1` ([`ProgramRegister::Scratch`]), which holds
 //! the number of the target menu, counting every menu of the disc from 1 in order
-//! ([`menu_number`]):
+//! ([`menu_number`]). The jump is the last thing its commands do, so the scratch
+//! register is free; the program's scene register, `g0`, keeps the scene play was in
+//! across the jump, for the pause menu to go back to:
 //!
-//! - From a titleset, one set-and-link sets `g0` and links to the titleset's way out,
+//! - From a titleset, one set-and-link sets `g1` and links to the titleset's way out,
 //!   a chain that jumps to the video manager's dispatcher. That dispatcher finds the
-//!   target's titleset from `g0`, comparing it with the last menu of each titleset in
+//!   target's titleset from `g1`, comparing it with the last menu of each titleset in
 //!   turn, and jumps to that titleset's chapter menu ([`DISPATCH_ENTRY`]).
-//! - From first play or the title menu, `g0` is set and the jump goes straight to the
+//! - From first play or the title menu, `g1` is set and the jump goes straight to the
 //!   target titleset's chapter menu.
 //! - A titleset's chapter menu is its dispatcher, which links to the menu whose number
-//!   `g0` holds, comparing it with each menu that a jump from elsewhere leads to.
+//!   `g1` holds, comparing it with each menu that a jump from elsewhere leads to.
 //!
 //! Each dispatcher only has the cases that some jump needs, the last without a
 //! comparison, and is split over as many chains as its commands need, each linking to
@@ -61,7 +63,7 @@ use crate::ifo::{
 pub const DISPATCH_ENTRY: MenuKind = MenuKind::Chapter;
 
 /// The register the dispatchers read: the number of the menu a jump goes to.
-const SCENE: u8 = ProgramRegister::Scene.gprm();
+const TARGET: u8 = ProgramRegister::Scratch.gprm();
 
 /// Where a VOB puts its pieces, as its muxer reports them: the program chain that
 /// plays it plays it whole, as one cell.
@@ -121,7 +123,7 @@ pub enum NativeError {
     BadVob(String),
 }
 
-/// The number `g0` holds for the menu `at` of `program` when a jump goes there: every
+/// The number `g1` holds for the menu `at` of `program` when a jump goes there: every
 /// menu of the disc counted from 1, titleset by titleset and menu by menu. `None` if
 /// the menu does not exist or its number does not fit in a register.
 pub fn menu_number(program: &CompiledDisc, at: MenuRef) -> Option<u16> {
@@ -320,9 +322,9 @@ fn dispatch_target(t: u32) -> Target {
     }
 }
 
-/// The chains of a dispatcher on `g0`, numbered from `first`, the first of them the
-/// entry `entry`. The cases are tried in order: each case's instruction runs if `g0`
-/// compares so with its number, except the last's, which runs whatever `g0` holds. An
+/// The chains of a dispatcher on `g1`, numbered from `first`, the first of them the
+/// entry `entry`. The cases are tried in order: each case's instruction runs if `g1`
+/// compares so with its number, except the last's, which runs whatever `g1` holds. An
 /// instruction that cannot compare with a constant is skipped with a `Goto` when the
 /// comparison fails. Each chain but the last ends with a link to the next.
 fn dispatcher(
@@ -349,12 +351,12 @@ fn dispatcher(
         if last {
             chain.push(instruction.into());
         } else if direct {
-            chain.push(NavCommand::when(SCENE, compare, number, instruction));
+            chain.push(NavCommand::when(TARGET, compare, number, instruction));
         } else {
             // The line after the instruction, counted from 1.
             let after = u8::try_from(chain.len() + 3).expect("a chain holds at most 128");
             chain.push(NavCommand::when(
-                SCENE,
+                TARGET,
                 negate(compare),
                 number,
                 Instruction::Goto(after),
@@ -476,7 +478,7 @@ impl<'a> Lowering<'a> {
         Ok(lowering)
     }
 
-    /// The number `g0` holds for the menu `at`, which exists.
+    /// The number `g1` holds for the menu `at`, which exists.
     fn number(&self, at: MenuRef) -> u16 {
         let number = self.first[at.titleset as usize] + at.menu - 1;
         u16::try_from(number).expect("at most 65,535 menus")
@@ -488,10 +490,10 @@ impl<'a> Lowering<'a> {
         u16::try_from(number).expect("at most 65,535 menus")
     }
 
-    /// Sets `g0` to the number of the menu `to`.
-    fn set_scene(&self, to: MenuRef) -> Set {
+    /// Sets `g1` to the number of the menu `to`.
+    fn set_target(&self, to: MenuRef) -> Set {
         Set {
-            gprm: SCENE,
+            gprm: TARGET,
             op: SetOp::Mov,
             operand: Operand::Constant(self.number(to)),
         }
@@ -513,14 +515,14 @@ impl<'a> Lowering<'a> {
                 let way_out = menus + usize::from(self.program.remote.menu.is_some()) + 1;
                 vec![
                     Instruction::SetLink {
-                        set: self.set_scene(to),
+                        set: self.set_target(to),
                         link: Link::Pgc(pgc_number(way_out)),
                     }
                     .into(),
                 ]
             }
             RunsIn::Manager => vec![
-                Instruction::Set(self.set_scene(to)).into(),
+                Instruction::Set(self.set_target(to)).into(),
                 Instruction::Jump(dispatch_target(to.titleset)).into(),
             ],
         }

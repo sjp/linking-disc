@@ -45,9 +45,9 @@ fn link(menu: u16) -> NavCommand {
     Instruction::Link(Link::Pgc(menu)).into()
 }
 
-fn scene(number: u16) -> Set {
+fn target(number: u16) -> Set {
     Set {
-        gprm: 0,
+        gprm: 1,
         op: SetOp::Mov,
         operand: Operand::Constant(number),
     }
@@ -56,7 +56,7 @@ fn scene(number: u16) -> Set {
 /// The commands that jump from the video manager to menu `number` of `titleset`.
 fn from_manager(number: u16, titleset: u8) -> Vec<NavCommand> {
     vec![
-        Instruction::Set(scene(number)).into(),
+        Instruction::Set(target(number)).into(),
         Instruction::Jump(Target::TitlesetMenu {
             titleset,
             title: 1,
@@ -310,11 +310,11 @@ fn jumps_between_titlesets_go_through_the_dispatchers() {
     assert_eq!(menu_number(&program, at(2, 2)), Some(5));
     assert_eq!(menu_number(&program, at(2, 3)), None);
 
-    // A button to the other titleset sets g0 and links to the titleset's way out,
+    // A button to the other titleset sets g1 and links to the titleset's way out,
     // after its 3 menus and the root.
     let way_out = |number, pgc| -> NavCommand {
         Instruction::SetLink {
-            set: scene(number),
+            set: target(number),
             link: Link::Pgc(pgc),
         }
         .into()
@@ -333,7 +333,7 @@ fn jumps_between_titlesets_go_through_the_dispatchers() {
             Some(DISPATCH_ENTRY),
             vec![
                 NavCommand::when(
-                    0,
+                    1,
                     Compare::Eq,
                     Operand::Constant(1),
                     Instruction::Link(Link::Pgc(1))
@@ -357,7 +357,7 @@ fn jumps_between_titlesets_go_through_the_dispatchers() {
             Some(DISPATCH_ENTRY),
             vec![
                 NavCommand::when(
-                    0,
+                    1,
                     Compare::Eq,
                     Operand::Constant(4),
                     Instruction::Link(Link::Pgc(1))
@@ -381,7 +381,7 @@ fn jumps_between_titlesets_go_through_the_dispatchers() {
         Pgc::commands(
             None,
             vec![
-                NavCommand::when(0, Compare::Gt, Operand::Constant(3), Instruction::Goto(3)),
+                NavCommand::when(1, Compare::Gt, Operand::Constant(3), Instruction::Goto(3)),
                 jump(1),
                 jump(2),
             ]

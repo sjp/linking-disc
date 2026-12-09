@@ -52,7 +52,7 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
   with `g13`, and button commands that do not fit in one instruction pass the button
   number in `g15`. `--allgprm` turns jumppad off, and the program needs jumppad
   (below), so `g0`–`g12` are what is left for game state. The native writer's
-  dispatcher uses the program's own `g0`, so it reserves none.
+  dispatcher uses the program's own scratch register `g1`, so it reserves none.
 - **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
   libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
   chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
@@ -167,7 +167,8 @@ titleset it can only reach the titleset's entry menus, not a menu by number
 ([jumps and calls][jmp]). A jump to another titleset's menu therefore goes through the
 video manager and an entry menu of the target titleset, which dispatch on registers.
 dvdauthor's jumppad does this with `g13`–`g15` and the root menu. The native writer
-does it with the program's `g0`, set to the number of the target menu, and the
+does it with the program's scratch register `g1`, set to the number of the target
+menu, and the
 titleset's chapter menu ([authoring.md](authoring.md#the-native-ifo-writer)).
 
 ### Navigation commands
@@ -214,8 +215,8 @@ with each jump as the backend makes it:
   (`LinkPGCN`); any other jump is three (set `g15`, set `g14`, `JumpSS` to the video
   manager's title menu);
 - with `Limits::NATIVE`, a jump to a menu of the same titleset is one `LinkPGCN`; a jump
-  to another titleset's menu is one set-and-link (`g0` set to the target and a link to
-  the titleset's dispatcher) from a titleset, and two instructions (set `g0`, `JumpSS`
+  to another titleset's menu is one set-and-link (`g1` set to the target and a link to
+  the titleset's dispatcher) from a titleset, and two instructions (set `g1`, `JumpSS`
   to the target titleset's dispatcher) from first play or the video manager.
 
 As dvdauthor writes them, a menu's program chain holds one instruction to select the
@@ -245,8 +246,8 @@ chains, split so that none holds more than 128.
 
 | Registers | Use |
 |---|---|
-| `g0` | The program's: the scene play is in, for the dispatcher that goes back to it and for jumps between titlesets (`ProgramRegister::Scene`). |
-| `g1` | The program's: scratch for reading fields, compare chains and arithmetic (`Scratch`). |
+| `g0` | The program's: the scene play is in, for the dispatcher that goes back to it (`ProgramRegister::Scene`). |
+| `g1` | The program's: scratch for reading fields, compare chains and arithmetic, and the target of the native writer's jumps between titlesets (`Scratch`). |
 | `g2` | The program's: the save code being entered (`SaveCode`). |
 | `g3`–`g12` | Game state: 10 registers, 160 bits. |
 | `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (13 registers, 208 bits). |
