@@ -11,44 +11,12 @@ use ld_compile::show_code::{NEXT, PAUSE, RESUME, symbol_screen};
 use ld_compile::{
     AdjacencyOverrides, Allocation, CompiledDisc, Limits, Menu, ProgramRegister, allocate, compile,
 };
-use ld_ir::{
-    AtEnd, Checkpoints, Condition, Disc, Effect, Kept, Life, MediaRef, Region, Restore, SceneId,
-    VariableId, VideoStandard,
-};
-use ld_testkit::state::{DIAL, FLAGS, LEVER, stateful_disc};
+use ld_ir::{Disc, Life, MediaRef, SceneId, VariableId, VideoStandard};
+use ld_testkit::state::checkpointed_disc;
 use ld_vm::{FindingKind, Key, Options, State, Vm, check};
 
-/// The synthetic disc with the lever, the dial and the flags kept by save codes (the
-/// flags' upper two bits only, the lowest given back when both are set), and two
-/// checkpoints: the hall, which a code shown in the hall or the dial room names, and
-/// the stair.
 fn disc() -> Disc {
-    let mut disc = stateful_disc();
-    for v in &mut disc.variables {
-        if [LEVER, DIAL, FLAGS].contains(&v.id) {
-            v.life = Life::Progress;
-        }
-    }
-    disc.checkpoints = Some(Checkpoints {
-        scenes: vec![SceneId(10), SceneId(30)],
-        kept: vec![Kept {
-            variable: FLAGS,
-            low: 1,
-            width: 2,
-        }],
-        restore: vec![Restore {
-            when: Condition::equals(FLAGS, 6),
-            effect: Effect::Add {
-                variable: FLAGS,
-                amount: 1,
-                at_end: AtEnd::Clamp,
-            },
-        }],
-        regions: vec![Region {
-            checkpoint: SceneId(10),
-            scenes: vec![SceneId(10), SceneId(20)],
-        }],
-    });
+    let disc = checkpointed_disc();
     disc.validate().unwrap();
     disc
 }
@@ -83,12 +51,21 @@ fn all_limits() -> Vec<Limits> {
     all
 }
 
-/// Every state the machine reaches from first play with any keys.
+/// Every state the machine reaches from first play with any keys, but for typing a
+/// save code: the keypad's states are reached, but not left (`enter_code.rs` types
+/// every code).
 fn reachable(vm: &Vm<'_>) -> BTreeSet<State> {
     let start = vm.start().unwrap();
     let mut seen = BTreeSet::from([start]);
     let mut queue = VecDeque::from([start]);
+    let keypad = |state: &State| {
+        let scene = vm.disc().menu(state.menu).unwrap().scene;
+        (0..=SceneId::SAVE_CODE_SYMBOLS).any(|t| SceneId::keypad(t) == scene)
+    };
     while let Some(state) = queue.pop_front() {
+        if keypad(&state) {
+            continue;
+        }
         for key in Key::ALL {
             let next = vm.press(state, key).unwrap();
             if seen.insert(next) {
@@ -240,7 +217,10 @@ fn the_checks_pass_with_the_save_code_s_screens() {
             .menus()
             .filter(|(_, m)| symbol_of(m, &table).is_some())
             .count();
-        assert_eq!(screens + 2, program.screens.len(), "{limits:?}");
+        // With the title and pause menus, a keypad for each number of symbols typed
+        // and the "code not recognised" screen.
+        let others = 2 + codes.len() + 1 + 1;
+        assert_eq!(screens + others, program.screens.len(), "{limits:?}");
         for (at, n) in program.command_counts(limits.authoring) {
             assert!(n <= limits.commands_per_pgc, "{at}: {n}");
         }

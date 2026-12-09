@@ -23,7 +23,7 @@ pub const LOCAL: u32 = 0;
 pub const ENTER: u32 = u32::MAX;
 
 /// A jump to the scene's own menu `menu`, counted from 1.
-fn local(menu: usize) -> Command {
+pub(crate) fn local(menu: usize) -> Command {
     Command::JumpMenu(MenuRef {
         titleset: LOCAL,
         menu: u32::try_from(menu).expect("a scene has few menus"),
@@ -203,7 +203,17 @@ impl<'a> SceneMenus<'a> {
         menus: Vec<Menu>,
         commands: Vec<Command>,
     ) -> Result<Self, CompileError> {
-        let mut built = SceneMenus {
+        let mut built = Self::chains(scene, disc, limits, menus);
+        built.entry = built.chain(commands)?;
+        built.resume = built.entry;
+        Ok(built)
+    }
+
+    /// The menus of a scene of the disc's own: `menus`, already built, to which the
+    /// caller adds chains ([`chain`](Self::chain)) and sets the
+    /// [`entry`](Self::entry) and [`resume`](Self::resume) menus, menu 1 until then.
+    pub fn chains(scene: &'a Scene, disc: &'a Disc, limits: &'a Limits, menus: Vec<Menu>) -> Self {
+        SceneMenus {
             scene,
             disc,
             code: None,
@@ -212,10 +222,7 @@ impl<'a> SceneMenus<'a> {
             entry: 1,
             resume: 1,
             looks: Vec::new(),
-        };
-        built.entry = built.chain(commands)?;
-        built.resume = built.entry;
-        Ok(built)
+        }
     }
 
     fn pgc(&self) -> Pgc {

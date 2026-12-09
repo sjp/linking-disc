@@ -16,6 +16,10 @@ use thiserror::Error;
 
 use crate::adjacency::{AdjacencyOverrides, LayoutError, SceneOverrides, layout_disc, layout_with};
 use crate::code::Code;
+use crate::enter_code::{
+    Loader, MAX_SYMBOLS, keypad_commands, keypad_overrides, keypad_scenes, loader_scene,
+    rejected_scene,
+};
 use crate::limits::{Authoring, Limits, instructions, menu_commands};
 use crate::registers::{GPRMS, ProgramRegister, Set, SetOp, allocate};
 use crate::remote::{NEW_GAME, Resumable, ScreenStill, dispatchers, screens};
@@ -353,6 +357,15 @@ pub enum CompileError {
     /// The disc's checkpoints cannot be made into save codes.
     #[error(transparent)]
     SaveCodes(#[from] crate::savecode::LayoutError),
+    /// The disc's save codes are longer than the registers that hold a code being
+    /// entered can take.
+    #[error("save codes of {symbols} symbols; at most {max} can be entered")]
+    SaveCodeTooLong {
+        /// The symbols of a code.
+        symbols: usize,
+        /// The most that can be entered.
+        max: usize,
+    },
     /// A scene's still has no pixels.
     #[error("{scene}: {source}")]
     EmptyStill {
@@ -415,12 +428,28 @@ pub fn compile(
         None => (Vec::new(), Vec::new()),
     };
     let mut symbols: Vec<(Scene, Vec<Scene>)> = Vec::new();
+    // The keypads, the "code not recognised" screen, and the scene of the loader's
+    // chains.
+    let mut entering: Vec<Scene> = Vec::new();
     if let Some(codes) = &codes {
+        if codes.len() > MAX_SYMBOLS {
+            return Err(CompileError::SaveCodeTooLong {
+                symbols: codes.len(),
+                max: MAX_SYMBOLS,
+            });
+        }
         for (position, screens) in symbol_screens(codes).into_iter().enumerate() {
             let (scenes, stills): (Vec<Scene>, Vec<ScreenStill>) = screens.into_iter().unzip();
             screen_stills.extend(stills);
             symbols.push((chain_scene(position), scenes));
         }
+        let (scenes, stills): (Vec<Scene>, Vec<ScreenStill>) = keypad_scenes(codes)
+            .into_iter()
+            .chain([rejected_scene()])
+            .unzip();
+        screen_stills.extend(stills);
+        entering.extend(scenes);
+        entering.push(loader_scene());
     }
     let mut scenes = Vec::new();
     for (scene, n) in disc.scenes.iter().zip(1usize..) {
@@ -501,6 +530,35 @@ pub fn compile(
                 symbols_of.chain(position),
             )?);
         }
+        // The keypads, each button's commands before its move, the "code not
+        // recognised" screen, and the loader.
+        let (loader, screens) = entering.split_last().expect("the loader's scene");
+        for scene in screens {
+            let typed = (0..=codes.len()).find(|&t| SceneId::keypad(t) == scene.id);
+            let overrides = match typed {
+                Some(_) => keypad_overrides(),
+                None => first_selected(scene),
+            };
+            let mut menus = screen_menus_with(scene, disc, code, limits, standard, &overrides)?;
+            if let Some(typed) = typed {
+                for b in &mut menus.menus[0].buttons {
+                    let commands = keypad_commands(typed, codes.len(), b.source);
+                    b.before.splice(0..0, commands);
+                }
+            }
+            scenes.push(menus);
+        }
+        let mut menus = SceneMenus::chains(loader, disc, limits, Vec::new());
+        let first = Loader {
+            disc,
+            codes,
+            allocation,
+            code: code.expect("a disc with save codes has state"),
+        }
+        .build(&mut menus)?;
+        menus.entry = first;
+        menus.resume = first;
+        scenes.push(menus);
     }
     let remote = !screen_scenes.is_empty();
     let scene_groups = disc.scenes.len();
@@ -684,18 +742,37 @@ fn screen_menus<'a>(
     limits: &'a Limits,
     standard: VideoStandard,
 ) -> Result<SceneMenus<'a>, CompileError> {
+    let first = first_selected(scene);
+    screen_menus_with(scene, disc, code, limits, standard, &first)
+}
+
+/// The overrides that select a screen's first item on entry.
+fn first_selected(scene: &Scene) -> SceneOverrides {
+    SceneOverrides {
+        default: Some(scene.buttons[0].id),
+        ..SceneOverrides::default()
+    }
+}
+
+/// The menus of the screen `scene` of `disc`, laid out with `overrides`.
+fn screen_menus_with<'a>(
+    scene: &'a Scene,
+    disc: &'a Disc,
+    code: Option<Code<'a>>,
+    limits: &'a Limits,
+    standard: VideoStandard,
+    overrides: &SceneOverrides,
+) -> Result<SceneMenus<'a>, CompileError> {
     let geometry = FrameGeometry::new(scene.source_size, standard).map_err(|source| {
         CompileError::EmptyStill {
             scene: scene.id,
             source,
         }
     })?;
-    let first = SceneOverrides {
-        default: Some(scene.buttons[0].id),
-        ..SceneOverrides::default()
-    };
-    let layout = layout_with(scene, &first)?;
-    SceneMenus::build(scene, disc, code, limits, &layout, &first, &geometry, None)
+    let layout = layout_with(scene, overrides)?;
+    SceneMenus::build(
+        scene, disc, code, limits, &layout, overrides, &geometry, None,
+    )
 }
 
 /// `command` with its provisional jump made real, for a scene whose menus start at

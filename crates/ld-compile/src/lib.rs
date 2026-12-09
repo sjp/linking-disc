@@ -23,6 +23,7 @@
 
 mod adjacency;
 mod code;
+pub mod enter_code;
 mod limits;
 pub mod lower;
 pub mod nav;
