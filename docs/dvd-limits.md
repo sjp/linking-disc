@@ -303,30 +303,63 @@ dvdauthor's 10 are just enough and the native backend's 13 leave room.
 `ld-vm` runs the menu program as a player would, one remote key at a time, before any
 backend sees it. It runs the backend-neutral program, so its checks are the same under
 `Limits::DVDAUTHOR` and `Limits::NATIVE`: how a backend realises a jump (jumppad or the
-native dispatchers) is checked by the backend's own tests. Entering a menu runs its pre commands, and a jump among them is taken
-before the menu is shown; otherwise the still is shown with the default button
-selected. Stills never end, so post commands never run. On a menu without buttons only
-Title, Menu and Return do anything. Registers are not modelled yet: register sets
-change nothing and compare-and-skip blocks are never run, so a program with state is
-followed as if every test failed.
+native dispatchers) is checked by the backend's own tests.
 
-`check` explores every (menu, selected button) state breadth first from first play,
-trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order, and reports:
+The machine's state is the menu shown, the selected button and the 16 general
+parameter registers. Every register is 0 when the disc is inserted, as the DVD-Video
+specification starts general parameters, and first play gives the rest their initial
+values. A list of commands runs in order until a jump leaves the program chain:
+
+- register arithmetic is that of `Set::apply` (`ld_compile::nav`, shared with the IFO
+  writer): 16-bit unsigned values that stop at the ends of the range (an add or a
+  multiply past `0xffff` gives `0xffff`, a subtract below 0 gives 0), division
+  rounding down, and division or remainder by 0 giving `0xffff`;
+- a compare-and-skip block compares a register with a constant and, if the comparison
+  fails, skips the commands it guards (as many as are left, if fewer);
+- a list that ends without a jump leaves the menu shown with the registers it changed;
+  a chain of commands only (a menu with no still) that does so has nothing to show.
+
+Entering a menu runs its pre commands, and a jump among them is taken before the menu
+is shown; otherwise the still is shown with the default button selected. A chain may
+jump back to itself with other values in the registers; only the same menu with the
+same registers is a loop. Stills never end, so post commands never run. On a menu
+without buttons only Title, Menu and Return do anything.
+
+`check` explores every (menu, selected button, registers) state breadth first from
+first play, trying Up, Down, Left, Right, Enter, Title, Menu and Return in that order.
+It only visits register values the program produces, up to a bound (a million states
+by default), and reports:
 
 | Finding | Meaning |
 |---|---|
 | `no_start` | First play shows no menu. |
 | `dangling_command` | A command (first play, a remote key, pre, post or a button) jumps to a menu that does not exist. |
 | `missing_button` | A default button or an arrow key selects a button the menu does not have. |
-| `jump_loop` | The pre commands of menus jump round in a circle, so none is shown. |
-| `unreachable_menu` | No key sequence from first play shows the menu. |
+| `jump_loop` | The pre commands of menus jump round in a circle, registers and all, so none is shown. |
+| `unreachable_menu` | No key sequence from first play shows (or, for a chain of commands only, enters) the menu, nor any other menu of its scene. |
+| `unused_menu` | As `unreachable_menu`, but other menus of the scene are shown: a look or a chain of commands the compiler made for a state no play gives. |
 | `unreachable_button` | The arrow keys cannot select the button starting from the default one. |
 | `no_way_out` | No button the arrow keys can select leads to another menu; only the remote's Title and Menu keys leave. |
+| `runs_past_end` | A chain of commands only runs past its end without a jump. |
+| `unwritten_read` | A command reads a register the program has not written (a program register such as scratch, or one the program does not use); the registers holding game state start at 0 by design. |
+| `overflow` | Register arithmetic stops at an end of the range or divides by 0; the compiled program never means to. |
+| `state_bound` | The exploration stopped at its bound, so states may be missing. |
 
 Menus of scenes listed as end screens may have no way out. Each kind can be allowed,
 which reports its findings apart without failing the checks. The report also gives the
-shortest key sequence to each menu, as JSON or as one line per menu
+shortest key sequence to each menu, ending with the registers it leaves (for a program
+that uses any), as JSON or as one line per menu
 (`titleset 2 menu 2 (scene 40): Right Enter Enter`), for trying the disc on a player.
+Where a scene has several looks, the line names the variant by the start of its
+still's hash and the IR buttons shown
+(`titleset 1 menu 2 (scene 10, still 0b0b0b0b0b0b, buttons 0 1 2): Left Enter`).
+
+`Vm::run` replays a script of key names (separated by white space, `#` starting a
+comment) from first play and returns the trace of states, for scripted walkthroughs.
+`ld-vm/tests/state.rs` plays the synthetic disc with state against the IR's own
+semantics from every state play reaches, and scripts the lever that opens its dial
+room; `ld-vm/tests/registers.rs` checks every command against values worked out by
+hand.
 
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
 3,822, compiled under `Limits::NATIVE` into 20 titlesets.

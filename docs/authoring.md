@@ -245,12 +245,13 @@ the same key and the same bytes, and a second run is a cache hit.
 `linking-disc/tests/parity.rs` builds the synthetic test disc with both backends in
 both standards, each compiled under its own limits, and plays the images in libdvdnav
 6.1.1 through a small C program (`tests/dvdnav/replay.c`). `ld-vm` explores each
-program from first play; from every state it reaches (a menu and its selected button)
-every key of the remote is pressed, replaying the key sequence from first play each
-time. At every step both images show the menu and the button `ld-vm` shows, the NAV
-pack's highlight information gives every button the program's rectangle and
-neighbours, and libdvdread prints no `CHECK_VALUE` warning. Between the backends, each
-scene's menu has the same highlight and select colours, resolved through each program
+program from first play; from every state it reaches (a menu, its selected button and
+the registers) every key of the remote is pressed, replaying the key sequence from
+first play each time. At every step both images show the menu and the button `ld-vm`
+shows, the NAV pack's highlight information gives every button the program's rectangle
+and neighbours, and libdvdread prints no `CHECK_VALUE` warning. Between the backends,
+each look of a scene (its still and the buttons shown, one menu each) has the same
+highlight and select colours, resolved through each program
 chain's palette (the two order their palettes differently). Only the colours of a
 pixel index the overlay uses are compared: spumux makes an unused one black and
 transparent, where the native muxer writes the same four colours on every menu; it
