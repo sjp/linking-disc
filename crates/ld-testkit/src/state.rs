@@ -17,7 +17,11 @@
 //!   up to 3, and button 2, shown at the top, enters the stair again. The still
 //!   changes from the second step (still 31). Button 0 goes back to the hall.
 //!
-//! [`still`] gives the media reference of each still, numbered as above.
+//! [`still`] gives the media reference of each still, numbered as above. [`Model`]
+//! plays any disc with state by the IR's own semantics, for comparing a compiled
+//! program against.
+
+use std::collections::BTreeMap;
 
 use ld_ir::{
     Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
@@ -211,6 +215,90 @@ pub fn stateful_disc() -> Disc {
             variable(STEPS, 4, 0, Life::Local(vec![SceneId(30)])),
             variable(FLAGS, 8, 0, Life::Game),
         ],
+    }
+}
+
+/// The IR's own state of play on a disc: the scene play is in and each variable's
+/// value, changed as the IR says entering scenes and pressing buttons do.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Model {
+    /// The scene play is in.
+    pub scene: SceneId,
+    /// Each variable's value.
+    pub values: BTreeMap<VariableId, u16>,
+}
+
+impl Model {
+    /// The state once play has entered the entry scene of `disc`.
+    pub fn start(disc: &Disc) -> Model {
+        let mut m = Model {
+            scene: disc.entry,
+            values: disc.variables.iter().map(|v| (v.id, v.initial)).collect(),
+        };
+        m.enter(disc, disc.entry, None);
+        m
+    }
+
+    /// The value of `variable`.
+    pub fn value(&self, variable: VariableId) -> u16 {
+        self.values[&variable]
+    }
+
+    /// Applies `effects` in order.
+    pub fn apply(&mut self, disc: &Disc, effects: &[Effect]) {
+        for e in effects {
+            let v = disc
+                .variable(e.variable())
+                .expect("the disc has the variable");
+            let now = self.values[&v.id];
+            self.values.insert(v.id, e.apply(now, v.values));
+        }
+    }
+
+    /// Enters scene `to` from scene `from` (none for the start of play): resets the
+    /// local variables of `to` that `from` does not share, then runs its `on_enter`.
+    pub fn enter(&mut self, disc: &Disc, to: SceneId, from: Option<SceneId>) {
+        for v in &disc.variables {
+            if let Life::Local(list) = &v.life
+                && list.contains(&to)
+                && !from.is_some_and(|f| list.contains(&f))
+            {
+                self.values.insert(v.id, v.initial);
+            }
+        }
+        self.apply(
+            disc,
+            &disc.scene(to).expect("the disc has the scene").on_enter,
+        );
+        self.scene = to;
+    }
+
+    /// Presses `button` of the current scene.
+    pub fn press(&mut self, disc: &Disc, button: &Button) {
+        self.apply(disc, &button.action.effects);
+        if let Some(to) = button.action.go_to {
+            let here = self.scene;
+            self.enter(disc, to, Some(here));
+        }
+    }
+
+    /// The still the current scene shows.
+    pub fn still(&self, disc: &Disc) -> MediaRef {
+        let value = |v: VariableId| self.value(v);
+        disc.scene(self.scene)
+            .expect("the disc has the scene")
+            .still_in(&value)
+    }
+
+    /// The buttons the current scene shows, in IR order.
+    pub fn buttons<'a>(&self, disc: &'a Disc) -> Vec<&'a Button> {
+        let value = |v: VariableId| self.value(v);
+        disc.scene(self.scene)
+            .expect("the disc has the scene")
+            .buttons
+            .iter()
+            .filter(|b| b.shown_in(&value))
+            .collect()
     }
 }
 

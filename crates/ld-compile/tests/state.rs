@@ -4,7 +4,7 @@
 //! values. Also played as the native writer lowers the commands, and with program
 //! chains so small that every list of commands is split over several.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 use ld_compile::lower::native_menu;
 use ld_compile::nav::{Instruction, Link, NavCommand};
@@ -16,56 +16,9 @@ use ld_ir::{
     Action, AtEnd, Button, ButtonHint, ButtonId, Disc, Effect, Life, SceneId, SourceRect,
     VariableId, VideoStandard,
 };
-use ld_testkit::state::stateful_disc;
+use ld_testkit::state::{Model, stateful_disc};
 
 type Gprms = [u16; 16];
-
-/// The IR's state: the scene play is in and each variable's value.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Model {
-    scene: SceneId,
-    values: BTreeMap<VariableId, u16>,
-}
-
-impl Model {
-    fn start(disc: &Disc) -> Model {
-        let mut m = Model {
-            scene: disc.entry,
-            values: disc.variables.iter().map(|v| (v.id, v.initial)).collect(),
-        };
-        m.enter(disc, disc.entry, None);
-        m
-    }
-
-    fn apply(&mut self, disc: &Disc, effects: &[Effect]) {
-        for e in effects {
-            let v = disc.variable(e.variable()).unwrap();
-            let now = self.values[&v.id];
-            self.values.insert(v.id, e.apply(now, v.values));
-        }
-    }
-
-    fn enter(&mut self, disc: &Disc, to: SceneId, from: Option<SceneId>) {
-        for v in &disc.variables {
-            if let Life::Local(list) = &v.life
-                && list.contains(&to)
-                && !from.is_some_and(|f| list.contains(&f))
-            {
-                self.values.insert(v.id, v.initial);
-            }
-        }
-        self.apply(disc, &disc.scene(to).unwrap().on_enter);
-        self.scene = to;
-    }
-
-    fn press(&mut self, disc: &Disc, button: &Button) {
-        self.apply(disc, &button.action.effects);
-        if let Some(to) = button.action.go_to {
-            let here = self.scene;
-            self.enter(disc, to, Some(here));
-        }
-    }
-}
 
 /// Plays the compiled program, command by command.
 struct Player<'a> {
@@ -219,16 +172,9 @@ fn check(
     model: &Model,
 ) {
     let menu = program.menu(at).unwrap();
-    let scene = disc.scene(model.scene).unwrap();
-    let value = |v: VariableId| model.values[&v];
     assert_eq!(menu.scene, model.scene, "{model:?}");
-    assert_eq!(menu.still, Some(scene.still_in(&value)), "{model:?}");
-    let shown: Vec<ButtonId> = scene
-        .buttons
-        .iter()
-        .filter(|b| b.shown_in(&value))
-        .map(|b| b.id)
-        .collect();
+    assert_eq!(menu.still, Some(model.still(disc)), "{model:?}");
+    let shown: Vec<ButtonId> = model.buttons(disc).iter().map(|b| b.id).collect();
     let buttons: Vec<ButtonId> = menu.buttons.iter().map(|b| b.source).collect();
     assert_eq!(buttons, shown, "{model:?}");
     for v in &disc.variables {
