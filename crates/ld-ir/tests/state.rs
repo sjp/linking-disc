@@ -3,7 +3,7 @@
 
 use ld_ir::{
     Action, AtEnd, Button, ButtonHint, ButtonId, Checkpoints, Comparison, Condition, ContentHash,
-    Disc, Effect, Kept, Life, MediaKind, MediaRef, Place, Problem, Restore, Scene, SceneId,
+    Disc, Effect, Kept, Life, MediaKind, MediaRef, Place, Problem, Region, Restore, Scene, SceneId,
     SourceRect, SourceSize, Variable, VariableId, Variant,
 };
 use serde_json::{Value, json};
@@ -287,6 +287,7 @@ fn with_checkpoints(kept: Vec<Kept>, restore: Vec<Restore>) -> Disc {
         scenes: vec![SceneId(5)],
         kept,
         restore,
+        regions: Vec::new(),
     });
     disc
 }
@@ -394,6 +395,25 @@ fn bad_checkpoints_are_reported() {
                 place,
                 variable: DIAL,
             },
+        ]
+    );
+    disc.checkpoints = with_checkpoints(Vec::new(), Vec::new()).checkpoints;
+    disc.checkpoints.as_mut().unwrap().regions = vec![
+        Region {
+            checkpoint: SceneId(5),
+            scenes: vec![SceneId(5), SceneId(7)],
+        },
+        Region {
+            checkpoint: SceneId(6),
+            scenes: vec![SceneId(5)],
+        },
+    ];
+    assert_eq!(
+        disc.validate().unwrap_err().0,
+        [
+            Problem::UnknownRegionScene(SceneId(7)),
+            Problem::RegionNotCheckpoint(SceneId(6)),
+            Problem::DuplicateRegionScene(SceneId(5)),
         ]
     );
     disc.checkpoints.as_mut().unwrap().scenes.clear();

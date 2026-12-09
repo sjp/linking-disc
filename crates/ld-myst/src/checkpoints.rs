@@ -171,6 +171,7 @@ pub(crate) fn checkpoints(
         scenes: arrivals,
         kept,
         restore,
+        regions: Vec::new(),
     })
 }
 

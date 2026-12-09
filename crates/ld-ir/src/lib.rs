@@ -39,7 +39,7 @@ mod standard;
 mod state;
 mod validate;
 
-pub use checkpoint::{Checkpoints, Kept, Restore, bits_for};
+pub use checkpoint::{Checkpoints, Kept, Region, Restore, bits_for};
 pub use ir::{
     Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
     SourceRect, SourceSize,

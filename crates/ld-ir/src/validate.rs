@@ -263,6 +263,18 @@ pub enum Problem {
     #[error("checkpoint {0} appears more than once")]
     DuplicateCheckpointScene(SceneId),
 
+    /// A region's checkpoint is not one of the checkpoints.
+    #[error("a region names {0}, which is not a checkpoint")]
+    RegionNotCheckpoint(SceneId),
+
+    /// A region lists a scene that does not exist.
+    #[error("a region lists {0}, which does not exist")]
+    UnknownRegionScene(SceneId),
+
+    /// A scene is listed by more than one region, or twice by one.
+    #[error("{0} is listed by more than one region")]
+    DuplicateRegionScene(SceneId),
+
     /// The checkpoints keep bits of a variable that does not exist or is not progress.
     #[error("the checkpoints keep bits of {0}, which is not a progress variable")]
     KeptNotProgress(VariableId),
@@ -452,6 +464,19 @@ impl Disc {
                 problems.push(Problem::UnknownCheckpointScene(scene));
             } else if !seen.insert(scene) {
                 problems.push(Problem::DuplicateCheckpointScene(scene));
+            }
+        }
+        let mut listed = BTreeSet::new();
+        for region in &checkpoints.regions {
+            if !checkpoints.scenes.contains(&region.checkpoint) {
+                problems.push(Problem::RegionNotCheckpoint(region.checkpoint));
+            }
+            for &scene in &region.scenes {
+                if !ids.contains(&scene) {
+                    problems.push(Problem::UnknownRegionScene(scene));
+                } else if !listed.insert(scene) {
+                    problems.push(Problem::DuplicateRegionScene(scene));
+                }
             }
         }
         let progress = |id: VariableId| self.variable(id).is_some_and(|v| v.life == Life::Progress);

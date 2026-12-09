@@ -81,6 +81,7 @@ fn myst(ways: bool, points: u32) -> SaveCodes {
         scenes: scenes(points),
         kept: vec![book(RED), book(BLUE)],
         restore,
+        regions: Vec::new(),
     };
     SaveCodes::of(&variables, &checkpoints).unwrap()
 }
@@ -306,6 +307,7 @@ fn every_code_of_a_small_layout() {
             width: 2,
         }],
         restore: vec![add_when(3, 3, 4)],
+        regions: Vec::new(),
     };
     let codes = SaveCodes::of(&variables, &checkpoints).unwrap();
     assert_eq!(codes.len(), 3);
@@ -360,6 +362,7 @@ fn every_state_of_a_two_word_layout() {
         scenes: scenes(1),
         kept: Vec::new(),
         restore: Vec::new(),
+        regions: Vec::new(),
     };
     let codes = SaveCodes::of(&variables, &checkpoints).unwrap();
     assert_eq!(codes.len(), 5);
@@ -391,6 +394,7 @@ fn fields_that_do_not_fit_lengthen_the_code() {
         scenes: scenes(1),
         kept: Vec::new(),
         restore: Vec::new(),
+        regions: Vec::new(),
     };
     let codes = SaveCodes::of(&variables, &checkpoints).unwrap();
     assert_eq!(codes.payload_symbols(), 8);
