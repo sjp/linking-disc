@@ -27,6 +27,7 @@ pub mod enter_code;
 mod limits;
 pub mod lower;
 pub mod nav;
+pub mod pages;
 mod program;
 mod registers;
 pub mod remote;

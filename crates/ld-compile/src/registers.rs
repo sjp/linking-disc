@@ -203,7 +203,7 @@ impl Set {
         }
     }
 
-    fn register(gprm: u8, op: SetOp, from: u8) -> Set {
+    pub(crate) fn register(gprm: u8, op: SetOp, from: u8) -> Set {
         Set {
             gprm,
             op,

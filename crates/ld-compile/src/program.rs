@@ -427,6 +427,15 @@ pub fn compile(
         }
         None => (Vec::new(), Vec::new()),
     };
+    // A disc with state and pages has the pages screens.
+    let page_screens = match (&code, &disc.pages) {
+        (Some(_), Some(pages)) => crate::pages::screens(pages),
+        _ => Vec::new(),
+    };
+    let page_chains: Vec<Scene> = page_screens.iter().map(|s| s.chain_scene()).collect();
+    for screen in &page_screens {
+        screen_stills.extend(screen.looks.iter().map(|(_, still)| still.clone()));
+    }
     let mut symbols: Vec<(Scene, Vec<Scene>)> = Vec::new();
     // The keypads, the "code not recognised" screen, and the scene of the loader's
     // chains.
@@ -505,6 +514,22 @@ pub fn compile(
             button.before.splice(0..0, start);
         }
         scenes.push(menus);
+    }
+    if let Some(allocation) = &allocation {
+        for (screen, chain) in page_screens.iter().zip(&page_chains) {
+            let mut menus = Vec::new();
+            for (scene, _) in &screen.looks {
+                let built = screen_menus(scene, disc, code, limits, standard)?;
+                menus.extend(built.menus.into_iter().take(1));
+            }
+            scenes.push(SceneMenus::commands(
+                chain,
+                disc,
+                limits,
+                menus,
+                screen.chain(allocation),
+            )?);
+        }
     }
     if let (Some(codes), Some(allocation)) = (&codes, &allocation) {
         let symbols_of = Symbols {

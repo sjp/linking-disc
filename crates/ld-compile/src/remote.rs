@@ -11,9 +11,9 @@
 //!
 //! On a disc with save codes, *Enter code* shows the keypad a code is typed on
 //! ([`enter_code`](crate::enter_code)), and *Get save code* shows the code of the state
-//! play is in, one symbol per screen ([`show_code`](crate::show_code)). *Journal and
-//! pages*, and the code items on a disc without save codes, show their menu again for
-//! now.
+//! play is in, one symbol per screen ([`show_code`](crate::show_code)). On a disc with
+//! pages, *Journal and pages* shows the page carried and the pages in each book
+//! ([`pages`](crate::pages)). Without them, these items show their menu again.
 //!
 //! Each scene's look menus store the scene's number (its place among the disc's scenes,
 //! counted from 1) in the scene register, `g0`, so the register always holds the scene
@@ -100,18 +100,20 @@ fn screen_scene(id: SceneId, screen: &TextScreen, targets: &[Option<SceneId>]) -
 /// The title and pause menus of `disc`, as scenes, and their stills. With
 /// `save_codes`, *Enter code* goes to the keypad ([`enter_code`](crate::enter_code))
 /// and *Get save code* to the chain of the code's first symbol
-/// ([`show_code`](crate::show_code)).
+/// ([`show_code`](crate::show_code)); if the disc has pages, *Journal and pages* goes
+/// to the screen of the page carried ([`pages`](crate::pages)).
 pub fn screens(disc: &Disc, save_codes: bool) -> ([Scene; 2], Vec<ScreenStill>) {
     let title = title_screen();
     let pause = pause_screen();
     let code = save_codes.then(|| SceneId::save_code(0));
     let keypad = save_codes.then(|| SceneId::keypad(0));
+    let pages = disc.pages.as_ref().map(|_| SceneId::pages(0));
     let scenes = [
         screen_scene(SceneId::TITLE_MENU, &title, &[Some(disc.entry), keypad]),
         screen_scene(
             SceneId::PAUSE_MENU,
             &pause,
-            &[Some(SceneId::DISPATCHER), code, None],
+            &[Some(SceneId::DISPATCHER), code, pages],
         ),
     ];
     let stills = [title, pause]
