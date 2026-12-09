@@ -158,7 +158,11 @@ int main(int argc, char **argv) {
     titleset = 0;
     int pgcn = run_to_still(nav);
     show(nav, "start", pgcn);
-    for (char *key = strtok(line, " "); key; key = strtok(NULL, " ")) {
+    /* Not strtok: the libraries may use it themselves while playing. */
+    for (char *key = line, *end; *key; key = end) {
+      end = key + strcspn(key, " ");
+      if (*end) *end++ = 0;
+      if (!*key) continue;
       if (press(nav, key)) pgcn = run_to_still(nav);
       show(nav, key, pgcn);
     }
