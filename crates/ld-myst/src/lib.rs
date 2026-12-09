@@ -11,8 +11,11 @@
 //! variable, and whether it reads or writes it. [`HandlerIndex`] lists every place it calls
 //! one of the engine's age handlers. [`catalogue`] gives, for every variable of every age
 //! and the state the engine keeps itself, its range, initial value and how long it lives.
+//! [`Variants`] counts the distinct stills and menus each card needs for the state it
+//! can be in, and [`Checkpoints`] the progress states a save code has to tell apart.
 
 mod catalogue;
+mod checkpoints;
 mod error;
 mod handlers;
 mod lower;
@@ -20,11 +23,14 @@ mod nav;
 mod output;
 mod stack;
 mod variables;
+mod variants;
 
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
+pub use checkpoints::Checkpoints;
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, lower_stack};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
 pub use variables::{Access, Place, ScriptPlace, Summary, Use, VariableIndex};
+pub use variants::{CardVariants, Variants};
