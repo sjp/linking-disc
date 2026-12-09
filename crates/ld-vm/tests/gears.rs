@@ -1,0 +1,353 @@
+//! The clock tower's gears on a synthetic stack shaped like Myst Island's, lowered with
+//! state, compiled and played by `ld-vm` key by key, each sequence then replayed as a
+//! script from first play: the levers turn the gears, pulled or pulled and held, and
+//! the gears open only at the engine's positions, opening the way to the stairs; the
+//! weight stops the levers once it is down; and the reset lever puts the gears and the
+//! weight back where they start and shuts the gears.
+
+mod common;
+
+use std::io::Cursor as Bytes;
+
+use common::Player;
+use ld_compile::Limits;
+use ld_ir::{Button, SceneId};
+use ld_mohawk::Archive;
+use ld_myst::{BUTTON_ID_STEP, NavGraph, Stack, lower_stack_with_state};
+use ld_testkit::hotspot::{SwitchPayload, script};
+use ld_testkit::picture::direct_pict;
+use ld_testkit::script::CardScriptBuilder;
+use ld_testkit::{CardBuilder, HotspotListBuilder, MohawkBuilder};
+use ld_vm::{Key, State};
+
+// Opcodes.
+const CHANGE_CARD: u16 = 34;
+
+// Myst Island's age handlers: the gears' levers and reset lever, by their mouse-down,
+// drag and mouse-up, and the gears' `INIT` and `EXIT`.
+const LEFT_LEVER: [u16; 3] = [126, 144, 127];
+const RIGHT_LEVER: [u16; 3] = [126, 145, 127];
+const RESET_LEVER: [u16; 3] = [138, 139, 140];
+const GEARS_INIT: u16 = 212;
+const GEARS_EXIT: u16 = 302;
+
+// Catalogue numbers of Myst Island: the gears open, the three gears and the weight.
+const GEARS_OPEN: u32 = 40;
+const TOP_GEAR: u32 = 1113;
+const MIDDLE_GEAR: u32 = 1114;
+const BOTTOM_GEAR: u32 = 1115;
+const WEIGHT: u32 = 1116;
+
+/// The engine's answer: the gears' positions from the top, 0 being where they start.
+const ANSWER_GEARS: [u16; 3] = [2, 2, 1];
+/// The weight's steps down to the floor.
+const WEIGHT_BOTTOM: u16 = 9;
+
+/// The cards, numbered as on Myst Island: the shore before the clock tower, the bridge,
+/// the gears, the door to the stairs inside the gears and the stairs.
+const SHORE: u16 = 4003;
+const BRIDGE_CARD: u16 = 4009;
+const GEARS: u16 = 4113;
+const DOOR: u16 = 4292;
+const STAIRS: u16 = 4286;
+
+/// The hotspots of the gears' levers.
+const RESET_HOTSPOT: u32 = 1;
+const RIGHT_HOTSPOT: u32 = 2;
+const LEFT_HOTSPOT: u32 = 3;
+
+/// The images of the gears, shut and open.
+const GEARS_IMAGES: u16 = 1300;
+
+const ENABLED: u16 = 2;
+const DRAWS_IMAGES: u16 = 1;
+const PART: [i16; 4] = [0, 0, 20, 20];
+
+/// The `n`th hotspot of a card, in a row across the picture.
+fn rect(n: i16) -> [i16; 4] {
+    [10 + 60 * n, 100, 60 + 60 * n, 200]
+}
+
+/// A control that plays frames (kind 12), as the levers are, with the handlers.
+fn lever_control([down, drag, up]: [u16; 3]) -> Vec<u16> {
+    vec![
+        0xFFFF, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, down, drag, up, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]
+}
+
+/// An image switch on `variable` with one image per value from `first`.
+fn image_switch(variable: u16, first: u16, values: u16) -> Vec<u16> {
+    (first..first + values)
+        .fold(SwitchPayload::new(0xFFFF).images(variable), |p, id| {
+            p.image(id, Some(PART))
+        })
+        .words()
+}
+
+/// A switch on `variable` that goes to `to` when it is 1.
+fn way_when(variable: u16, to: u16) -> Vec<u16> {
+    SwitchPayload::new(variable)
+        .sub(5, &[0])
+        .sub(5, &script(&[(CHANGE_CARD, 0, &[to, 0])]))
+        .words()
+}
+
+/// The stack, read as Myst Island:
+///
+/// - 4003, the shore: to the bridge and to the door to the stairs.
+/// - 4009, the bridge: to the gears and back to the shore.
+/// - 4113, the gears: back to the bridge; the reset lever and the two gear levers;
+///   the gears' picture (var 40); its `INIT` and `EXIT` handlers.
+/// - 4292, the door: to the stairs while the gears are open (var 40); to the shore.
+/// - 4286, the stairs: back to the door.
+fn archive() -> Archive<Bytes<Vec<u8>>> {
+    let pict = direct_pict(544, 333, &[7; 3 * 544 * 333]);
+    let mut archive = MohawkBuilder::new().resource(*b"PICT", 101, None, &pict);
+    for id in GEARS_IMAGES..GEARS_IMAGES + 2 {
+        let shade = u8::try_from(id % 251).unwrap();
+        let part = direct_pict(20, 20, &[shade; 3 * 20 * 20]);
+        archive = archive.resource(*b"PICT", id, None, &part);
+    }
+    let mut card = |id: u16, hotspots: HotspotListBuilder, scripts: Option<(Vec<u8>, Vec<u8>)>| {
+        let own = if scripts.is_some() { id } else { 0 };
+        let view = CardBuilder::new()
+            .image(101)
+            .references(id, 0, own, own)
+            .build();
+        archive = std::mem::take(&mut archive)
+            .resource(*b"VIEW", id, None, &view)
+            .resource(*b"RLST", id, None, &hotspots.build());
+        if let Some((init, exit)) = scripts {
+            archive = std::mem::take(&mut archive)
+                .resource(*b"INIT", id, None, &init)
+                .resource(*b"EXIT", id, None, &exit);
+        }
+    };
+    card(
+        SHORE,
+        HotspotListBuilder::new()
+            .go_to(0, rect(0), BRIDGE_CARD)
+            .go_to(0, rect(1), DOOR),
+        None,
+    );
+    card(
+        BRIDGE_CARD,
+        HotspotListBuilder::new()
+            .go_to(0, rect(0), GEARS)
+            .go_to(0, rect(1), SHORE),
+        None,
+    );
+    let init = CardScriptBuilder::new()
+        .entry(0, GEARS_INIT, 0, &[], Some(1))
+        .build();
+    let exit = CardScriptBuilder::new()
+        .entry(0, GEARS_EXIT, 0, &[], Some(0))
+        .build();
+    card(
+        GEARS,
+        HotspotListBuilder::new()
+            .go_to(0, rect(0), BRIDGE_CARD)
+            .hotspot(12, ENABLED, rect(1), 0, &lever_control(RESET_LEVER))
+            .hotspot(12, ENABLED, rect(2), 0, &lever_control(RIGHT_LEVER))
+            .hotspot(12, ENABLED, rect(3), 0, &lever_control(LEFT_LEVER))
+            .hotspot(
+                8,
+                DRAWS_IMAGES,
+                rect(4),
+                0,
+                &image_switch(40, GEARS_IMAGES, 2),
+            ),
+        Some((init, exit)),
+    );
+    card(
+        DOOR,
+        HotspotListBuilder::new()
+            .hotspot(7, ENABLED, rect(0), 0, &way_when(40, STAIRS))
+            .go_to(0, rect(1), SHORE),
+        None,
+    );
+    card(
+        STAIRS,
+        HotspotListBuilder::new().go_to(0, rect(0), DOOR),
+        None,
+    );
+    Archive::open(Bytes::new(archive.build())).unwrap()
+}
+
+/// The stack lowered with state, compiled and started.
+fn player() -> Player {
+    let mut archive = archive();
+    let stack = Stack::read("myst", &mut archive).unwrap();
+    let graph = NavGraph::build(&stack, SHORE).unwrap();
+    let lowering = lower_stack_with_state(&stack, &graph, &mut archive).unwrap();
+    Player::new(lowering.disc, &Limits::NATIVE)
+}
+
+fn scene(card: u16) -> SceneId {
+    SceneId(card.into())
+}
+
+/// How a gear lever is used: pulled and let go, or pulled and held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pull {
+    Pull,
+    Hold,
+}
+
+/// The lever a button of the gears' card is, and how it is used: its hotspot, and the
+/// half of the lever it takes.
+fn lever(button: &Button) -> Option<(u32, Pull)> {
+    let hotspot = button.id.0 % BUTTON_ID_STEP;
+    if ![LEFT_HOTSPOT, RIGHT_HOTSPOT].contains(&hotspot) {
+        return None;
+    }
+    let [_, top, ..] = rect(i16::try_from(hotspot).unwrap());
+    let pull = if button.rect.top == i32::from(top) {
+        Pull::Pull
+    } else {
+        Pull::Hold
+    };
+    Some((hotspot, pull))
+}
+
+/// The gears, top to bottom, after a lever is used from `gears`, as the game turns
+/// them: the lever's own gear one step, the middle gear one step, and one more if the
+/// lever is held.
+fn turned(gears: [u16; 3], (hotspot, pull): (u32, Pull)) -> [u16; 3] {
+    let own = if hotspot == LEFT_HOTSPOT { 0 } else { 2 };
+    let middle = match pull {
+        Pull::Pull => 1,
+        Pull::Hold => 2,
+    };
+    let mut next = gears;
+    next[own] = (next[own] + 1) % 3;
+    next[1] = (next[1] + middle) % 3;
+    next
+}
+
+impl Player {
+    fn gears_in(&self, state: &State) -> [u16; 3] {
+        [TOP_GEAR, MIDDLE_GEAR, BOTTOM_GEAR].map(|n| self.value_in(state, n))
+    }
+
+    fn gears(&self) -> ([u16; 3], u16) {
+        (self.gears_in(&self.state), self.value(WEIGHT))
+    }
+
+    /// Uses a gear lever, if the card shows it.
+    fn try_pull(&mut self, hotspot: u32, pull: Pull) -> bool {
+        assert_eq!(self.scene(), scene(GEARS));
+        self.try_use_where(|b| lever(b) == Some((hotspot, pull)))
+    }
+
+    fn pull(&mut self, hotspot: u32, pull: Pull) {
+        assert!(self.try_pull(hotspot, pull), "no {pull:?} of {hotspot}");
+    }
+}
+
+#[test]
+fn the_gears_open_only_at_the_engine_s_positions() {
+    let p = player();
+    let vm = p.vm();
+    let (mut opened, mut stairs) = (0, 0);
+    for state in p.every_state() {
+        let here = p.scene_in(&state);
+        if here == scene(STAIRS) {
+            assert_eq!(p.value_in(&state, GEARS_OPEN), 1);
+            stairs += 1;
+        }
+        let open = p.value_in(&state, GEARS_OPEN);
+        let gears = p.gears_in(&state);
+        let weight = p.value_in(&state, WEIGHT);
+        if here == scene(GEARS) && open == 1 {
+            assert_eq!((gears, weight), ([0; 3], 0), "kept at 0 while open");
+        }
+        for key in Key::ALL {
+            let next = vm.press(state, key).unwrap();
+            if open == 0 && p.value_in(&next, GEARS_OPEN) == 1 {
+                opened += 1;
+            }
+            if key != Key::Enter || here != scene(GEARS) || open == 1 {
+                continue;
+            }
+            // A lever opens the gears exactly when it turns them to the engine's
+            // positions, the weight having somewhere to go.
+            let menu = p.program.menu(state.menu).unwrap();
+            let source = menu.button(state.button).unwrap().source;
+            let buttons = &p.disc.scene(scene(GEARS)).unwrap().buttons;
+            let Some(used) = buttons.iter().find(|b| b.id == source).and_then(lever) else {
+                continue;
+            };
+            let steps = if used.1 == Pull::Hold { 2 } else { 1 };
+            assert!(weight + steps <= WEIGHT_BOTTOM);
+            let to = turned(gears, used);
+            let opens = to == ANSWER_GEARS;
+            assert_eq!(
+                p.value_in(&next, GEARS_OPEN),
+                u16::from(opens),
+                "{gears:?} {used:?}"
+            );
+            if !opens {
+                assert_eq!(
+                    (p.gears_in(&next), p.value_in(&next, WEIGHT)),
+                    (to, weight + steps)
+                );
+            }
+        }
+    }
+    assert!(opened > 0 && stairs > 0);
+}
+
+#[test]
+fn the_levers_open_the_gears_and_the_reset_lever_puts_them_back() {
+    let mut p = player();
+    p.walk_to(scene(GEARS));
+    assert_eq!(p.gears(), ([0; 3], 0));
+    // Through the engine's positions while held, which is not enough.
+    p.pull(LEFT_HOTSPOT, Pull::Hold);
+    p.pull(LEFT_HOTSPOT, Pull::Hold);
+    p.pull(RIGHT_HOTSPOT, Pull::Hold);
+    assert_eq!(p.gears(), ([2, 0, 1], 6));
+    assert_eq!(p.value(GEARS_OPEN), 0);
+    // The reset lever winds the weight up and turns the gears back.
+    p.use_hotspot(RESET_HOTSPOT);
+    assert_eq!(p.gears(), ([0; 3], 0));
+    assert!(!p.try_use(RESET_HOTSPOT), "already wound up");
+    // Held twice and pulled once: the gears open.
+    p.pull(LEFT_HOTSPOT, Pull::Hold);
+    p.pull(LEFT_HOTSPOT, Pull::Hold);
+    assert_eq!(p.gears(), ([2, 1, 0], 4));
+    p.pull(RIGHT_HOTSPOT, Pull::Pull);
+    assert_eq!(p.value(GEARS_OPEN), 1);
+    assert!(!p.try_pull(LEFT_HOTSPOT, Pull::Pull), "the weight is down");
+    p.walk_to(scene(STAIRS));
+    // Coming back, they are still open; the reset lever shuts them.
+    p.walk_to(scene(GEARS));
+    assert_eq!(p.value(GEARS_OPEN), 1);
+    p.use_hotspot(RESET_HOTSPOT);
+    assert_eq!((p.value(GEARS_OPEN), p.gears()), (0, ([0; 3], 0)));
+    p.replays();
+}
+
+#[test]
+fn the_weight_stops_the_levers_once_down() {
+    let mut p = player();
+    p.walk_to(scene(GEARS));
+    for _ in 0..4 {
+        p.pull(LEFT_HOTSPOT, Pull::Hold);
+    }
+    assert_eq!(p.gears().1, 8);
+    assert!(!p.try_pull(LEFT_HOTSPOT, Pull::Hold));
+    p.pull(LEFT_HOTSPOT, Pull::Pull);
+    assert_eq!(p.gears(), ([2, 0, 0], WEIGHT_BOTTOM));
+    for hotspot in [LEFT_HOTSPOT, RIGHT_HOTSPOT] {
+        for pull in [Pull::Pull, Pull::Hold] {
+            assert!(!p.try_pull(hotspot, pull));
+        }
+    }
+    // Leaving the card and coming back starts it again, as the gears' `INIT` does.
+    p.walk_to(scene(BRIDGE_CARD));
+    p.walk_to(scene(GEARS));
+    assert_eq!(p.gears(), ([0; 3], 0));
+    p.replays();
+}
