@@ -244,10 +244,12 @@ fn image_lists_are_composited_and_named_by_their_inputs() {
             &Still {
                 base: image(101),
                 layers: vec![layer],
+                lines: Vec::new(),
             },
             &Still {
                 base: image(102),
                 layers: vec![layer],
+                lines: Vec::new(),
             },
         ]
     );

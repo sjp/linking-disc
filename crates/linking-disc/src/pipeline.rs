@@ -26,7 +26,7 @@ use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate, compile};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, VideoStandard};
-use ld_media::{Layer, composite, encode_still};
+use ld_media::{Layer, Line, composite, draw_lines, encode_still};
 use ld_mohawk::{Archive, decode_image};
 use ld_myst::{ImageRef, NavGraph, Stack, Still, lower_stack, start_card};
 use ld_udf::{GenisoimageWriter, ImageWriter};
@@ -473,7 +473,8 @@ fn adjacency_overrides(stack: &str) -> Result<(AdjacencyOverrides, Option<Digest
 }
 
 /// The SHA-256 of the file at `path`.
-/// The picture of a still: its image, with the parts of its layers drawn over it.
+/// The picture of a still: its image, with the parts of its layers, then its lines,
+/// drawn over it.
 fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Result<RgbImage> {
     let mut decode = |image: ImageRef| -> Result<RgbImage> {
         let data = archive
@@ -482,7 +483,7 @@ fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Resu
         decode_image(&data).with_context(|| format!("cannot decode {} {}", image.tag, image.id))
     };
     let base = decode(still.base)?;
-    if still.layers.is_empty() {
+    if !still.is_composited() {
         return Ok(base);
     }
     let images = still
@@ -500,7 +501,19 @@ fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Resu
             at: layer.at,
         })
         .collect();
-    Ok(composite(&base, &layers))
+    let mut picture = composite(&base, &layers);
+    let lines: Vec<Line> = still
+        .lines
+        .iter()
+        .map(|line| Line {
+            from: line.from,
+            to: line.to,
+            width: line.width,
+            colour: line.colour,
+        })
+        .collect();
+    draw_lines(&mut picture, &lines);
+    Ok(picture)
 }
 
 fn file_digest(path: &Path) -> Result<Digest> {

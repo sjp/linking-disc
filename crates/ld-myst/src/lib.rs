@@ -35,7 +35,9 @@ pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lo
 pub use checkpoints::Checkpoints;
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
-pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, lower_stack};
+pub use lower::{
+    ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, lower_stack,
+};
 pub use lower_state::{BUTTON_ID_STEP, MAX_STATES, StateReport, lower_stack_with_state};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};

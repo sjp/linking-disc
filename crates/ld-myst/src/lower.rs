@@ -29,8 +29,8 @@ pub struct Lowering {
     /// How the media stage makes each still. A still that is one image resource is
     /// named by the hash of the resource's bytes and, when several images have the same
     /// bytes, made from the first in type and ID order; a composited still is named by
-    /// the SHA-256 of a text that lists its inputs: the hashes of its images' bytes and
-    /// the rectangles of its layers.
+    /// the SHA-256 of a text that lists its inputs: the hashes of its images' bytes, the
+    /// rectangles of its layers and its lines.
     pub stills: BTreeMap<ContentHash, Still>,
     /// What was left out.
     pub report: Report,
@@ -46,13 +46,15 @@ pub struct ImageRef {
 }
 
 /// How to make a still: an image resource, with parts of other images drawn over it in
-/// order.
+/// order, then straight lines.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Still {
     /// The image drawn first, whole.
     pub base: ImageRef,
     /// The parts drawn over it.
     pub layers: Vec<StillLayer>,
+    /// The lines drawn over the parts.
+    pub lines: Vec<StillLine>,
 }
 
 /// A part of an image drawn over a still.
@@ -66,13 +68,34 @@ pub struct StillLayer {
     pub at: SourceRect,
 }
 
+/// A straight line drawn over a still, for what the game draws with lines: the pixels
+/// whose centres are less than half the width from the segment between two pixels'
+/// centres.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StillLine {
+    /// One end, in the still's pixels.
+    pub from: (i32, i32),
+    /// The other end.
+    pub to: (i32, i32),
+    /// The width, in pixels.
+    pub width: u32,
+    /// The colour, as red, green and blue.
+    pub colour: [u8; 3],
+}
+
 impl Still {
     /// A still that is one image resource.
     pub const fn image(base: ImageRef) -> Self {
         Self {
             base,
             layers: Vec::new(),
+            lines: Vec::new(),
         }
+    }
+
+    /// Whether anything is drawn over its image.
+    pub fn is_composited(&self) -> bool {
+        !self.layers.is_empty() || !self.lines.is_empty()
     }
 }
 

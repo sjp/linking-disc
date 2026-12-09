@@ -26,7 +26,7 @@ use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
 use crate::{
     Card, Error, HotspotClass, ImageRef, Kind, Lowering, MAX_BUTTONS, NavGraph, Report, Stack,
-    Still, StillLayer, VariableIndex, lookup,
+    Still, StillLayer, StillLine, VariableIndex, lookup,
 };
 
 /// The most combinations of values that the reads of one card's look, or of one
@@ -1013,7 +1013,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     }
                 }
             }
-            let (hash, still_size) = self.still(card.id, base, &layers)?;
+            let (hash, still_size) = self.still(card.id, base, &layers, &[])?;
             match size {
                 None => size = Some(still_size),
                 Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),
@@ -1050,13 +1050,14 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         })
     }
 
-    /// The still of image `base` with the image list entries drawn over it, its hash
-    /// and its size.
+    /// The still of image `base` with the image list entries, then the lines, drawn
+    /// over it, its hash and its size.
     fn still(
         &mut self,
         card: u16,
         base: u16,
         entries: &[(ListEntry, SourceRect)],
+        lines: &[StillLine],
     ) -> Result<(ContentHash, SourceSize), Error> {
         let base_info = self.image(card, base)?;
         let mut layers = Vec::new();
@@ -1102,15 +1103,30 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 at,
             });
         }
-        let hash = if layers.is_empty() {
-            base_info.hash
-        } else {
-            ContentHash(Digest::of_bytes(text.as_bytes()).0)
-        };
-        self.stills.entry(hash).or_insert(Still {
+        for line in lines {
+            text.push_str(&format!(
+                "line {} {} {} {} {} {} {} {}\n",
+                line.from.0,
+                line.from.1,
+                line.to.0,
+                line.to.1,
+                line.width,
+                line.colour[0],
+                line.colour[1],
+                line.colour[2]
+            ));
+        }
+        let still = Still {
             base: base_info.image,
             layers,
-        });
+            lines: lines.to_vec(),
+        };
+        let hash = if still.is_composited() {
+            ContentHash(Digest::of_bytes(text.as_bytes()).0)
+        } else {
+            base_info.hash
+        };
+        self.stills.entry(hash).or_insert(still);
         Ok((hash, base_info.size))
     }
 }
@@ -1709,7 +1725,7 @@ pub fn lower_stack_with_state<R: Read + Seek>(
         .collect();
     report_state.variables = variables.len();
     report_state.waiting.sort_unstable();
-    report_state.composited = stills.values().filter(|s| !s.layers.is_empty()).count();
+    report_state.composited = stills.values().filter(|s| s.is_composited()).count();
     report_state.unlowered = lowerer.model.unlowered;
     let report = Report {
         stack: graph.stack.clone(),
