@@ -84,9 +84,11 @@ pub fn compile_pruned(
         rounds += 1;
         let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
         let mut report = check(&program, &options);
+        // The bound counts whether or not `options` allows stopping at it.
         let bounded = report
             .findings
             .iter()
+            .chain(&report.allowed)
             .any(|f| f.kind() == FindingKind::StateBound);
         let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
         // Findings left as allowed: the screens' unused menus, and with a bound, every

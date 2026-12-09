@@ -218,6 +218,31 @@ fn pruning_leaves_out_the_look_no_play_shows() {
     }
 }
 
+#[test]
+fn pruning_stops_at_the_bound_even_when_it_is_allowed() {
+    let disc = stateful_disc();
+    let limits = Limits::NATIVE;
+    let full = program(&disc, &limits);
+    let options = Options {
+        max_states: 3,
+        allow: [FindingKind::StateBound].into(),
+        ..Options::default()
+    };
+    let pruned = compile_pruned(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &limits,
+        &options,
+    )
+    .unwrap();
+    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+    assert_eq!(pruned.rounds, 1);
+    assert_eq!(pruned.menus_pruned, 0);
+    assert_eq!(pruned.disc, disc);
+    assert_eq!(pruned.program.menus().count(), full.menus().count());
+}
+
 /// Every state the machine reaches from first play with any keys.
 fn reachable(vm: &Vm<'_>) -> BTreeSet<State> {
     let start = vm.start().unwrap();
