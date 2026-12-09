@@ -8,6 +8,10 @@ use std::collections::BTreeSet;
 use ld_mohawk::ScriptEntry;
 
 use crate::book::{LEFT_PAGE, RIGHT_PAGE, back_buttons, forward_buttons};
+use crate::clock::{
+    BOTTOM_GEAR, GEARS_EXIT, GEARS_INIT, LEFT_LEVER, RESET_LEVER, RIGHT_LEVER, TOP_GEAR,
+    lever_buttons, reset_buttons,
+};
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
 use crate::variants::SCRATCH;
@@ -29,6 +33,8 @@ pub(crate) enum Write {
     Add(u16, u16),
     /// Subtract the amount, stopping at 0.
     Subtract(u16, u16),
+    /// Add the amount, going round past the last value to 0.
+    Turn(u16, u16),
 }
 
 /// What a script entry does in the states where `when` holds, in the state the entry
@@ -243,6 +249,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // line and turns the tower while the mouse is held; the disc draws the first two
         // into the map's stills and turns the tower with the map's button.
         ("myst", 202) => Vec::new(),
+        // Card entry and exit of the clock tower's gears: the gears and the weight are
+        // the card's own, and start where the entry handler puts them.
+        ("myst", GEARS_INIT | GEARS_EXIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -282,6 +291,10 @@ pub(crate) fn control_buttons(stack: &str, handlers: [u16; 3]) -> Option<Vec<Con
         // by five, and to the first or the last.
         ("myst", LEFT_PAGE) => Some(back_buttons()),
         ("myst", RIGHT_PAGE) => Some(forward_buttons()),
+        // The clock tower's gear levers: pull, and pull and hold; and the reset lever.
+        ("myst", LEFT_LEVER) => Some(lever_buttons(TOP_GEAR)),
+        ("myst", RIGHT_LEVER) => Some(lever_buttons(BOTTOM_GEAR)),
+        ("myst", RESET_LEVER) => Some(reset_buttons()),
         _ => None,
     }
 }
@@ -299,11 +312,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ),
     ("myst", &[120, 210, 307], "generator"),
     ("myst", &[121, 122, 123, 124], "cabin safe"),
-    (
-        "myst",
-        &[126, 127, 138, 139, 140, 144, 145, 212, 302],
-        "clock tower gears and weight",
-    ),
     (
         "myst",
         &[

@@ -23,6 +23,7 @@ mod actions;
 mod book;
 mod catalogue;
 mod checkpoints;
+mod clock;
 mod error;
 mod handlers;
 mod links;

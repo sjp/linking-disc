@@ -332,7 +332,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             | Write::Toggle(n)
             | Write::AddBit(n, _)
             | Write::Add(n, _)
-            | Write::Subtract(n, _) => n,
+            | Write::Subtract(n, _)
+            | Write::Turn(n, _) => n,
         };
         let Some(variable) = self.model.variable(card, number) else {
             return match lookup(&self.stack.name, number).map(|v| v.kind) {
@@ -353,6 +354,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 variable,
                 amount,
                 at_end: AtEnd::Clamp,
+            },
+            Write::Turn(_, amount) if amount < values => Effect::Add {
+                variable,
+                amount,
+                at_end: AtEnd::Wrap,
             },
             Write::Subtract(_, amount) if amount < values => Effect::Subtract {
                 variable,
@@ -1862,7 +1868,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         let look = &looks[&card_id];
         let mut with_button: BTreeSet<usize> = BTreeSet::new();
         // The states in which each button is shown, merged for buttons of the same
-        // hotspot that do the same.
+        // hotspot and part of it that do the same.
         let mut groups: Vec<(&SceneButton, BTreeSet<Vec<u16>>)> = Vec::new();
         for (bi, b) in buttons[scene].iter().enumerate() {
             if let Target::Here(target) = b.target
@@ -1877,6 +1883,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             let rows = rows.into_iter().map(|s| states[scene][s].clone());
             match groups.iter_mut().find(|(g, _)| {
                 g.planned.index == b.planned.index
+                    && g.planned.rect == b.planned.rect
                     && g.planned.effects == b.planned.effects
                     && g.target == b.target
                     && (g.planned.to == To::Stay) == (b.planned.to == To::Stay)
