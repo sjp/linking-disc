@@ -587,6 +587,14 @@ impl Report {
 /// produces from first play, up to `options.max_states` states, and does not tell
 /// states apart by the values of `options.untracked`.
 pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
+    check_areas(disc, options).0
+}
+
+/// [`check`], with the areas of `options.areas` that gave a [`Finding::DeadRead`]
+/// (bit `n` for the `n`th area): some of their entries, pressed again with another
+/// value of their bits, led to a state the exploration did not follow, or read dead
+/// bits.
+pub(crate) fn check_areas(disc: &CompiledDisc, options: &Options) -> (Report, u64) {
     let vm = Vm::new(disc);
     let stateless = disc.gprms_used.is_empty();
     let mut found = BTreeSet::new();
@@ -701,13 +709,14 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
     let (allowed, findings) = found
         .into_iter()
         .partition(|f| options.allow.contains(&f.kind()));
-    Report {
+    let report = Report {
         start: explored.start.ok().map(|s| s.menu),
         paths,
         states: explored.nodes.len(),
         findings,
         allowed,
-    }
+    };
+    (report, explored.failed_areas)
 }
 
 /// What menu `at` shows, if another menu of its scene shows something else.
@@ -866,6 +875,8 @@ struct Explored {
     /// Whether the exploration explored menu by menu, so that paths need the arrow
     /// keys that select each button.
     by_menu: bool,
+    /// The areas that gave a [`Finding::DeadRead`], as bits.
+    failed_areas: u64,
 }
 
 impl Explored {
@@ -1155,6 +1166,8 @@ struct Explorer<'a, 'o> {
     entries_to_check: Vec<(State, Key, u64)>,
     /// The same, for telling them apart.
     entries_checked: HashSet<(State, Key, u64)>,
+    /// The areas that gave a [`Finding::DeadRead`], as bits.
+    failed_areas: u64,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1246,6 +1259,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             area_values,
             entries_to_check: Vec::new(),
             entries_checked: Default::default(),
+            failed_areas: 0,
         };
         let scenes: BTreeSet<SceneId> = disc.menus().map(|(_, m)| m.scene).collect();
         explorer.scene_contexts = scenes
@@ -1408,54 +1422,63 @@ impl<'a, 'o> Explorer<'a, 'o> {
     /// of the bits of its areas met outside them: each must lead to a state already
     /// followed, or the states taken as one there may differ.
     fn check_entries(&mut self) {
-        /// The most combinations of values tried for one key press.
-        const MOST: usize = 1 << 16;
         let entries = std::mem::take(&mut self.entries_to_check);
         for (from, key, areas) in entries {
-            let mut states = vec![from];
-            for (i, b) in self.area_bits.iter().enumerate() {
-                if areas & 1 << i == 0 {
-                    continue;
-                }
-                if states.len() * self.area_values[i].len() > MOST {
-                    states.clear();
-                    break;
-                }
-                states = states
-                    .iter()
-                    .flat_map(|s| {
-                        self.area_values[i].iter().map(move |v| {
-                            let mut s = *s;
-                            for g in 0..GPRMS as usize {
-                                s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
-                            }
-                            s
-                        })
-                    })
-                    .collect();
+            if self.leads_to_known(from, key, areas) {
+                continue;
             }
-            let known = !states.is_empty()
-                && states.iter().all(|&s| {
-                    s == from
-                        || match self.vm.press(s, key) {
-                            Ok(next) => self.known(next, &self.context(&next)),
-                            // A fault is reported where play meets it.
-                            Err(_) => true,
-                        }
-                });
-            if !known {
-                let scene = self
-                    .vm
-                    .disc()
-                    .menu(from.menu)
-                    .expect("reached menus exist")
-                    .scene;
-                self.notes.found.insert(Finding::DeadRead {
-                    menu: from.menu,
-                    scene,
-                });
-            }
+            // The areas whose values alone lead elsewhere, or else all of them.
+            let alone = (0..self.area_bits.len())
+                .filter(|&i| areas & 1 << i != 0 && !self.leads_to_known(from, key, 1 << i))
+                .fold(0, |failed, i| failed | 1 << i);
+            self.failed_areas |= if alone == 0 { areas } else { alone };
+            let scene = self
+                .vm
+                .disc()
+                .menu(from.menu)
+                .expect("reached menus exist")
+                .scene;
+            self.notes.found.insert(Finding::DeadRead {
+                menu: from.menu,
+                scene,
+            });
         }
+    }
+
+    /// Whether `key` pressed in `from` with every value of the bits of the areas
+    /// `areas` met outside them leads to a state already followed.
+    fn leads_to_known(&self, from: State, key: Key, areas: u64) -> bool {
+        /// The most combinations of values tried for one key press.
+        const MOST: usize = 1 << 16;
+        let mut states = vec![from];
+        for (i, b) in self.area_bits.iter().enumerate() {
+            if areas & 1 << i == 0 {
+                continue;
+            }
+            if states.len() * self.area_values[i].len() > MOST {
+                return false;
+            }
+            states = states
+                .iter()
+                .flat_map(|s| {
+                    self.area_values[i].iter().map(move |v| {
+                        let mut s = *s;
+                        for g in 0..GPRMS as usize {
+                            s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
+                        }
+                        s
+                    })
+                })
+                .collect();
+        }
+        states.iter().all(|&s| {
+            s == from
+                || match self.vm.press(s, key) {
+                    Ok(next) => self.known(next, &self.context(&next)),
+                    // A fault is reported where play meets it.
+                    Err(_) => true,
+                }
+        })
     }
 
     /// The state as the exploration tells it apart from others: untracked registers
@@ -1616,6 +1639,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
         for g in self.options.untracked.iter() {
             kept_dead[usize::from(g)] = u16::MAX;
         }
+        let entered = if traced {
+            self.entered_areas(context, &to, &taint)
+        } else {
+            0
+        };
         if traced && taint.uses_dead(&kept_dead) {
             let scene = self
                 .vm
@@ -1627,12 +1655,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 menu: state.menu,
                 scene,
             });
+            // Taken as the areas' doing, if it enters or depends on some.
+            self.failed_areas |= entered;
         }
-        let entered = if traced {
-            self.entered_areas(context, &to, &taint)
-        } else {
-            0
-        };
         Some((next, to, taint, entered))
     }
 
@@ -1950,6 +1975,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             way_out: self.notes.way_out,
             edges: self.edges,
             by_menu: self.options.by_menu,
+            failed_areas: self.failed_areas,
         };
         (explored, found)
     }
