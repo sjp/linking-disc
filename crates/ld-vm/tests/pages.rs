@@ -1,17 +1,27 @@
 //! The pages screens, on the synthetic disc with state given pages: the dial as the
 //! page carried and the flags as a book. In every state play reaches, the pause menu's
 //! *Journal and pages* shows the page the dial names, *Next* the flags set, and the
-//! screens lead back to the pause menu and to play as it was.
+//! screens lead back to the pause menu and to play as it was. Then on a synthetic stack
+//! shaped like Myst Island's library, lowered with state: the page taken is the page
+//! the screen shows.
 
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io::Cursor as Bytes;
+
+use common::Player;
 
 use ld_compile::pages::{NEXT, PAUSE, RESUME, book_screen, carried_screen};
 use ld_compile::remote::JOURNAL;
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{Book, BookPage, Disc, MediaRef, Page, Pages, SceneId, VideoStandard};
+use ld_ir::{Book, BookPage, Disc, MediaRef, Page, Pages, SceneId, VariableId, VideoStandard};
+use ld_mohawk::Archive;
+use ld_myst::{NavGraph, Stack, lower_stack_with_state};
+use ld_testkit::hotspot::script;
+use ld_testkit::picture::direct_pict;
 use ld_testkit::state::{DIAL, FLAGS, stateful_disc};
+use ld_testkit::{CardBuilder, HotspotListBuilder, MohawkBuilder};
 use ld_vm::{Finding, FindingKind, Key, Options, State, Vm, check};
 
 /// The pages: the dial's values 1 to 5 each a page, and the three flags a book.
@@ -214,4 +224,148 @@ fn the_checks_pass_with_the_pages_screens() {
             assert!(n <= limits.commands_per_pgc, "{at}: {n}");
         }
     }
+}
+
+// Opcode 3 takes a page.
+const TAKE_PAGE: u16 = 3;
+// Catalogue numbers of Myst Island: the red and blue library pages in their place, and
+// the held page and its values for them.
+const RED_LIBRARY_PAGE: u16 = 102;
+const BLUE_LIBRARY_PAGE: u16 = 103;
+const HELD_PAGE: u32 = 1000;
+const RED: u16 = 7;
+const BLUE: u16 = 1;
+
+/// The hotspot of each page on its card.
+const PAGE_HOTSPOT: u32 = 0;
+const ENABLED: u16 = 2;
+
+/// The cards: the red page's, a hall between, and the blue page's.
+const RED_CARD: SceneId = SceneId(1);
+const HALL: SceneId = SceneId(2);
+const BLUE_CARD: SceneId = SceneId(3);
+
+/// The stack, read as Myst Island's library: card 1 with the red page and a way to the
+/// hall, 2 the hall with ways to 1 and 3, and 3 with the blue page and a way to the
+/// hall.
+fn library() -> Archive<Bytes<Vec<u8>>> {
+    let pict = direct_pict(544, 333, &[7; 3 * 544 * 333]);
+    let rect = |n: i16| [10 + 60 * n, 100, 60 + 60 * n, 200];
+    let take = |variable| script(&[(TAKE_PAGE, variable, &[])]);
+    let mut archive = MohawkBuilder::new().resource(*b"PICT", 101, None, &pict);
+    for (id, hotspots) in [
+        (
+            1,
+            HotspotListBuilder::new()
+                .hotspot(5, ENABLED, rect(0), 0, &take(RED_LIBRARY_PAGE))
+                .go_to(0, rect(1), 2),
+        ),
+        (
+            2,
+            HotspotListBuilder::new()
+                .go_to(0, rect(0), 1)
+                .go_to(0, rect(1), 3),
+        ),
+        (
+            3,
+            HotspotListBuilder::new()
+                .hotspot(5, ENABLED, rect(0), 0, &take(BLUE_LIBRARY_PAGE))
+                .go_to(0, rect(1), 2),
+        ),
+    ] {
+        let view = CardBuilder::new()
+            .image(101)
+            .references(id, 0, 0, 0)
+            .build();
+        archive = archive.resource(*b"VIEW", id, None, &view).resource(
+            *b"RLST",
+            id,
+            None,
+            &hotspots.build(),
+        );
+    }
+    Archive::open(Bytes::new(archive.build())).unwrap()
+}
+
+impl Player {
+    /// The page carried and the red and blue books' pages, as the pages screens show
+    /// them from where play is: the lines of each screen, by its heading.
+    fn pages_shown(&self) -> Vec<(String, Vec<String>)> {
+        let vm = self.vm();
+        let paused = vm.press(self.state, Key::Menu).unwrap();
+        let mut at = vm
+            .press(select(&self.program, paused, JOURNAL), Key::Enter)
+            .unwrap();
+        let mut out = Vec::new();
+        loop {
+            let menu = self.program.menu(at.menu).unwrap();
+            let still = menu.still.unwrap();
+            let screen = &self
+                .program
+                .screens
+                .iter()
+                .find(|s| s.still == still)
+                .unwrap()
+                .screen;
+            let ld_media::Screen::List(list) = screen else {
+                panic!("{} is not a pages screen", menu.scene);
+            };
+            out.push((list.heading.clone(), list.lines.clone()));
+            if menu.button(at.button).unwrap().source != NEXT {
+                return out;
+            }
+            at = vm.press(at, Key::Enter).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_page_taken_is_the_page_the_screen_shows() {
+    let mut archive = library();
+    let stack = Stack::read("myst", &mut archive).unwrap();
+    let graph = NavGraph::build(&stack, 1).unwrap();
+    let disc = lower_stack_with_state(&stack, &graph, &mut archive)
+        .unwrap()
+        .disc;
+    // Both library pages can be carried, and each goes in its book.
+    let pages = disc.pages.as_ref().unwrap();
+    assert_eq!(pages.carried, VariableId(HELD_PAGE));
+    let names: Vec<&str> = pages.pages.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Blue library page", "Red library page"]);
+
+    let mut p = Player::new(disc, &Limits::NATIVE);
+    assert_eq!(p.scene(), RED_CARD);
+    let none = |carried: &str| {
+        vec![
+            ("Page carried".to_owned(), vec![carried.to_owned()]),
+            (
+                "Red book".to_owned(),
+                vec!["No pages returned yet".to_owned()],
+            ),
+            (
+                "Blue book".to_owned(),
+                vec!["No pages returned yet".to_owned()],
+            ),
+        ]
+    };
+    assert_eq!(p.pages_shown(), none("No page"));
+
+    // Take the red page: the screen shows it, wherever play goes.
+    p.use_hotspot(PAGE_HOTSPOT);
+    assert_eq!(p.value(HELD_PAGE), RED);
+    assert_eq!(p.pages_shown(), none("Red library page"));
+    p.walk_to(HALL);
+    assert_eq!(p.pages_shown(), none("Red library page"));
+
+    // Take the blue one instead: the red goes back to its place.
+    p.walk_to(BLUE_CARD);
+    p.use_hotspot(PAGE_HOTSPOT);
+    assert_eq!(p.value(HELD_PAGE), BLUE);
+    assert_eq!(p.pages_shown(), none("Blue library page"));
+
+    // Put it back: nothing carried.
+    p.use_hotspot(PAGE_HOTSPOT);
+    assert_eq!(p.value(HELD_PAGE), 0);
+    assert_eq!(p.pages_shown(), none("No page"));
+    p.replays();
 }

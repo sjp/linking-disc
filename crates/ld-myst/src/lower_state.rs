@@ -24,6 +24,7 @@ use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
+use crate::pages::pages;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
 use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
@@ -1883,12 +1884,13 @@ pub fn lower_stack_with_state<R: Read + Seek>(
     };
     let ids: BTreeSet<SceneId> = scenes.iter().map(|s| s.id).collect();
     let checkpoints = checkpoints(&stack.name, &ids, &variables);
+    let pages = pages(&scenes, &variables);
     let mut disc = Disc {
         scenes,
         entry: scene_id(keys[start]),
         variables,
         checkpoints,
-        pages: None,
+        pages,
     };
     disc.sort_by_id();
     Ok(Lowering {

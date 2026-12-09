@@ -16,6 +16,8 @@
 //! and the state the engine keeps itself, its range, initial value and how long it lives.
 //! [`Variants`] counts the distinct stills and menus each card needs for the state it
 //! can be in, and [`Checkpoints`] the progress states a save code has to tell apart.
+//! A disc lowered with state names the pages the player can carry and the books they
+//! go in, for the pages screens ([`Pages`](ld_ir::Pages)).
 
 mod actions;
 mod catalogue;
@@ -26,6 +28,7 @@ mod lower;
 mod lower_state;
 mod nav;
 mod output;
+mod pages;
 mod stack;
 mod state;
 mod tower;
