@@ -14,7 +14,8 @@
 //!
 //! [`Overlay`] draws the button highlights of a menu as indexed PNGs and writes the
 //! `spumux` control file that describes its buttons, and [`Overlay::subpicture`]
-//! encodes it as a subpicture unit without `spumux`.
+//! encodes it as a subpicture unit without `spumux`. [`encode_silence`] encodes the
+//! one AC-3 frame of silence that a menu carries.
 
 mod composite;
 mod error;
@@ -22,6 +23,7 @@ mod geometry;
 mod json;
 mod overlay;
 mod probe;
+mod silence;
 mod spu;
 mod still;
 mod yuv;
@@ -37,6 +39,10 @@ pub use overlay::{
 pub use probe::{
     AudioInfo, FrameRate, MovieInfo, Rational, StreamInfo, StreamKind, VideoInfo, parse_ffprobe,
     probe,
+};
+pub use silence::{
+    EncodedSilence, SILENCE_BYTES, SILENCE_FILE, STAGE as SILENCE_STAGE, encode_silence,
+    silence_args, silence_run,
 };
 pub use spu::{
     DecodedSpu, MAX_SPU_SIZE, PALETTE_BLACK, SpuColours, SpuError, Subpicture, decode_spu,

@@ -64,6 +64,18 @@ pub enum Error {
         /// The VBV buffer size in bytes.
         limit: u64,
     },
+
+    /// ffmpeg's silence is not one AC-3 frame of the expected size.
+    #[error(
+        "{path}: {bytes} bytes, not one AC-3 frame of {} bytes",
+        crate::SILENCE_BYTES
+    )]
+    NotOneAc3Frame {
+        /// The encoded file.
+        path: PathBuf,
+        /// Its size.
+        bytes: usize,
+    },
 }
 
 /// What is wrong with the JSON printed by `ffprobe`.
