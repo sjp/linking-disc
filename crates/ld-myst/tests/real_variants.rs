@@ -17,8 +17,18 @@ const ARCHIVES: [&str; 8] = [
     "myst", "channel", "mechan", "selen", "stone", "dunny", "intro", "credits",
 ];
 
-/// Cards with more stills than this are listed.
+/// Cards with more stills or menus than this are listed.
 const LISTED: u128 = 98;
+
+/// The combination panels, whose combinations cannot each be a still: the fireplace
+/// grid, the rocket's sliders, the sound lock and the code lock. Totals are also given
+/// without them.
+const PANELS: [(&str, u16); 4] = [
+    ("myst", 4162),
+    ("myst", 4530),
+    ("selen", 1147),
+    ("mechan", 6267),
+];
 
 /// The extract stage output's `files/` directory under `work/` that has every archive.
 fn files() -> Option<PathBuf> {
@@ -42,49 +52,41 @@ fn count_variants() {
         return;
     };
     let (mut stills, mut menus) = (0u128, 0u128);
-    let (mut small_stills, mut small_menus) = (0u128, 0u128);
     for age in ARCHIVES {
         let path = dir.join(format!("{age}.dat"));
         let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
         let stack = Stack::read(age, &mut archive).unwrap();
         let variants = Variants::count(&stack);
-        let large: Vec<_> = variants
-            .cards
-            .iter()
-            .filter(|c| c.stills > LISTED || c.menus > LISTED)
-            .collect();
-        let large_stills: u128 = large.iter().map(|c| c.stills).fold(0, u128::saturating_add);
-        let large_menus: u128 = large.iter().map(|c| c.menus).fold(0, u128::saturating_add);
-        println!(
-            "{age}: {} cards, {} vary; {} stills, {} menus; without the {} cards over {LISTED}: {} stills, {} menus",
-            variants.cards.len(),
-            variants.varying(),
-            variants.stills(),
-            variants.menus(),
-            large.len(),
-            variants.stills() - large_stills,
-            variants.menus() - large_menus,
-        );
-        for c in &large {
-            println!(
-                "  card {}: {} stills, {} menus, on {:?}",
-                c.card, c.stills, c.menus, c.depends_on
-            );
-        }
-        stills = stills.saturating_add(variants.stills());
-        menus = menus.saturating_add(variants.menus());
-        small_stills += variants.stills() - large_stills;
-        small_menus += variants.menus() - large_menus;
         assert!(
             variants
                 .cards
                 .iter()
                 .all(|c| c.stills >= 1 && c.menus >= c.stills)
         );
+        let panel = |card: u16| PANELS.contains(&(age, card));
+        let (age_stills, age_menus) = variants
+            .cards
+            .iter()
+            .filter(|c| !panel(c.card))
+            .fold((0u128, 0u128), |(s, m), c| (s + c.stills, m + c.menus));
+        println!(
+            "{age}: {} cards, {} vary; without the panels {age_stills} stills, {age_menus} menus",
+            variants.cards.len(),
+            variants.varying(),
+        );
+        for c in &variants.cards {
+            if c.stills > LISTED || c.menus > LISTED {
+                let mark = if panel(c.card) { " (panel)" } else { "" };
+                println!(
+                    "  card {}{mark}: {} stills, {} menus, on {:?}",
+                    c.card, c.stills, c.menus, c.depends_on
+                );
+            }
+        }
+        stills += age_stills;
+        menus += age_menus;
     }
-    println!(
-        "all: {stills} stills, {menus} menus; without the large cards: {small_stills} stills, {small_menus} menus"
-    );
+    println!("all, without the panels: {stills} stills, {menus} menus");
     let checkpoints = Checkpoints::count();
     println!(
         "checkpoints: {} states of progress, {} with the arrival point ({} bits)",
