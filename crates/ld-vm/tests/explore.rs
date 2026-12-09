@@ -4,7 +4,8 @@
 //! frame, the island's puzzles as areas, menu by menu), reaches the same menus as the
 //! exploration of every state, through fewer states, and its paths play as reported.
 //! Two puzzles of the island add their states to each other's rather than multiply
-//! them, and a puzzle that play cannot set back from within its own scenes is found.
+//! them, and so do a book whose page only its own scene keeps and a puzzle; a puzzle
+//! that play cannot set back from within its own scenes is found.
 
 use std::collections::BTreeSet;
 
@@ -31,6 +32,8 @@ const LEVER: VariableId = VariableId(5);
 /// The dials of two puzzles of the island, kept for the whole game.
 const DIAL_A: VariableId = VariableId(6);
 const DIAL_B: VariableId = VariableId(7);
+/// The page of a book, which only the book's scene keeps.
+const BOOK_PAGE: VariableId = VariableId(8);
 
 fn still(n: u8) -> MediaRef {
     MediaRef {
@@ -293,13 +296,26 @@ fn a_dead_bit_read_is_found() {
 
 #[test]
 fn regions_need_no_game_long_state_of_their_own() {
-    // An age that reads the island's switch is explored with the rest.
+    // An age that reads the island's switch is explored with that switch: it is not
+    // a region with the island's state as its frame, only one that keeps its lever,
+    // whose frame is the rest.
     let mut disc = game();
     disc.scenes[2]
         .variants
         .push(variant(Condition::equals(SWITCH, 1), 212));
-    let split = exploration_options(&disc, &Limits::NATIVE, &every_state(&disc)).unwrap();
-    assert!(split.regions.is_empty());
+    let limits = Limits::NATIVE;
+    let split = exploration_options(&disc, &limits, &every_state(&disc)).unwrap();
+    let field = ld_compile::allocate(&disc, &limits)
+        .unwrap()
+        .field(SWITCH)
+        .copied()
+        .unwrap();
+    assert!(
+        split
+            .regions
+            .iter()
+            .all(|r| r.frame[usize::from(field.gprm)] & field.mask() == 0)
+    );
 }
 
 /// A puzzle of the island off scene 102: a dial of `values` positions in scene
@@ -477,4 +493,104 @@ fn a_puzzle_play_cannot_set_back_is_found() {
         dial_looks(&pruned.program, &pruned.report),
         dial_looks(&program, &every)
     );
+}
+
+/// A book off scene 102, in scene 500: a button turns its page on by one, going round,
+/// and each page has its own look. The page is the scene's own, back at the first
+/// whenever play opens the book.
+fn book(pages: u16) -> (Scene, Variable) {
+    let turn = vec![Effect::Add {
+        variable: BOOK_PAGE,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    let book = scene(
+        500,
+        vec![
+            button(0, turn, None, None),
+            button(1, Vec::new(), Some(102), None),
+        ],
+        (1..pages)
+            .map(|p| variant(Condition::equals(BOOK_PAGE, p), 120 + p as u8))
+            .collect(),
+    );
+    let variable = Variable {
+        id: BOOK_PAGE,
+        values: pages,
+        initial: 0,
+        life: Life::Local(vec![SceneId(500)]),
+    };
+    (book, variable)
+}
+
+/// [`game_with`] the first puzzle, if `puzzle`, and the book, if `pages` is not 0.
+fn game_with_book(puzzle: bool, pages: u16) -> Disc {
+    let puzzles: &[(VariableId, u16, u32)] = if puzzle { &[PUZZLE_A] } else { &[] };
+    let mut disc = game_with(puzzles);
+    if pages > 0 {
+        let (book, variable) = book(pages);
+        let island = disc
+            .scenes
+            .iter_mut()
+            .find(|s| s.id == SceneId(102))
+            .unwrap();
+        let id = island.buttons.len() as u32;
+        island.buttons.push(button(id, Vec::new(), Some(500), None));
+        disc.scenes.push(book);
+        disc.variables.push(variable);
+        disc.checkpoints.as_mut().unwrap().regions[0]
+            .scenes
+            .push(SceneId(500));
+    }
+    disc
+}
+
+#[test]
+fn a_book_and_a_puzzle_add_their_states() {
+    let limits = Limits::NATIVE;
+    let states = |puzzle: bool, pages: u16| {
+        let disc = game_with_book(puzzle, pages);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        assert_eq!(
+            split.areas.len(),
+            usize::from(puzzle),
+            "the puzzle is an area"
+        );
+        let regions = split
+            .regions
+            .iter()
+            .filter(|r| r.scenes.contains(&SceneId(500)))
+            .count();
+        assert_eq!(regions, usize::from(pages > 0), "the book is a region");
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+        }
+        (parts.states, every.states)
+    };
+    let pages = 12;
+    let (none, none_every) = states(false, 0);
+    let (puzzle, puzzle_every) = states(true, 0);
+    let (book, book_every) = states(false, pages);
+    let (both, both_every) = states(true, pages);
+    println!(
+        "taken apart: {none}, {puzzle}, {book}, {both}; every state: {none_every}, \
+         {puzzle_every}, {book_every}, {both_every}"
+    );
+    // The puzzle and the book each add their own states.
+    assert!(
+        both <= puzzle + book - none + 2,
+        "both: {both} states, against {puzzle} and {book} for each alone and {none} for \
+         neither"
+    );
+    // The exploration of every state multiplies them.
+    assert!(both_every > puzzle_every + book_every);
 }

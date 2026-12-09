@@ -88,6 +88,10 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   neither kept in save codes nor read by the pages screen, and whose scenes lie
 ///   outside those regions, is an [`Area`] of those scenes: a puzzle of Myst Island,
 ///   say, whose state only its own scenes read;
+/// - the scenes outside those regions and areas that keep state of their own (a book
+///   whose page only its scene keeps, say), each group of them sharing such
+///   variables, are a [`Region`] whose frame is every game-long variable they do not
+///   use;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
@@ -147,12 +151,12 @@ fn split_options(
         .filter(|v| v.life == Life::Game)
         .map(|v| v.id)
         .collect();
-    let scenes: BTreeMap<SceneId, &Scene> = disc.scenes.iter().map(|s| (s.id, s)).collect();
+    let by_id: BTreeMap<SceneId, &Scene> = disc.scenes.iter().map(|s| (s.id, s)).collect();
     for region in disc.checkpoints.iter().flat_map(|c| &c.regions) {
         let used: BTreeSet<VariableId> = region
             .scenes
             .iter()
-            .filter_map(|s| scenes.get(s))
+            .filter_map(|s| by_id.get(s))
             .flat_map(|s| used_in(s))
             .collect();
         if used.is_disjoint(&game_long) {
@@ -194,7 +198,58 @@ fn split_options(
             options.areas.push(area);
         }
     }
+
+    let in_areas: BTreeSet<SceneId> = options
+        .areas
+        .iter()
+        .flat_map(|a| a.scenes.iter().copied())
+        .collect();
+    for scenes in keeping_their_own(disc, &in_regions) {
+        if !scenes.is_disjoint(&in_areas) {
+            continue;
+        }
+        let used: BTreeSet<VariableId> = scenes
+            .iter()
+            .filter_map(|s| by_id.get(s))
+            .flat_map(|s| used_in(s))
+            .collect();
+        let frame = bits(&mut game_long.difference(&used).copied());
+        if frame != [0; GPRMS as usize] {
+            options.regions.push(Region { scenes, frame });
+        }
+    }
     Ok(options)
+}
+
+/// The scenes outside `in_regions` that keep state of their own, in groups: the
+/// scenes of each variable local to some of them, two variables local to a scene
+/// being in one group. The groups are in the order of their first scene.
+fn keeping_their_own(disc: &Disc, in_regions: &BTreeSet<SceneId>) -> Vec<BTreeSet<SceneId>> {
+    let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
+    let mut groups: Vec<BTreeSet<SceneId>> = Vec::new();
+    for v in &disc.variables {
+        let Life::Local(list) = &v.life else {
+            continue;
+        };
+        let mut merged: BTreeSet<SceneId> = list
+            .iter()
+            .filter(|s| ours.contains(s) && !in_regions.contains(s))
+            .copied()
+            .collect();
+        if merged.is_empty() {
+            continue;
+        }
+        groups.retain(|scenes| {
+            if scenes.is_disjoint(&merged) {
+                return true;
+            }
+            merged.extend(scenes);
+            false
+        });
+        groups.push(merged);
+    }
+    groups.sort_by_key(|scenes| scenes.first().copied());
+    groups
 }
 
 /// The variables kept for the whole game or in save codes that `disc`'s scenes use,
