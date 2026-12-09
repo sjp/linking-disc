@@ -107,6 +107,12 @@ impl Yuv420 {
     }
 }
 
+/// Y', Cb and Cr of one pixel.
+pub(crate) fn ycbcr(rgb: [u8; 3]) -> [u8; 3] {
+    let sum = rgb.map(u32::from);
+    [luma(rgb), blue_difference(sum, 1), red_difference(sum, 1)]
+}
+
 /// `num / den` rounded to the nearest integer, halves up. `den` is positive.
 fn round_div(num: i64, den: i64) -> i64 {
     (2 * num + den).div_euclid(2 * den)
@@ -141,11 +147,6 @@ fn red_difference(rgb: [u32; 3], n: i64) -> u8 {
 mod tests {
     use super::*;
     use image::Rgb;
-
-    fn ycbcr(rgb: [u8; 3]) -> [u8; 3] {
-        let sum = rgb.map(u32::from);
-        [luma(rgb), blue_difference(sum, 1), red_difference(sum, 1)]
-    }
 
     #[test]
     fn reference_colours() {

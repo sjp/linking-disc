@@ -13,7 +13,8 @@
 //! of other images over a card image, for the stills of a card's states.
 //!
 //! [`Overlay`] draws the button highlights of a menu as indexed PNGs and writes the
-//! `spumux` control file that describes its buttons.
+//! `spumux` control file that describes its buttons, and [`Overlay::subpicture`]
+//! encodes it as a subpicture unit without `spumux`.
 
 mod composite;
 mod error;
@@ -21,6 +22,7 @@ mod geometry;
 mod json;
 mod overlay;
 mod probe;
+mod spu;
 mod still;
 mod yuv;
 
@@ -35,6 +37,10 @@ pub use overlay::{
 pub use probe::{
     AudioInfo, FrameRate, MovieInfo, Rational, StreamInfo, StreamKind, VideoInfo, parse_ffprobe,
     probe,
+};
+pub use spu::{
+    DecodedSpu, MAX_SPU_SIZE, PALETTE_BLACK, SpuColours, SpuError, Subpicture, decode_spu,
+    encode_spu,
 };
 pub use still::{
     EncodedStill, QUANTISER, SCALE_FILTER, STAGE as STILL_STAGE, STILL_FILE, VBV_BUFFER_BITS,
