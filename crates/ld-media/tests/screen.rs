@@ -5,7 +5,8 @@ use ld_ir::VideoStandard;
 use std::collections::BTreeSet;
 
 use ld_media::{
-    FrameGeometry, KeypadScreen, MIN_BUTTON_SIDE, SCREEN_SIZE, Screen, TextScreen, action_safe,
+    FrameGeometry, KeypadScreen, ListScreen, MIN_BUTTON_SIDE, SCREEN_SIZE, Screen, TextScreen,
+    action_safe,
 };
 
 fn pause() -> TextScreen {
@@ -215,4 +216,86 @@ fn a_keypad_is_a_grid_of_keys_over_a_row_of_actions_and_a_row_of_dots() {
 fn a_keypad_holds_at_most_four_rows_of_eight_keys() {
     let keys = [SYMBOLS.as_slice(), &["!"]].concat();
     KeypadScreen::new("Enter code", 6, 0, &keys, &["OK"]);
+}
+
+fn red_book(lines: &[&str]) -> ListScreen {
+    ListScreen::new("Red book", lines, &["Next", "Pause menu", "Resume"])
+}
+
+#[test]
+fn a_list_screen_has_its_lines_under_the_heading_and_its_actions_in_a_row_below() {
+    let lines = [
+        "Pages returned:",
+        "Library",
+        "Selenitic",
+        "Mechanical",
+        "Stoneship",
+        "Channelwood",
+    ];
+    let screen = red_book(&lines);
+    assert_eq!(screen.render(), red_book(&lines).render());
+    assert_eq!(Screen::from(red_book(&lines)).still(), screen.still());
+    assert_ne!(screen.still(), red_book(&lines[..5]).still());
+    let rects = screen.action_rects();
+    assert_eq!(rects.len(), 3);
+    // One row, left to right, centred across the screen, each as wide as its text.
+    for pair in rects.windows(2) {
+        assert_eq!((pair[0].top, pair[0].bottom), (pair[1].top, pair[1].bottom));
+        assert!(pair[0].right < pair[1].left, "{rects:?}");
+    }
+    let width = |r: &ld_ir::SourceRect| r.right - r.left;
+    assert!(width(&rects[0]) < width(&rects[1]));
+    let (left, right) = (rects[0].left, rects[2].right);
+    assert_eq!(left, i32::try_from(SCREEN_SIZE.width).unwrap() - right);
+
+    // The six lines: 16 font pixels of 2 screen pixels every 36 from 152, above the
+    // actions, each lit; below the heading, nothing else outside the actions.
+    let image = screen.render();
+    let background = *image.get_pixel(0, 0);
+    let line_of = |y: u32| (152..152 + 6 * 36).contains(&y).then(|| (y - 152) / 36);
+    assert!(152 + 5 * 36 + 32 < u32::try_from(rects[0].top).unwrap());
+    let mut lit = [0; 6];
+    let mut in_actions = vec![0; rects.len()];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if *pixel == background || y < 72 + 16 * 3 {
+            continue;
+        }
+        let (xi, yi) = (i32::try_from(x).unwrap(), i32::try_from(y).unwrap());
+        if let Some(i) = rects
+            .iter()
+            .position(|r| (r.left..r.right).contains(&xi) && (r.top..r.bottom).contains(&yi))
+        {
+            in_actions[i] += 1;
+            continue;
+        }
+        let line = line_of(y).unwrap_or_else(|| panic!("stray text at {x}, {y}"));
+        assert!((y - 152) % 36 < 32, "between lines at {x}, {y}");
+        lit[line as usize] += 1;
+    }
+    assert!(lit.iter().all(|&n| n > 0), "{lit:?}");
+    assert!(in_actions.iter().all(|&n| n > 0), "{in_actions:?}");
+
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let geometry = FrameGeometry::new(SCREEN_SIZE, standard).unwrap();
+        let safe = action_safe(standard.frame_size());
+        for rect in &rects {
+            let mapped = geometry.map_rect(*rect).unwrap();
+            assert_eq!(geometry.button_rect(*rect), Some(mapped));
+            assert!(mapped.left >= safe.left && mapped.right <= safe.right);
+            assert!(mapped.top >= safe.top && mapped.bottom <= safe.bottom);
+            assert!(mapped.bottom - mapped.top >= MIN_BUTTON_SIDE);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "too many lines")]
+fn a_list_screen_holds_at_most_six_lines() {
+    red_book(&["a", "b", "c", "d", "e", "f", "g"]);
+}
+
+#[test]
+#[should_panic(expected = "too many actions")]
+fn a_list_screen_holds_at_most_three_actions() {
+    ListScreen::new("Heading", &[], &["a", "b", "c", "d"]);
 }

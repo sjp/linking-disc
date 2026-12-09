@@ -20,8 +20,9 @@
 //!
 //! [`TextScreen`] draws the disc's own screens, such as the title and pause menus and
 //! the save code's: a heading, perhaps a line in large type, and a column of items;
-//! [`KeypadScreen`] draws a keypad for typing a save code. Both use the one bundled
-//! font, Terminus Bold (SIL Open Font License 1.1, `fonts/OFL.TXT`).
+//! [`KeypadScreen`] draws a keypad for typing a save code, and [`ListScreen`] a page of
+//! lines, such as the pages the player has. All use the one bundled font, Terminus Bold
+//! (SIL Open Font License 1.1, `fonts/OFL.TXT`).
 
 mod composite;
 mod error;
@@ -50,7 +51,8 @@ pub use probe::{
 };
 pub use screen::{
     HEADING_SCALE, ITEM_SCALE, KEYPAD_ACTIONS, KEYPAD_COLUMNS, KEYPAD_DOTS, KEYPAD_ROWS,
-    KeypadScreen, LARGE_SCALE, MAX_ITEMS, MAX_LARGE_ITEMS, SCREEN_SIZE, Screen, TextScreen,
+    KeypadScreen, LARGE_SCALE, LIST_ACTIONS, LIST_LINES, ListScreen, MAX_ITEMS, MAX_LARGE_ITEMS,
+    SCREEN_SIZE, Screen, TextScreen,
 };
 pub use silence::{
     EncodedSilence, SILENCE_BYTES, SILENCE_FILE, STAGE as SILENCE_STAGE, encode_silence,

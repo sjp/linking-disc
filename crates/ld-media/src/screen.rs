@@ -4,11 +4,12 @@
 //! A [`TextScreen`] is a heading, perhaps a short line in large type under it (such as
 //! a symbol of a save code), and a column of items, each item a button. A
 //! [`KeypadScreen`] is a heading, a row of dots that counts what has been typed, and a
-//! grid of keys with a row of actions under it, each key and action a button; a
-//! [`Screen`] is either. Each is drawn
-//! at [`SCREEN_SIZE`], a 4:3 picture of square pixels, which [`FrameGeometry`] maps into
-//! the frame like any still; [`TextScreen::item_rects`] and [`KeypadScreen::key_rects`]
-//! give the buttons' rectangles in the same pixels. The text is set in the bundled bitmap font, each of its pixels
+//! grid of keys with a row of actions under it, each key and action a button. A
+//! [`ListScreen`] is a heading, lines of text, such as the pages the player has, and a
+//! row of actions at the bottom. A [`Screen`] is any of them. Each is drawn at
+//! [`SCREEN_SIZE`], a 4:3 picture of square pixels, which [`FrameGeometry`] maps into
+//! the frame like any still; [`TextScreen::item_rects`], [`KeypadScreen::key_rects`]
+//! and [`ListScreen::action_rects`] give the buttons' rectangles in the same pixels. The text is set in the bundled bitmap font, each of its pixels
 //! drawn as a square block ([`HEADING_SCALE`], [`ITEM_SCALE`]), so the picture depends
 //! on the text alone and is the same on every machine. [`Screen::still`] names the
 //! picture by the SHA-256 of its pixels.
@@ -187,6 +188,138 @@ impl TextScreen {
                 ITEM_SCALE,
                 ITEM,
             );
+        }
+        image
+    }
+
+    /// The media reference of the screen's picture ([`Screen::still`]).
+    pub fn still(&self) -> MediaRef {
+        still_of(&self.render())
+    }
+}
+
+/// The most lines a list screen has room for.
+pub const LIST_LINES: usize = 6;
+/// The most actions a list screen has room for.
+pub const LIST_ACTIONS: usize = 3;
+
+/// Where the top of a list screen's first line is, and from the top of one line to the
+/// top of the next.
+const LINES_TOP: u32 = 152;
+const LINE_PITCH: u32 = 36;
+/// Where the top of a list screen's row of actions is, and the room between two.
+const ACTIONS_TOP: u32 = 376;
+const ACTION_GAP: u32 = 16;
+
+/// A screen that reads like a page: a heading, lines of text under it, and a row of
+/// actions at the bottom, each a button as wide as its text and the room around it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+pub struct ListScreen {
+    /// The heading, at the top.
+    pub heading: String,
+    /// The lines, from the top down.
+    pub lines: Vec<String>,
+    /// The actions, from the left.
+    pub actions: Vec<String>,
+}
+
+impl ListScreen {
+    /// A screen headed `heading` with `lines` (at most [`LIST_LINES`]) and `actions`
+    /// (at most [`LIST_ACTIONS`]).
+    ///
+    /// # Panics
+    ///
+    /// If there are too many lines or actions, or some text is too wide for the
+    /// screen.
+    pub fn new(heading: &str, lines: &[&str], actions: &[&str]) -> Self {
+        assert!(lines.len() <= LIST_LINES, "too many lines");
+        assert!(actions.len() <= LIST_ACTIONS, "too many actions");
+        let screen = ListScreen {
+            heading: heading.to_owned(),
+            lines: lines.iter().map(|&s| s.to_owned()).collect(),
+            actions: actions.iter().map(|&s| s.to_owned()).collect(),
+        };
+        let font = terminus();
+        let room = SCREEN_SIZE.width * 4 / 5;
+        assert!(
+            font.width(heading) * HEADING_SCALE <= room,
+            "the heading is too wide"
+        );
+        assert!(
+            lines.iter().all(|l| font.width(l) * ITEM_SCALE <= room),
+            "a line is too wide"
+        );
+        assert!(screen.row_width(font) <= room, "the actions are too wide");
+        screen
+    }
+
+    /// The width of each action's rectangle.
+    fn action_widths(&self, font: &Font) -> Vec<u32> {
+        let widths = self.actions.iter();
+        widths
+            .map(|a| font.width(a) * ITEM_SCALE + 2 * ITEM_PAD_X)
+            .collect()
+    }
+
+    /// The width of the row of actions.
+    fn row_width(&self, font: &Font) -> u32 {
+        let widths = self.action_widths(font);
+        let gaps = u32::try_from(widths.len().saturating_sub(1)).expect("few actions");
+        widths.iter().sum::<u32>() + gaps * ACTION_GAP
+    }
+
+    /// The rectangle of each action, in source pixels, from the left: in a row centred
+    /// across the screen, under the room for the lines.
+    pub fn action_rects(&self) -> Vec<SourceRect> {
+        let font = terminus();
+        let height = font.line_height() * ITEM_SCALE + 2 * ITEM_PAD_Y;
+        let mut left = (SCREEN_SIZE.width - self.row_width(font)) / 2;
+        let edge = |n: u32| i32::try_from(n).expect("inside the screen");
+        let mut out = Vec::new();
+        for width in self.action_widths(font) {
+            out.push(SourceRect {
+                left: edge(left),
+                top: edge(ACTIONS_TOP),
+                right: edge(left + width),
+                bottom: edge(ACTIONS_TOP + height),
+            });
+            left += width + ACTION_GAP;
+        }
+        out
+    }
+
+    /// The screen's picture.
+    pub fn render(&self) -> RgbImage {
+        let font = terminus();
+        let mut image = RgbImage::from_pixel(SCREEN_SIZE.width, SCREEN_SIZE.height, BACKGROUND);
+        let centre = |text: &str, scale: u32| (SCREEN_SIZE.width - font.width(text) * scale) / 2;
+        let heading = &self.heading;
+        draw(
+            &mut image,
+            font,
+            heading,
+            (centre(heading, HEADING_SCALE), HEADING_TOP),
+            HEADING_SCALE,
+            HEADING,
+        );
+        for (line, top) in self
+            .lines
+            .iter()
+            .zip((LINES_TOP..).step_by(LINE_PITCH as usize))
+        {
+            draw(
+                &mut image,
+                font,
+                line,
+                (centre(line, ITEM_SCALE), top),
+                ITEM_SCALE,
+                ITEM,
+            );
+        }
+        for (action, rect) in self.actions.iter().zip(self.action_rects()) {
+            let top = u32::try_from(rect.top).expect("inside the screen") + ITEM_PAD_Y;
+            let left = u32::try_from(rect.left).expect("inside the screen") + ITEM_PAD_X;
+            draw(&mut image, font, action, (left, top), ITEM_SCALE, ITEM);
         }
         image
     }
@@ -381,6 +514,8 @@ pub enum Screen {
     Text(TextScreen),
     /// A keypad.
     Keypad(KeypadScreen),
+    /// A heading, lines of text and a row of actions.
+    List(ListScreen),
 }
 
 impl Screen {
@@ -389,6 +524,7 @@ impl Screen {
         match self {
             Screen::Text(s) => &s.heading,
             Screen::Keypad(s) => &s.heading,
+            Screen::List(s) => &s.heading,
         }
     }
 
@@ -397,6 +533,7 @@ impl Screen {
         match self {
             Screen::Text(s) => s.item_rects(),
             Screen::Keypad(s) => s.key_rects(),
+            Screen::List(s) => s.action_rects(),
         }
     }
 
@@ -405,6 +542,7 @@ impl Screen {
         match self {
             Screen::Text(s) => s.render(),
             Screen::Keypad(s) => s.render(),
+            Screen::List(s) => s.render(),
         }
     }
 
@@ -425,6 +563,12 @@ impl From<TextScreen> for Screen {
 impl From<KeypadScreen> for Screen {
     fn from(screen: KeypadScreen) -> Self {
         Screen::Keypad(screen)
+    }
+}
+
+impl From<ListScreen> for Screen {
+    fn from(screen: ListScreen) -> Self {
+        Screen::List(screen)
     }
 }
 
