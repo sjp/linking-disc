@@ -1,7 +1,8 @@
 //! Compiles Myst Island's lowering with state, from the archive extracted from the real
 //! source disc, under both backends' limits, and prints what the remote's menus cost:
 //! the scene dispatcher's program chains and commands in each titleset, against what
-//! one central dispatcher would take, and the commands that store the scene number.
+//! one central dispatcher would take, the commands that store the scene number, and the
+//! menus that show the save code.
 //! The archive is not in the repository, so the test is ignored by default; run it with
 //! `cargo test -p ld-compile --test real_remote -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -12,6 +13,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use ld_cache::fs::sorted_dir_entries;
+use ld_compile::savecode::SaveCodes;
 use ld_compile::{AdjacencyOverrides, Authoring, Command, Limits, compile};
 use ld_ir::{SceneId, VideoStandard};
 use ld_mohawk::Archive;
@@ -111,6 +113,30 @@ fn myst_island_dispatcher_command_counts() {
             chains.values().map(Vec::len).sum::<usize>(),
             screens.join(", ")
         );
+        // The save code's scenes: each symbol's screens and chains.
+        let codes = SaveCodes::new(&disc)
+            .unwrap()
+            .expect("Myst Island has save codes");
+        let symbol =
+            |m: &ld_compile::Menu| (0..codes.len()).any(|p| m.scene == SceneId::save_code(p));
+        let screens = program
+            .menus()
+            .filter(|(_, m)| symbol(m) && m.still.is_some())
+            .count();
+        let code_chains: Vec<usize> = program
+            .menus()
+            .filter(|(_, m)| symbol(m) && m.still.is_none())
+            .map(|(at, _)| counts[&at])
+            .collect();
+        println!(
+            "{name}: save code of {} symbols: {screens} screens and {} chains of {:?} \
+             commands, {} menus in all",
+            codes.len(),
+            code_chains.len(),
+            code_chains,
+            screens + code_chains.len()
+        );
+        assert_eq!(program.screens.len(), 2 + screens);
         assert_eq!(chains.len(), program.titlesets.len());
         assert!(counts.values().all(|&n| n <= limits.commands_per_pgc));
     }
