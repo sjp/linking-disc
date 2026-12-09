@@ -329,6 +329,7 @@ fn disc() -> Disc {
         entry: SceneId(1),
         variables: Vec::new(),
         checkpoints: None,
+        pages: None,
     }
 }
 

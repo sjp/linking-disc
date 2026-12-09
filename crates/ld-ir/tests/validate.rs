@@ -51,6 +51,7 @@ fn ring() -> Disc {
         entry: SceneId(1),
         variables: Vec::new(),
         checkpoints: None,
+        pages: None,
     }
 }
 
@@ -73,6 +74,7 @@ fn no_scenes() {
         entry: SceneId(1),
         variables: Vec::new(),
         checkpoints: None,
+        pages: None,
     };
     assert_eq!(
         problems(&disc),
@@ -134,6 +136,7 @@ fn entering_a_save_code_has_ids_of_its_own() {
     for id in [SceneId::CODE_NOT_RECOGNISED, SceneId::LOAD_CODE]
         .into_iter()
         .chain((0..=SceneId::SAVE_CODE_SYMBOLS).map(SceneId::keypad))
+        .chain((0..SceneId::PAGE_SCREENS).map(SceneId::pages))
     {
         assert!(id.is_screen() && ids.insert(id), "{id}");
     }

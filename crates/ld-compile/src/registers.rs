@@ -775,6 +775,7 @@ mod tests {
             entry: SceneId(0),
             variables,
             checkpoints: None,
+            pages: None,
         }
     }
 

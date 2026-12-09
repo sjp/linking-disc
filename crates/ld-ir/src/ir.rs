@@ -10,7 +10,7 @@ use std::fmt;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{Checkpoints, Condition, Effect, Variable, VariableId, Variant};
+use crate::{Checkpoints, Condition, Effect, Pages, Variable, VariableId, Variant};
 
 /// The ID of a scene. IDs are chosen by the lowering stage, are stable from one run to
 /// the next, and order scenes deterministically.
@@ -35,6 +35,11 @@ impl SceneId {
     pub const CODE_NOT_RECOGNISED: SceneId = SceneId(0xffff_ff03);
     /// The commands that check an entered save code and load it.
     pub const LOAD_CODE: SceneId = SceneId(0xffff_ff04);
+    /// The ID of the screen of the page carried, [`SceneId::pages`].
+    const PAGES: u32 = 0xffff_ff10;
+    /// The most pages screens the IDs leave room for: the page carried's and one per
+    /// book.
+    pub const PAGE_SCREENS: usize = 16;
     /// The ID of the save code's first symbol, [`SceneId::save_code`].
     const SAVE_CODE: u32 = 0xffff_ff40;
     /// The most symbols a save code's IDs leave room for.
@@ -45,6 +50,23 @@ impl SceneId {
     /// Whether the ID is kept for one of the disc's own screens.
     pub fn is_screen(self) -> bool {
         self >= SceneId::FIRST_SCREEN
+    }
+
+    /// The pages screen `screen`: 0 the page carried, then one per book
+    /// ([`Pages`](crate::Pages)), each with one look for each thing it can show.
+    ///
+    /// # Panics
+    ///
+    /// If `screen` is not below [`SceneId::PAGE_SCREENS`].
+    pub fn pages(screen: usize) -> SceneId {
+        assert!(screen < SceneId::PAGE_SCREENS, "pages screen {screen}");
+        SceneId(SceneId::PAGES + screen as u32)
+    }
+
+    /// The pages screen the ID is kept for.
+    fn pages_screen(self) -> Option<u32> {
+        let screen = self.0.checked_sub(SceneId::PAGES)?;
+        ((screen as usize) < SceneId::PAGE_SCREENS).then_some(screen)
     }
 
     /// The screens that show symbol `position` (counted from 0) of the save code of
@@ -91,6 +113,9 @@ impl fmt::Display for SceneId {
             SceneId::DISPATCHER => f.write_str("the scene dispatcher"),
             SceneId::CODE_NOT_RECOGNISED => f.write_str("the code not recognised screen"),
             SceneId::LOAD_CODE => f.write_str("the save code loader"),
+            _ if let Some(screen) = self.pages_screen() => {
+                write!(f, "the pages screen {screen}")
+            }
             _ if let Some(position) = self.save_code_position() => {
                 write!(f, "the save code's symbol {}", position + 1)
             }
@@ -131,6 +156,9 @@ pub struct Disc {
     /// without save codes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoints: Option<Checkpoints>,
+    /// What the pages screens show; `None` for a disc without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Pages>,
 }
 
 impl Disc {

@@ -81,6 +81,7 @@ fn one_scene_disc() -> Disc {
             life: Life::Progress,
         }],
         checkpoints: None,
+        pages: None,
     }
 }
 

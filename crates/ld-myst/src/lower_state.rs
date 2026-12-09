@@ -1888,6 +1888,7 @@ pub fn lower_stack_with_state<R: Read + Seek>(
         entry: scene_id(keys[start]),
         variables,
         checkpoints,
+        pages: None,
     };
     disc.sort_by_id();
     Ok(Lowering {

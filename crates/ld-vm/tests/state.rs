@@ -347,6 +347,7 @@ fn ring(scenes: u32) -> Disc {
             life: Life::Game,
         }],
         checkpoints: None,
+        pages: None,
     }
 }
 

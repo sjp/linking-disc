@@ -332,6 +332,7 @@ mod tests {
             entry: ld_ir::SceneId(0),
             variables,
             checkpoints: None,
+            pages: None,
         }
     }
 

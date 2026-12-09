@@ -77,6 +77,7 @@ pub fn three_scenes() -> Disc {
         ],
         entry: SceneId(20),
         checkpoints: None,
+        pages: None,
     }
 }
 
@@ -224,6 +225,7 @@ pub fn ring(scenes: u32) -> Disc {
             .collect(),
         entry: SceneId(1),
         checkpoints: None,
+        pages: None,
     }
 }
 

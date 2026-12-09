@@ -262,6 +262,7 @@ pub fn lower_stack<R: Read + Seek>(
         entry: SceneId(graph.start.into()),
         variables: Vec::new(),
         checkpoints: None,
+        pages: None,
     };
     disc.sort_by_id();
     Ok(Lowering {

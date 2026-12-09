@@ -6,8 +6,8 @@ use std::fmt;
 use thiserror::Error;
 
 use crate::{
-    ButtonId, Checkpoints, Condition, Disc, Effect, Life, Scene, SceneId, Variable, VariableId,
-    bits_for,
+    ButtonId, Checkpoints, Condition, Disc, Effect, Life, Pages, Scene, SceneId, Variable,
+    VariableId, bits_for,
 };
 
 /// The most states of a scene's variables that [`Disc::validate`] tries when checking
@@ -306,6 +306,42 @@ pub enum Problem {
         /// The variable.
         variable: VariableId,
     },
+
+    /// The pages screens read a variable that does not exist.
+    #[error("the pages screens read {0}, which does not exist")]
+    UnknownPagesVariable(VariableId),
+
+    /// A page that can be carried is named by 0, by a value outside the range of the
+    /// variable of the page carried, or by a value another page has.
+    #[error(
+        "a page carried is named by value {value} of {variable}, which is 0, out of range or named twice"
+    )]
+    BadPageValue {
+        /// The variable of the page carried.
+        variable: VariableId,
+        /// The value.
+        value: u16,
+    },
+
+    /// A book's page is not one bit within those its variable's range needs, or the
+    /// bit of another of the book's pages.
+    #[error(
+        "a page of a book is bit mask {mask} of {variable}, which is not one bit of its own within range"
+    )]
+    BadPageMask {
+        /// The book's variable.
+        variable: VariableId,
+        /// The mask.
+        mask: u16,
+    },
+
+    /// A book lists no pages.
+    #[error("the book {0:?} lists no pages")]
+    EmptyBook(String),
+
+    /// More books than the pages screens' IDs leave room for.
+    #[error("{0} books; the pages screens leave room for {max}", max = SceneId::PAGE_SCREENS - 1)]
+    TooManyBooks(usize),
 }
 
 /// Every problem found in a disc, in a fixed order: disc-wide problems first, then each
@@ -344,8 +380,9 @@ impl Disc {
     /// that exist, variables are unique, in order and start within their ranges, every
     /// condition and effect names a variable that exists and stays within its range,
     /// no scene is left without a button in a state that can be checked
-    /// ([`Problem::NoWayOut`]), and the checkpoints, if any, name scenes that exist and
-    /// keep and restore only bits of progress variables.
+    /// ([`Problem::NoWayOut`]), the checkpoints, if any, name scenes that exist and
+    /// keep and restore only bits of progress variables, and the pages screens, if
+    /// any, read variables that exist, within their ranges.
     pub fn validate(&self) -> Result<(), Invalid> {
         let mut problems = Vec::new();
         if self.scenes.is_empty() {
@@ -441,6 +478,9 @@ impl Disc {
         if let Some(checkpoints) = &self.checkpoints {
             self.check_checkpoints(checkpoints, &ids, &variables, &mut problems);
         }
+        if let Some(pages) = &self.pages {
+            check_pages(pages, &variables, &mut problems);
+        }
         if problems.is_empty() {
             Ok(())
         } else {
@@ -510,6 +550,51 @@ impl Disc {
             let variable = rule.effect.variable();
             if variables.contains_key(&variable) && !progress(variable) {
                 problems.push(Problem::RestoreNotProgress { place, variable });
+            }
+        }
+    }
+}
+
+/// Checks what the pages screens read against the variables' ranges, `variables`.
+fn check_pages(pages: &Pages, variables: &BTreeMap<VariableId, u16>, problems: &mut Vec<Problem>) {
+    if let Some(&values) = variables.get(&pages.carried) {
+        let mut seen = BTreeSet::new();
+        for page in &pages.pages {
+            if page.value == 0 || page.value >= values || !seen.insert(page.value) {
+                problems.push(Problem::BadPageValue {
+                    variable: pages.carried,
+                    value: page.value,
+                });
+            }
+        }
+    } else {
+        problems.push(Problem::UnknownPagesVariable(pages.carried));
+    }
+    if pages.books.len() >= SceneId::PAGE_SCREENS {
+        problems.push(Problem::TooManyBooks(pages.books.len()));
+    }
+    for book in &pages.books {
+        if book.pages.is_empty() {
+            problems.push(Problem::EmptyBook(book.name.clone()));
+        }
+        let Some(&values) = variables.get(&book.variable) else {
+            problems.push(Problem::UnknownPagesVariable(book.variable));
+            continue;
+        };
+        let bits = bits_for(values);
+        let mut seen = 0u16;
+        for page in &book.pages {
+            let mask = page.mask;
+            if !mask.is_power_of_two()
+                || mask.trailing_zeros() >= u32::from(bits)
+                || seen & mask != 0
+            {
+                problems.push(Problem::BadPageMask {
+                    variable: book.variable,
+                    mask,
+                });
+            } else {
+                seen |= mask;
             }
         }
     }

@@ -216,6 +216,7 @@ pub fn stateful_disc() -> Disc {
             variable(FLAGS, 8, 0, Life::Game),
         ],
         checkpoints: None,
+        pages: None,
     }
 }
 

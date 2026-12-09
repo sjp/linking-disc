@@ -30,11 +30,14 @@
 //! A disc with state may have [`Checkpoints`]: the scenes a save code can put play in,
 //! and how loading a code sets the variables (the [`checkpoint`] module's
 //! documentation gives the steps). Every variable a code does not keep takes its
-//! initial value.
+//! initial value. It may also have [`Pages`]: the variables that hold the page the
+//! player carries and the pages put in each book, which the pause menu's pages
+//! screens show.
 
 pub mod checkpoint;
 mod ir;
 mod json;
+pub mod pages;
 mod standard;
 mod state;
 mod validate;
@@ -44,6 +47,7 @@ pub use ir::{
     Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
     SourceRect, SourceSize,
 };
+pub use pages::{Book, BookPage, Page, Pages};
 pub use standard::{FrameSize, ParseStandardError, Rational, VideoStandard};
 pub use state::{AtEnd, Comparison, Condition, Effect, Life, Variable, VariableId, Variant};
 pub use validate::{Invalid, MAX_STATES_CHECKED, Place, Problem, Values};

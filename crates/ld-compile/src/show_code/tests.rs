@@ -92,6 +92,7 @@ fn disc(extra: bool) -> Disc {
         entry: SceneId(1),
         variables,
         checkpoints: Some(checkpoints),
+        pages: None,
     }
 }
 

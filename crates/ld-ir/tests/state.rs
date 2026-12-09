@@ -2,9 +2,10 @@
 //! rejects unknown fields; a stateless disc's JSON is unchanged.
 
 use ld_ir::{
-    Action, AtEnd, Button, ButtonHint, ButtonId, Checkpoints, Comparison, Condition, ContentHash,
-    Disc, Effect, Kept, Life, MediaKind, MediaRef, Place, Problem, Region, Restore, Scene, SceneId,
-    SourceRect, SourceSize, Variable, VariableId, Variant,
+    Action, AtEnd, Book, BookPage, Button, ButtonHint, ButtonId, Checkpoints, Comparison,
+    Condition, ContentHash, Disc, Effect, Kept, Life, MediaKind, MediaRef, Page, Pages, Place,
+    Problem, Region, Restore, Scene, SceneId, SourceRect, SourceSize, Variable, VariableId,
+    Variant,
 };
 use serde_json::{Value, json};
 
@@ -119,6 +120,7 @@ fn lever_room() -> Disc {
             },
         ],
         checkpoints: None,
+        pages: None,
     }
 }
 
@@ -422,5 +424,122 @@ fn bad_checkpoints_are_reported() {
             .unwrap_err()
             .0
             .contains(&Problem::NoCheckpointScenes)
+    );
+}
+
+/// The lever room with the dial as the page carried and the pages as a book.
+fn with_pages(pages: Vec<(u16, &str)>, book: Vec<(u16, &str)>) -> Disc {
+    let mut disc = with_checkpoints(Vec::new(), Vec::new());
+    disc.pages = Some(Pages {
+        carried: DIAL,
+        pages: pages
+            .into_iter()
+            .map(|(value, name)| Page {
+                value,
+                name: name.to_owned(),
+            })
+            .collect(),
+        books: vec![Book {
+            name: "Book".to_owned(),
+            variable: PAGES,
+            pages: book
+                .into_iter()
+                .map(|(mask, name)| BookPage {
+                    mask,
+                    name: name.to_owned(),
+                })
+                .collect(),
+        }],
+    });
+    disc
+}
+
+#[test]
+fn pages_round_trip_and_are_valid() {
+    let disc = with_pages(
+        vec![(1, "First"), (9, "Last")],
+        vec![(1, "One"), (4, "Three")],
+    );
+    assert_eq!(disc.validate(), Ok(()));
+    assert_eq!(Disc::from_json(&disc.to_json()).unwrap(), disc);
+    assert_eq!(
+        json_of(&disc)["pages"],
+        json!({
+            "books": [{
+                "name": "Book",
+                "pages": [{ "mask": 1, "name": "One" }, { "mask": 4, "name": "Three" }],
+                "variable": 3,
+            }],
+            "carried": 2,
+            "pages": [{ "name": "First", "value": 1 }, { "name": "Last", "value": 9 }],
+        })
+    );
+    assert!(json_of(&lever_room()).get("pages").is_none());
+    assert_eq!(SceneId::pages(0).to_string(), "the pages screen 0");
+}
+
+#[test]
+fn bad_pages_are_reported() {
+    let disc = with_pages(
+        vec![
+            (0, "None"),
+            (10, "Past the end"),
+            (3, "Three"),
+            (3, "Again"),
+        ],
+        vec![
+            (3, "Two bits"),
+            (8, "Past the end"),
+            (2, "Two"),
+            (2, "Again"),
+        ],
+    );
+    let (carried, book) = (DIAL, PAGES);
+    assert_eq!(
+        disc.validate().unwrap_err().0,
+        [
+            Problem::BadPageValue {
+                variable: carried,
+                value: 0
+            },
+            Problem::BadPageValue {
+                variable: carried,
+                value: 10
+            },
+            Problem::BadPageValue {
+                variable: carried,
+                value: 3
+            },
+            Problem::BadPageMask {
+                variable: book,
+                mask: 3
+            },
+            Problem::BadPageMask {
+                variable: book,
+                mask: 8
+            },
+            Problem::BadPageMask {
+                variable: book,
+                mask: 2
+            },
+        ]
+    );
+    let mut disc = with_pages(vec![(1, "One")], Vec::new());
+    let pages = disc.pages.as_mut().unwrap();
+    pages.carried = VariableId(9);
+    pages.books[0].variable = VariableId(8);
+    let book = pages.books[0].clone();
+    pages
+        .books
+        .extend(std::iter::repeat_n(book, SceneId::PAGE_SCREENS - 1));
+    let problems = disc.validate().unwrap_err().0;
+    assert_eq!(
+        problems[..4],
+        [
+            Problem::UnknownPagesVariable(VariableId(9)),
+            Problem::TooManyBooks(SceneId::PAGE_SCREENS),
+            Problem::EmptyBook("Book".to_owned()),
+            Problem::UnknownPagesVariable(VariableId(8)),
+        ]
     );
 }
