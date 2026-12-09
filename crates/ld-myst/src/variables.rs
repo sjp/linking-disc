@@ -99,7 +99,8 @@ pub enum ScriptPlace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     /// The value picks one of `branches` things: images, sounds, IDs, cursors,
-    /// branches or cards. *Guess:* the values used are 0 to `branches` − 1.
+    /// branches or cards. The values used are 0 to `branches` − 1, except that a single
+    /// branch or image is taken for any value but 0 (`docs/variables.md`).
     Read {
         /// How many there are to pick from.
         branches: usize,
@@ -110,7 +111,8 @@ pub enum Access {
         /// The value.
         value: Option<u16>,
     },
-    /// `ToggleVariable`: the variable flips between 0 and 1.
+    /// `ToggleVariable`: the engine steps the variable, for most a flip between 0 and
+    /// 1; some variables count through more values or only clear (`docs/variables.md`).
     Toggle,
     /// An entry whose opcode is not understood well enough to say: `TakePage`, opcode
     /// 15, age handlers and any other opcode with a non-zero variable word.
