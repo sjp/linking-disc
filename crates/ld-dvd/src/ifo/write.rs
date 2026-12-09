@@ -108,7 +108,7 @@ fn pad_to_sector(bytes: &mut Vec<u8>) {
 }
 
 /// Frames per second as the IFOs count them, and the time's frame-rate flag.
-pub(super) fn frame_rate(standard: VideoStandard) -> (u32, u8) {
+pub(crate) fn frame_rate(standard: VideoStandard) -> (u32, u8) {
     match standard {
         VideoStandard::Pal => (25, 0x40),
         VideoStandard::Ntsc => (30, 0xc0),

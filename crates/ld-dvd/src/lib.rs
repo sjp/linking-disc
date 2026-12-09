@@ -14,13 +14,16 @@
 //!
 //! [`ifo`] writes the IFO and BUP files natively, from a layout of program chains and
 //! cell addresses, for menus beyond what dvdauthor can address. [`native_layout`] lays
-//! a compiled disc out for it and gives the command of every button.
+//! a compiled disc out for it and gives the command of every button. [`MuxedVob`] muxes
+//! a menu's still, its AC-3 frame of silence and its highlight subpicture into a VOB
+//! natively, with the NAV pack that holds its buttons.
 
 mod backend;
 mod error;
 pub mod ifo;
 mod menu;
 mod native;
+mod vob;
 mod xml;
 
 pub use backend::{
@@ -33,4 +36,5 @@ pub use menu::{
     menu_run, menu_vob, mux_args,
 };
 pub use native::{CommandAt, NativeError, NativeProgram, NativeVob, NativeVobs, native_layout};
+pub use vob::{MAX_BUTTONS, MuxError, MuxedVob, NavPack, STILL_PTS, VobStreams};
 pub use xml::{Unsupported, dvdauthor_xml, menu_vob_file, title_vob_file};
