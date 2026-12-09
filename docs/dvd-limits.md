@@ -155,8 +155,10 @@ buttons laid out from the top down, the first selected, with an outline and no g
   value at the start of play (`Allocation::initial`, one `mov` per register), resets
   the entry scene's `local` variables and enters the entry scene, as first play does.
   *Enter code* shows the title menu again, for now.
-- **Pause menu** (Menu key): *Resume* jumps to the scene dispatcher. *Get save code* and
-  *Journal and pages* show the pause menu again, for now.
+- **Pause menu** (Menu key): *Resume* jumps to the scene dispatcher. On a disc with
+  save codes, *Get save code* shows the code of the state play is in, one symbol per
+  screen ([below](#the-save-codes-screens)); without them it shows the pause menu
+  again. *Journal and pages* shows the pause menu again, for now.
 
 **The scene register.** Each scene has a number, its place among the disc's scenes
 counted from 1, and each of its looks' menus stores it in `g0` before showing its
@@ -200,6 +202,38 @@ dispatcher takes 303 commands in 15 chains against about 492. The 2,209 looks' m
 each take one more command to store the scene number; the title menu's chain takes 7
 and the pause menu's 1. This is printed by the ignored test
 `ld-compile/tests/real_remote.rs`.
+
+### The save code's screens
+
+The code is shown one symbol per screen (`ld_compile::show_code`): each symbol of the
+code is a scene of the disc's own (`SceneId::save_code`), with a text screen for each
+value the symbol's bits can take ("Code symbol 2 of 5" over the symbol in large type,
+with *Next*, *Pause menu* and *Resume*; the last symbol has no *Next*) and a chain of
+commands that entering the scene runs. *Get save code* enters the first symbol's scene
+and *Next* the next one's.
+
+The chain works the symbol out from the state registers alone, the codec's layout
+(`SaveCodes`) giving where each kept field lies: for each field with bits in the
+symbol, `g1` takes the field's register, an `and` keeps those bits (left out when
+nothing else is in the register) and a `div` or `mul` by a power of two moves them to
+their place in the symbol; `g2` adds the pieces up. The check symbol adds the pieces of
+every payload symbol, each multiplied by its symbol's weight, and takes the sum `mod
+32`. The checkpoint number, on a disc with several, is the checkpoint of the region of
+the scene in `g0` (`Checkpoints::named_in`): `g1` takes the first scene's, and one
+`if (g0 >= n)` set per scene where it changes, scenes being numbered in order. A compare
+tree on `g2` then links to the screen of the value, one conditional link per value but
+the last. Each screen sets `g1` and `g2` to 0 in its pre commands, so the registers
+leave the screens as they leave any other. A symbol's screens and chain stay together
+in one titleset, so a titleset holds at least 33 menus.
+
+`ld-vm/tests/save_code.rs` plays every state the synthetic disc with state reaches,
+given checkpoints, two of them, and a field kept in part: *Get save code* and *Next*
+spell the codec's code for the state (`SaveCodes::spell`), under both backends' limits,
+over several titlesets and in program chains of three commands.
+
+**Myst Island.** Its code has 5 symbols; the payload symbols' fields leave one bit
+unused, so 144 screens (32, 32, 32, 16 and 32 for the check symbol) and 5 chains, of
+39, 36, 35, 24 and 59 commands: 149 menus in all (`ld-compile/tests/real_remote.rs`).
 
 ### Button rectangles
 
@@ -316,7 +350,7 @@ chains, split so that none holds more than 128.
 |---|---|
 | `g0` | The program's: the scene play is in, for the dispatcher that goes back to it (`ProgramRegister::Scene`). |
 | `g1` | The program's: scratch for reading fields, compare chains and arithmetic, and the target of the native writer's jumps between titlesets (`Scratch`). |
-| `g2` | The program's: the save code being entered (`SaveCode`). |
+| `g2` | The program's: the save code being entered, or the symbol being shown (`SaveCode`). |
 | `g3`–`g12` | Game state: 10 registers, 160 bits. |
 | `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (13 registers, 208 bits). |
 

@@ -159,15 +159,15 @@ code, so the two can never disagree.
 
 ### Showing a code
 
-- **Preferred:** one pre-rendered full-screen still per reachable checkpoint state.
-  The VM picks the right one through a compare tree on the state registers.
-- **Fallback**, if there are too many reachable states: show the code one symbol per
-  screen ("Symbol 3 of 6: K"), stepping with Next. This needs
-  32 × length stills, whatever the number of states.
-- Which one we use is decided by counting reachable checkpoint states. The `ld-myst`
-  analysis reports that number: 589,888 with the arrival point
-  ([lowering.md › Checkpoint states](lowering.md#checkpoint-states)), so codes are
-  shown one symbol per screen ([decision 0003](decisions/0003-reachable-variants.md)).
+- One pre-rendered still per reachable checkpoint state, picked by a compare tree on
+  the state registers, is out of reach: the `ld-myst` analysis counts 589,888 states
+  with the arrival point ([lowering.md › Checkpoint states](lowering.md#checkpoint-states)).
+- So the code is shown **one symbol per screen** ("Code symbol 3 of 6" over the
+  symbol), stepping with *Next*: at most 32 × length stills, whatever the number of
+  states ([decision 0003](decisions/0003-reachable-variants.md)). The VM works each
+  symbol out from the state registers and a compare tree on it picks the screen
+  ([dvd-limits.md › The save code's screens](dvd-limits.md#the-save-codes-screens)).
+  A code shown in the middle of an age names the age's arrival point.
 
 ### Asking for a code
 
@@ -176,8 +176,8 @@ code, so the two can never disagree.
   commands. *Resume* goes back through a dispatcher, which is a compare tree, because
   DVD has no register-indirect jump
   ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus)).
-- **Automatically at milestones:** a skippable "progress recorded — your code is …"
-  screen after a page is delivered or an age is completed.
+- Codes are shown from the pause menu only: there are no automatic screens at
+  milestones.
 
 ### Entering a code
 
