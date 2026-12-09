@@ -600,15 +600,24 @@ sets them from where the disc keeps its variables:
   other key press is a way out, and each time play enters the region with a frame not
   met before, the ways out its states lead to are replayed with that frame. So what
   play does past the region is explored for every frame, while the region itself is
-  explored once. A way out whose result does not depend on the frame is followed once;
+  explored once. A way out whose result does not depend on the frame is followed once.
+  The scenes outside the ages that keep state of their own (variables local to them,
+  such as the combination book's page) are regions too, each group of them that share
+  such variables, with every game-long variable they do not use as their frame: the
+  book is explored once for its pages, not once for every state of the island it is
+  opened in;
 - **the screens' frame** (`Options::screen_frame`): the code and pages screens,
   shown from outside every region, read only the variables a save code keeps and the
   pages'. The other bits are their frame, as for a region;
 - **areas** (`Options::areas`): the game-long variables that only some scenes outside
   every region use, and that neither save codes nor the pages screen keep: a puzzle of
   Myst Island, say, whose dial only its own scenes read and turn. The variables are put
-  in groups, two variables a scene uses in one group, and each group of such variables
-  is an area of the scenes that use them. Outside an area, its bits do not tell states
+  in groups, two variables a scene uses in one group, leaving out the *shared* ones:
+  those a save code keeps or the pages screen reads, and the game-long ones a scene
+  uses with one of those (the marker switches, read at the dock's vault with the
+  pages). Each group is an area of the scenes that use its variables; a group some
+  scene uses with shared variables (a puzzle whose card also shows a marker switch,
+  say) only if play can go between its scenes without leaving them. Outside an area, its bits do not tell states
   apart, so the island's walks are explored once rather than once for every position
   of every puzzle, and each puzzle adds its own states to the others' rather than
   multiplying them. The exploration keeps the values the bits hold outside the area,
@@ -627,28 +636,34 @@ frames' moves), put back where it matters (the frames' ways out), or checked to 
 only to states explored (the areas' entries), so the menus reached are those the
 exploration of every state reaches. `ld-vm/tests/explore.rs` checks this on a small
 game of an island and an age, whose two puzzles explore 142 + 286 + 242 states taken
-apart (against 112,692 for every state), and finds a puzzle that play cannot set back
-from within its own scenes. The paths are then the arrow keys
+apart (against 112,692 for every state), as do a book of 12 pages that only its own
+scene keeps and a puzzle whose door shows a switch read with the age's page, 142 + 184
++ 286 (against 120,248), and finds a puzzle that play cannot set back from within its
+own scenes. The paths are then the arrow keys
 and presses of the way the exploration found, played out and checked on the machine:
 the same on every run, but not always the shortest.
 
 If an area's entries lead elsewhere (a puzzle play cannot set back from within), the
-build's check explores the disc again with the areas' state kept whole, so a puzzle
+build's check explores the disc again with that area's state kept whole (every area's,
+if the finding is no area's doing), and leaves it whole in later rounds, so a puzzle
 that does not fit costs states rather than failing the build.
 
 On the real disc, five areas are found (the island's puzzles lowered so far, from 2 to
-8 scenes each), but the check visits the same states as without them, in about the
-same time and with the same menus: play does not yet leave those puzzles in another
-position than it found them. What still grows as a product is the island's
-state that save codes or the pages screen keep, with all that is used together with
-it: the marker switches, read together at the dock's vault, and the pages form one
-group of 17 variables. A variable local to one scene, such as the combination book's
-page, is not an area: the scene's states are its values times the island's state that
-play can bring to it (about 1.5 million of the combination book's 150 pages). Play that
-can raise the clock tower's bridge takes the check past its bound: the eighth marker
-switch, behind the bridge, doubles that group, and the gears and the stairs to
-Mechanical follow; the clock's time, read on the bridge with that switch, would join
-the group too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
+8 scenes each), and six groups of scenes with state of their own are regions, among
+them the combination book. The areas do not change the states visited yet, as play
+does not leave those puzzles in another position than it found them; the regions take
+the check from 4,865,709 states to 3,260,680, with the same menus, in about 23 s per
+round in a release build instead of 69 s, and 1.2 GB instead of 2.9 GB. What still
+grows as a product is the island's state that save codes or the pages screen keep, with
+the marker switches read with it at the dock's vault: 17 variables, with which every
+island scene is explored (20,480 states each). Play that can raise the clock tower's
+bridge takes the check past its bound. With the clock's time held fixed and the bridge
+raised from the start, island scenes pass 120,000 states each and the check stops at a
+bound of 18 million states (7 GB) without finishing: the eighth marker switch, behind
+the bridge, doubles the group, and the gears, the stairs to Mechanical and its pages
+follow. The time itself cannot be an area: it is shown on five cards across the island
+and on the bridge with that switch, none of which can set it, so it joins the group
+too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
 
 ### Pruning the menus no play reaches
 
@@ -695,16 +710,16 @@ replaying them as scripts.
 3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
 The whole game ([lowering.md › The whole game](lowering.md#the-whole-game)) compiles
-into 3,844 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling of
+into 3,850 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling of
 3,822 and its 98 menus per titleset: four Myst Island scenes have 309 menus each.
 Explored state by state it does not finish (Myst Island alone passes 30 million
-states). Taken apart, its check explores 4,865,709 states and reaches every scene that
+states). Taken apart, its check explores 3,260,680 states and reaches every scene that
 play can reach, and pruning leaves 1,524 menus in 2 titlesets, the same for PAL and
 NTSC:
 
 | Age | Menus before | Menus after |
 |---|---:|---:|
-| Myst Island | 2,627 | 774 |
+| Myst Island | 2,633 | 774 |
 | Stoneship | 82 | 60 |
 | Mechanical | 181 | 131 |
 | Selenitic | 183 | 183 |
@@ -712,10 +727,9 @@ NTSC:
 | D'ni | 32 | 25 |
 | The disc's own screens | 207 | 204 |
 
-121 scenes no play reaches are left out, most of them behind puzzles not yet lowered.
-Of the 4,865,709 states, about 4.6 million are Myst Island's and its screens' (about
-1.5 million of them in the combination book), and about 281,000 the other ages', each
-explored once for every state of the island.
+125 scenes no play reaches are left out, most of them behind puzzles not yet lowered.
+Most of the states are Myst Island's and its screens', and about 281,000 the other
+ages', each explored once for every state of the island.
 
 ## Myst Island
 
