@@ -18,14 +18,18 @@ rather than the archives is written down here, as a plain fact, where the disc n
 ## <Age>: <puzzle>
 
 **Original.** What the player sees and does, which cards, hotspots and handlers are
-involved, and what the puzzle gates, with confidence marks.
+involved, and what the puzzle gates, with confidence marks. Answers the engine holds
+rather than the archives, as plain facts.
 
 **State.** The variables it reads and writes ([variables.md](variables.md)): number,
-values, life, and which are kept by the engine rather than the saved game.
+values, life, and which are kept by the engine rather than the saved game. For a
+redesign, the values the disc keeps, if fewer.
 
-**On the disc.** *Direct* (the same buttons and rules) or *redesign* (what changes for
-the remote, and why nothing the original lets the player reach is lost and nothing
-new becomes reachable). Where the lowering puts it ([lowering.md](lowering.md)).
+**On the disc.** *Direct* (the same buttons and rules) or *redesign*: the buttons, what
+each does in which states, and the stills; what the remote version leaves out of the
+original's look, and why; and why nothing the original lets the player reach is lost
+and nothing new becomes reachable. Where the lowering puts it
+([lowering.md](lowering.md)).
 
 **Tests.** The `ld-vm` tests: the synthetic stack shaped like it (CI) and the test on
 the real data (ignored).
@@ -46,7 +50,8 @@ the page from the open vault, or puts it back (*observed*: opcode 3 on var 41). 
 the dock by any of its ways out runs handler 198 first: if the vault is open, it turns
 the dock switch back on and shuts the vault, so the vault is never found open on coming
 back (*likely*). The puzzle gates the white page, which the D'ni ending needs. The
-switches also matter to the tower rotation, which recognises only the positions whose
+switches also matter to the [tower rotation](#myst-island-the-tower-rotation), which
+recognises only the positions whose
 switch is on.
 
 The clock tower's switch (card 4018) is across the clock tower's bridge, so the vault
@@ -87,3 +92,91 @@ back on, with the page still held if it was taken. `ld-vm/tests/real_vault.rs`
 rather than writing them down; until the clock tower's puzzle is lowered, it copies the
 clock tower's switch onto card 4003, the shore in front of the clock tower, before
 lowering.
+
+## Myst Island: the tower rotation
+
+**Original.** Card 4378 is the map of the island in the library. Its `INIT` handler
+(202) runs a loop while the card is shown: it draws a building for each marker switch
+that is on and the library, blinks the tower, and draws a line from the tower along its
+angle (*likely*). The tower is a control (hotspot 0): holding the mouse on it (handler
+106) turns the tower clockwise, a step every tenth of a second, the steps growing while
+it is held; dragging (107) does nothing; letting go (108) stops it (*likely*). Four
+angles are positions, each lined up with a site that has a marker switch, and each is a
+position only while that switch is on: when the line comes within a few degrees of one,
+it snaps onto it, turns red and slows down, and letting go there keeps the angle
+(*likely*). Every other angle is no position. The angle is 0 at the start of a new game
+and stays wherever the tower was left, whatever happens to the switches afterwards.
+
+Inside the tower (cards 4431 to 4479, reached by the library's elevator behind the
+bookcase), the position shows (*observed*: the image lists and switches on vars 13–16):
+a light and the sound on the tower's cards (var 13), the key plaque on cards 4461 and
+4479, whose hotspot on 4461 zooms into that position's key card (4447 to 4450; var 14),
+the view from the window (card 4458; var 15) and the view from the top of the ladder
+(card 4476; var 16). The plaques are the clues to the generator, the clock tower, the
+ship and the cabin's safe, so the rotation gates those four clues. The engine computes vars
+13 to 16 from the angle (*likely*); which value shows which site was checked by eye
+against the images:
+
+| Position | Its switch | Angle | Var 14 (plaque) | Var 15 (window) | Var 16 (ladder top) |
+|---|---|---:|---:|---|---:|
+| the rocket | 9 | 271° | 1 | 1 | 1 (sky) |
+| the gears | 6 | 83° | 2 | 2, or 6 with the gears open (var 40) | 1 (sky) |
+| the dock | 4 | 129° | 3 | 3, or 5 with the ship afloat (var 10) | 1 (sky) |
+| the cabin | 2 | 152° | 4 | 4 | 2 (the tree) |
+| no position | — | any other | 0 | 0 (the wall) | 0 (the wall) |
+
+Var 13 is 1 at a position and 0 at none. The angles are held by the engine: 0° points
+right on the map and they grow clockwise, so that each points from the tower at its
+site.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1100, the tower | 0–359 degrees; on the disc 0 no position, 1–4 the positions in the order of var 14 | game | saved game |
+| 13–16, at a position and the three views | as above, computed from 1100 (15 also from vars 40 and 10) | — | computed |
+| 2, 4, 6, 9, the switches the positions need | 0 off, 1 on | game | saved game |
+
+Whether the tower is turning and how fast are the engine's while the mouse is held,
+and are not kept.
+
+**On the disc.** *Redesign.* The tower on the map is one button, shown in the states
+where it changes something. Each press turns the tower, as the game would, to the next
+position after its own whose switch is on, by angle: the gears, the dock, the cabin,
+the rocket; past the last, it comes to no position, and the next press starts again
+from the first. With all four switches off it has nowhere to go from no position, and
+the button is not shown. A position stays when its switch is turned off afterwards, as
+the angle does in the game. Every position the game lets the tower stop at is reached,
+with its switch on, and nothing else: the views inside the tower follow the disc's
+value as they follow the angle, so each key card is reached only with the tower at its
+position.
+
+The map shows a still for each value: a red line, three pixels wide, from the tower to
+the position's site, and none at no position. It draws the buildings of the four
+switches the positions need, so that the map shows where the tower can stop; the game
+draws the other four buildings as well, but each building drawn doubles the map's
+looks, and all eight would give it 1,280, more menus than a titleset holds, for nothing
+the tower depends on. The tower's blinking and the label's are animation, left for
+later. The game might in principle let the tower stop on a position's exact angle with
+its switch off, by letting go at the right moment while it turns slowly (*guess*); the
+disc leaves that out, as it is not part of the puzzle's design.
+
+The value and the views are in `ld-myst/src/tower.rs`; the button comes from the
+control's handlers ([lowering.md › Actions](lowering.md#actions)), and the map's
+buildings and line from handler 202 ([lowering.md › Looks](lowering.md#looks)).
+
+**Tests.** `ld-vm/tests/tower.rs` builds a stack shaped like Myst Island's (the four
+switches on cards of their own, the map with the tower and the four buildings, the key
+plaque leading to a key card per position, the window and the ladder top, and a card
+that opens the gears and floats the ship), lowers it with state, compiles it and plays
+it by key presses: with every switch off the tower has no button; with all four on it
+steps through the gears, the dock, the cabin, the rocket and no position, with a
+different still for each, passing over positions whose switch is off; at each position
+the plaque leads to that position's key card and the window and ladder-top views are
+the position's, the gears and the ship changing the two views that depend on them; and
+in every state play reaches, a key card is shown only with the tower at its position,
+and the map's line follows the tower. `ld-vm/tests/real_tower.rs` (ignored) plays the
+same on Myst Island: it turns the four switches on, turns the bookcase to reach the
+tower, and steps the tower through the four positions, checking the plaque's key card,
+the window and the ladder top at each, finding the keys by walking rather than writing
+them down.

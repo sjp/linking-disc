@@ -189,16 +189,17 @@ backends' limits, with titlesets small enough to spread the scenes over several 
 program chains small enough to split every list, and for every scene of a ring of 300
 scenes spread over titlesets and chains.
 
-**Myst Island.** The lowering with state has 272 scenes, compiled into 2,280 menus; four
+**Myst Island.** The lowering with state has 276 scenes, compiled into 2,481 menus; four
 scenes have 309 menus each, more than a titleset holds under either backend's limits
-until the menus no play reaches are pruned. With titlesets of 512 menus (the native
-writer takes up to 32,767 program chains per domain) they fill six; the dispatcher
-takes 282 commands in seven chains (22, 16, 12, 4 and 52 in titlesets 1 to 5, and 128
-and 48 in the pause menu's titleset 6), where one central dispatcher would take about
-380. With titlesets of 320 menus they fill 14, and the dispatcher takes 297 commands in
-14 chains against about 485. The 2,023 looks' menus each take one more command to
-store the scene number; the title menu's chain takes 6 and the pause menu's 1. This is
-printed by the ignored test `ld-compile/tests/real_remote.rs`.
+until the menus no play reaches are pruned, and the tower map has 183. With titlesets
+of 512 menus (the native writer takes up to 32,767 program chains per domain) they fill
+eight; the dispatcher takes 290 commands in nine chains (2, 34, 12, 2, 4, 32 and 49 in
+titlesets 1 to 7, and 128 and 27 in the pause menu's titleset 8), where one central
+dispatcher would take about 414. With titlesets of 320 menus they fill 15, and the
+dispatcher takes 303 commands in 15 chains against about 492. The 2,209 looks' menus
+each take one more command to store the scene number; the title menu's chain takes 7
+and the pause menu's 1. This is printed by the ignored test
+`ld-compile/tests/real_remote.rs`.
 
 ### Button rectangles
 
@@ -430,7 +431,8 @@ Menu then *Resume* comes back to where play was from every state, and scripts th
 lever that opens its dial room; `ld-vm/tests/registers.rs` checks every command against values worked out by
 hand. `ld-vm/tests/vault.rs` and `real_vault.rs` play Myst Island's marker switches and
 dock vault ([puzzles.md](puzzles.md#myst-island-the-marker-switches-and-the-dock-vault)),
-finding the keys from goals (walk to a scene, use a hotspot) in `tests/common` and
+and `tower.rs` and `real_tower.rs` its tower rotation
+([puzzles.md](puzzles.md#myst-island-the-tower-rotation)), finding the keys from goals (walk to a scene, use a hotspot) in `tests/common` and
 replaying them as scripts.
 
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's

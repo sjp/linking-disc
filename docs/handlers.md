@@ -285,7 +285,8 @@ indicator and changes the sound on the tower's cards (4431 to 4466); var 14 says
 position, and selects the key plaque on cards 4461 and 4479 (where a hotspot switches on
 it); var 15 selects the view from the tower window (card 4458), and also depends on the
 gears being open (var 40) and the ship floating (var 10); var 16 selects the view from
-the top of the ladder (card 4476).
+the top of the ladder (card 4476). The four angles, and how the disc steps the tower
+between them, are in [puzzles.md](puzzles.md#myst-island-the-tower-rotation).
 
 ### Handler 103 on card 4162
 

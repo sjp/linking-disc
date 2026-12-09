@@ -228,7 +228,7 @@ to 1002 (below).
 | 308 | safe handle down | stored, 2 | 0 | scripts | card |
 | 309 | tree stopped | stored, 2 | 0 | `INIT` and `EXIT` of the book cards; the redesign has no timer, so it can go | card |
 | 310 | imager erase step | stored, 12; 2 after the redesign | 0 | `INIT` of card 4709, handlers 118, 199 | card |
-| 1100 | tower position | stored, 360 (degrees); 5 after the redesign (none or one of four) | 0 | handlers 106, 108, 202 | age |
+| 1100 | tower position | stored, 360 (degrees); the disc keeps 5, none or one of the four ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)) | 0 | handlers 106, 108, 202 | age |
 | 1101–1106 | fireplace rows | stored, 256 each (eight buttons) | 0 | handler 103; `INIT` 211 clears them | card |
 | 1107 | courtyard boxes open | stored, 256 (eight boxes) | 0 | opcode 0 on var 26–33 | age |
 | 1108 | imager selection | stored, 100 | 67 | handler 109 | age |
