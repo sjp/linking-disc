@@ -38,6 +38,35 @@ impl DiscMedia {
     }
 }
 
+/// The highlight overlay of the menu at `at` of `program`, its buttons drawn with the
+/// hints of `media`.
+pub fn menu_overlay(program: &CompiledDisc, media: &DiscMedia, at: MenuRef) -> Result<Overlay> {
+    let menu = program.menu(at).ok_or(Error::NoMenu(at))?;
+    let buttons =
+        menu.buttons
+            .iter()
+            .map(|b| {
+                let hint = media.hints.get(&(menu.scene, b.source)).copied().ok_or(
+                    Error::MissingHint {
+                        at,
+                        scene: menu.scene,
+                        button: b.source,
+                    },
+                )?;
+                Ok(OverlayButton {
+                    number: b.number,
+                    rect: b.rect,
+                    hint,
+                    up: b.up,
+                    down: b.down,
+                    left: b.left,
+                    right: b.right,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+    Overlay::new(program.standard, buttons).map_err(|source| Error::Overlay { at, source })
+}
+
 /// An authored `VIDEO_TS` directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoTs {
@@ -105,34 +134,6 @@ impl DvdauthorBackend {
             source_date_epoch,
         }
     }
-
-    /// The overlay of the menu at `at`.
-    fn overlay(program: &CompiledDisc, media: &DiscMedia, at: MenuRef) -> Result<Overlay> {
-        let menu = program.menu(at).expect("the menu exists");
-        let buttons = menu
-            .buttons
-            .iter()
-            .map(|b| {
-                let hint = media.hints.get(&(menu.scene, b.source)).copied().ok_or(
-                    Error::MissingHint {
-                        at,
-                        scene: menu.scene,
-                        button: b.source,
-                    },
-                )?;
-                Ok(OverlayButton {
-                    number: b.number,
-                    rect: b.rect,
-                    hint,
-                    up: b.up,
-                    down: b.down,
-                    left: b.left,
-                    right: b.right,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Overlay::new(program.standard, buttons).map_err(|source| Error::Overlay { at, source })
-    }
 }
 
 impl Backend for DvdauthorBackend {
@@ -151,7 +152,7 @@ impl Backend for DvdauthorBackend {
                 at,
                 still: menu.still.hash,
             })?;
-            let overlay = Self::overlay(program, media, at)?;
+            let overlay = menu_overlay(program, media, at)?;
             let built = menu_vob(&self.cache, ffmpeg, spumux, still, &overlay)?;
             if at.menu == 1 {
                 vobs.insert(title_vob_file(at.titleset), built.still);

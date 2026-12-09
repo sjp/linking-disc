@@ -6,7 +6,8 @@ use ld_ir::{ButtonId, ContentHash, SceneId};
 use ld_media::OverlayError;
 use thiserror::Error;
 
-use crate::Unsupported;
+use crate::ifo::LayoutError;
+use crate::{MuxError, NativeError, Unsupported, VobAt};
 
 /// Why a disc could not be authored.
 #[derive(Debug, Error)]
@@ -23,6 +24,10 @@ pub enum Error {
         /// The content hash of the still it shows.
         still: ContentHash,
     },
+
+    /// The program has no menu there.
+    #[error("the program has no {0}")]
+    NoMenu(MenuRef),
 
     /// No hint was given for a button, so its highlight cannot be drawn.
     #[error("{at}: no hint for {button} of {scene}")]
@@ -43,6 +48,23 @@ pub enum Error {
         /// What is wrong with its buttons.
         source: OverlayError,
     },
+
+    /// The program cannot be laid out for the native writer.
+    #[error("the program cannot be authored natively: {0}")]
+    Native(#[from] NativeError),
+
+    /// A VOB cannot be muxed natively.
+    #[error("{at}: {source}")]
+    Mux {
+        /// The VOB.
+        at: VobAt,
+        /// What is wrong.
+        source: MuxError,
+    },
+
+    /// The native layout cannot be written as IFOs.
+    #[error("the IFOs cannot be written: {0}")]
+    Layout(#[from] LayoutError),
 
     /// A tool could not be started.
     #[error("{tool} could not be started in {dir}: {source}")]

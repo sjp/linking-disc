@@ -1,17 +1,23 @@
 //! The native menu VOB muxer, read back with a demuxer of the test's own: the packs and
 //! their clocks, the streams, and the NAV pack's highlight and search information.
+//! Then a whole disc authored natively with the pinned ffmpeg's stills, built twice and
+//! read back with the IFO reader and, where it is installed, ffprobe. Those last checks
+//! are skipped, with a message, where ffmpeg is not installed.
 
 mod common;
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::process::{Command, Stdio};
 
-use common::nav_buttons;
-use ld_compile::NavCommand;
+use common::{menu_rects, nav_buttons, picture, ring, ring_program, scratch, tool};
+use ld_cache::Cache;
 use ld_compile::nav::{Instruction, Link};
-use ld_dvd::ifo::SECTOR;
-use ld_dvd::{MAX_BUTTONS, MuxError, MuxedVob, STILL_PTS, VobStreams};
+use ld_compile::{MenuRef, NavCommand};
+use ld_dvd::ifo::{SECTOR, read};
+use ld_dvd::{DiscMedia, MAX_BUTTONS, MuxError, MuxedVob, STILL_PTS, VobStreams, author_native};
 use ld_ir::{ButtonHint, VideoStandard};
-use ld_media::{OutputRect, Overlay, OverlayButton, decode_spu};
+use ld_media::{OutputRect, Overlay, OverlayButton, decode_spu, encode_silence};
 
 fn be16(b: &[u8], at: usize) -> u32 {
     u32::from(u16::from_be_bytes([b[at], b[at + 1]]))
@@ -335,4 +341,153 @@ fn what_a_nav_pack_cannot_hold_is_refused() {
         }),
         Err(MuxError::TooManyButtons(37))
     );
+}
+
+#[test]
+fn a_ring_authored_natively_builds_the_same_twice_and_reads_back() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    for standard in VideoStandard::ALL {
+        let program = ring_program(5, 200, standard);
+        let mut built = Vec::new();
+        for run in ["a", "b"] {
+            let dir = scratch(&format!("native-{standard}-{run}"));
+            let cache = Cache::new(dir.join("cache"));
+            let disc = ring(5);
+            let stills = disc
+                .scenes
+                .iter()
+                .map(|s| {
+                    let e = ld_media::encode_still(&cache, &ffmpeg, &picture(s.id.0), standard)
+                        .unwrap();
+                    (s.still, e.path)
+                })
+                .collect();
+            let media = DiscMedia::new(&disc, stills);
+            let silence = fs::read(encode_silence(&cache, &ffmpeg).unwrap().path).unwrap();
+            let video_ts = dir.join("VIDEO_TS");
+            fs::create_dir(&video_ts).unwrap();
+            let native = author_native(&video_ts, &program, &media, &silence).unwrap();
+            let files: BTreeMap<String, Vec<u8>> = ld_cache::fs::sorted_dir_entries(&video_ts)
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    (
+                        e.file_name().into_string().unwrap(),
+                        fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect();
+            built.push((native, files, dir));
+        }
+        let (native, files, dir) = &built[0];
+        assert!(
+            *files == built[1].1,
+            "{standard}: two builds, the same bytes"
+        );
+        let names: Vec<&str> = files.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            [
+                "VIDEO_TS.BUP",
+                "VIDEO_TS.IFO",
+                "VTS_01_0.BUP",
+                "VTS_01_0.IFO",
+                "VTS_01_0.VOB",
+                "VTS_01_1.VOB",
+            ]
+        );
+        let layout = read(&files["VIDEO_TS.IFO"], &[files["VTS_01_0.IFO"].clone()]).unwrap();
+        assert_eq!(layout, native.layout);
+
+        // Each menu's VOB is where its cell says, with its own NAV pack and buttons.
+        let menus = &files["VTS_01_0.VOB"];
+        let d = demux(menus);
+        let pgcs = &native.layout.titlesets[0].menus.pgcs;
+        let starts: Vec<usize> = pgcs[..5]
+            .iter()
+            .map(|p| p.cells[0].first_sector as usize)
+            .collect();
+        assert_eq!(d.navs, starts, "{standard}");
+        assert_eq!(
+            native.layout.titlesets[0].menus.vobus,
+            starts
+                .iter()
+                .map(|&s| u32::try_from(s).unwrap())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(nav_buttons(menus), menu_rects(&program, 1));
+        for (m, &start) in (1u16..).zip(&starts) {
+            let nav = &menus[start * SECTOR..];
+            assert_eq!(be32(nav, 45) as usize, start, "menu {m}: nv_pck_lbn");
+            assert_eq!(be16(nav, 1031 + 0x18), u32::from(m), "menu {m}: vob_idn");
+            let at = MenuRef {
+                titleset: 1,
+                menu: u32::from(m),
+            };
+            for (i, command) in native.buttons[&at].iter().enumerate() {
+                let e = 45 + 0x60 + 46 + 18 * i + 10;
+                let bytes: [u8; 8] = nav[e..e + 8].try_into().unwrap();
+                assert_eq!(NavCommand::decode(bytes).unwrap(), *command, "menu {m}");
+            }
+        }
+        let title = demux(&files["VTS_01_1.VOB"]);
+        assert_eq!(title.navs, [0]);
+        assert!(!title.streams.contains_key(&(0xbd, 0x20)));
+
+        // ffprobe sees the NAV packets, one still, the silence and the subpicture.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "the test looks ffprobe up like the CLI looks up tools"
+        )]
+        let search_path = std::env::var_os("PATH").unwrap_or_default();
+        let Some(ffprobe) = ld_cache::tools::find_in_path("ffprobe", &search_path) else {
+            eprintln!("ffprobe is not installed; the VOBs are not probed");
+            continue;
+        };
+        let first_menu = dir.join("menu1.vob");
+        fs::write(&first_menu, &menus[..starts[1] * SECTOR]).unwrap();
+        let output = Command::new(ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-of",
+                "json",
+                "-show_streams",
+                "-count_frames",
+            ])
+            .arg(&first_menu)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut streams: Vec<(String, String)> = info["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["codec_name"].as_str().unwrap().to_owned(),
+                    s["nb_read_frames"].as_str().unwrap_or("").to_owned(),
+                )
+            })
+            .collect();
+        streams.sort();
+        assert_eq!(
+            streams,
+            [
+                ("ac3".to_owned(), "1".to_owned()),
+                ("dvd_nav_packet".to_owned(), String::new()),
+                ("dvd_subtitle".to_owned(), "1".to_owned()),
+                ("mpeg2video".to_owned(), "1".to_owned()),
+            ],
+            "{standard}"
+        );
+    }
 }
