@@ -39,4 +39,4 @@ pub use ir::{
 };
 pub use standard::{FrameSize, ParseStandardError, Rational, VideoStandard};
 pub use state::{AtEnd, Comparison, Condition, Effect, Life, Variable, VariableId, Variant};
-pub use validate::{Invalid, Problem};
+pub use validate::{Invalid, MAX_STATES_CHECKED, Place, Problem, Values};

@@ -1,8 +1,9 @@
 //! Validation: a well-formed disc passes and each problem is reported.
 
 use ld_ir::{
-    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, Invalid, MediaKind, MediaRef, Problem,
-    Scene, SceneId, SourceRect, SourceSize,
+    Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
+    Invalid, Life, MAX_STATES_CHECKED, MediaKind, MediaRef, Place, Problem, Scene, SceneId,
+    SourceRect, SourceSize, Values, Variable, VariableId, Variant,
 };
 
 fn button(id: u32, to: u32) -> Button {
@@ -154,4 +155,335 @@ fn every_problem_is_reported_in_one_message() {
         message,
         "invalid disc: the entry scene 9 does not exist; scene 3 has no buttons"
     );
+}
+
+fn variable(id: u32, values: u16) -> Variable {
+    Variable {
+        id: VariableId(id),
+        values,
+        initial: 0,
+        life: Life::Game,
+    }
+}
+
+/// The ring with a two-valued variable 1 and a ten-valued variable 2.
+fn stateful_ring() -> Disc {
+    let mut disc = ring();
+    disc.variables = vec![variable(1, 2), variable(2, 10)];
+    disc
+}
+
+const SCENE: SceneId = SceneId(2);
+const BUTTON: ButtonId = ButtonId(1);
+const AT_BUTTON: Place = Place::Action {
+    scene: SCENE,
+    button: BUTTON,
+};
+const AT_WHEN: Place = Place::When {
+    scene: SCENE,
+    button: BUTTON,
+};
+
+/// The problems of the stateful ring with `effect` on scene 2's button 1.
+fn effect_problems(effect: Effect) -> Vec<Problem> {
+    let mut disc = stateful_ring();
+    disc.scenes[1].buttons[1].action.effects.push(effect);
+    problems(&disc)
+}
+
+/// The problems of the stateful ring with `condition` on scene 2's button 1.
+fn condition_problems(condition: Condition) -> Vec<Problem> {
+    let mut disc = stateful_ring();
+    disc.scenes[1].buttons[1].when = Some(condition);
+    problems(&disc)
+}
+
+#[test]
+fn stateful_disc_passes() {
+    let mut disc = stateful_ring();
+    let toggle = Effect::Toggle {
+        variable: VariableId(1),
+    };
+    disc.scenes[0].on_enter.push(toggle);
+    disc.scenes[0].variants.push(Variant {
+        when: Condition::equals(VariableId(2), 9),
+        still: MediaRef {
+            hash: ContentHash([9; 32]),
+            kind: MediaKind::Still,
+        },
+    });
+    disc.scenes[1].buttons[0].when = Some(Condition::equals(VariableId(1), 0));
+    disc.scenes[1].buttons[1].when = Some(Condition::equals(VariableId(1), 1));
+    disc.scenes[1].buttons[1].action = Action {
+        effects: vec![toggle],
+        go_to: None,
+    };
+    disc.variables[1].life = Life::Local(vec![SceneId(1), SceneId(3)]);
+    assert_eq!(disc.validate(), Ok(()));
+}
+
+#[test]
+fn idle_button() {
+    let mut disc = ring();
+    disc.scenes[1].buttons[1].action.go_to = None;
+    assert_eq!(
+        problems(&disc),
+        [Problem::IdleButton {
+            scene: SCENE,
+            button: BUTTON,
+        }]
+    );
+}
+
+#[test]
+fn duplicate_and_out_of_order_variables() {
+    let mut disc = stateful_ring();
+    disc.variables.push(variable(1, 3));
+    disc.variables.push(variable(0, 2));
+    assert_eq!(
+        problems(&disc),
+        [
+            Problem::DuplicateVariable(VariableId(1)),
+            Problem::VariablesOutOfOrder(VariableId(0), VariableId(1)),
+        ]
+    );
+    disc.variables.remove(2);
+    disc.sort_by_id();
+    assert_eq!(disc.validate(), Ok(()));
+}
+
+#[test]
+fn variable_ranges() {
+    let mut disc = stateful_ring();
+    disc.variables[0].values = 0;
+    disc.variables[1].initial = 10;
+    assert_eq!(
+        problems(&disc),
+        [
+            Problem::NoValues(VariableId(1)),
+            Problem::InitialOutOfRange {
+                variable: VariableId(2),
+                initial: 10,
+                values: 10,
+            },
+        ]
+    );
+}
+
+#[test]
+fn local_life_scenes() {
+    let mut disc = stateful_ring();
+    disc.variables[0].life = Life::Local(Vec::new());
+    disc.variables[1].life = Life::Local(vec![SceneId(1), SceneId(7)]);
+    assert_eq!(
+        problems(&disc),
+        [
+            Problem::NoLocalScenes(VariableId(1)),
+            Problem::UnknownLocalScene {
+                variable: VariableId(2),
+                scene: SceneId(7),
+            },
+        ]
+    );
+}
+
+#[test]
+fn unknown_variable_everywhere() {
+    let missing = VariableId(5);
+    let mut disc = ring();
+    disc.scenes[0]
+        .on_enter
+        .push(Effect::Toggle { variable: missing });
+    let still = disc.scenes[0].still;
+    disc.scenes[0].variants.push(Variant {
+        when: Condition::equals(missing, 0),
+        still,
+    });
+    disc.scenes[1].buttons[1].when = Some(Condition::Not(Box::new(Condition::equals(missing, 0))));
+    disc.scenes[1].buttons[1].action.effects.push(Effect::Set {
+        variable: missing,
+        value: 0,
+    });
+    let unknown = |place| Problem::UnknownVariable {
+        place,
+        variable: missing,
+    };
+    assert_eq!(
+        problems(&disc),
+        [
+            unknown(Place::Variant {
+                scene: SceneId(1),
+                index: 0,
+            }),
+            unknown(Place::OnEnter(SceneId(1))),
+            unknown(AT_WHEN),
+            unknown(AT_BUTTON),
+        ]
+    );
+}
+
+#[test]
+fn constants_out_of_range() {
+    let out = |place, value| Problem::ValueOutOfRange {
+        place,
+        variable: VariableId(2),
+        value,
+        values: 10,
+    };
+    let set = Effect::Set {
+        variable: VariableId(2),
+        value: 10,
+    };
+    assert_eq!(effect_problems(set), [out(AT_BUTTON, 10)]);
+    let compare = Condition::Compare {
+        variable: VariableId(2),
+        op: Comparison::Lt,
+        value: 11,
+    };
+    assert_eq!(condition_problems(compare), [out(AT_WHEN, 11)]);
+    // The highest value is in range.
+    assert_eq!(condition_problems(Condition::equals(VariableId(2), 9)), []);
+}
+
+#[test]
+fn bit_masks() {
+    let bits = |mask| Condition::AnyBits {
+        variable: VariableId(2),
+        mask,
+    };
+    // Ten values need four bits.
+    assert_eq!(condition_problems(bits(0b1001)), []);
+    for mask in [0, 0b1_0000] {
+        assert_eq!(
+            condition_problems(bits(mask)),
+            [Problem::BadMask {
+                place: AT_WHEN,
+                variable: VariableId(2),
+                mask,
+                values: 10,
+            }]
+        );
+    }
+}
+
+#[test]
+fn toggle_needs_two_values() {
+    let toggle = |id| Effect::Toggle {
+        variable: VariableId(id),
+    };
+    assert_eq!(effect_problems(toggle(1)), []);
+    assert_eq!(
+        effect_problems(toggle(2)),
+        [Problem::NotBinary {
+            place: AT_BUTTON,
+            variable: VariableId(2),
+            values: 10,
+        }]
+    );
+}
+
+#[test]
+fn step_amounts() {
+    for (amount, ok) in [(0, false), (1, true), (9, true), (10, false)] {
+        for at_end in [AtEnd::Wrap, AtEnd::Clamp] {
+            let effects = [
+                Effect::Add {
+                    variable: VariableId(2),
+                    amount,
+                    at_end,
+                },
+                Effect::Subtract {
+                    variable: VariableId(2),
+                    amount,
+                    at_end,
+                },
+            ];
+            for effect in effects {
+                let expected = if ok {
+                    vec![]
+                } else {
+                    vec![Problem::BadAmount {
+                        place: AT_BUTTON,
+                        variable: VariableId(2),
+                        amount,
+                        values: 10,
+                    }]
+                };
+                assert_eq!(effect_problems(effect), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_and_or() {
+    for condition in [Condition::And(vec![]), Condition::Or(vec![])] {
+        let found = condition_problems(Condition::Not(Box::new(condition)));
+        assert_eq!(found, [Problem::EmptyCondition(AT_WHEN)]);
+    }
+}
+
+#[test]
+fn no_way_out() {
+    let mut disc = stateful_ring();
+    let lever = VariableId(1);
+    let dial = VariableId(2);
+    // Button 0 while the lever is up; button 1 while the dial is below 3.
+    disc.scenes[1].buttons[0].when = Some(Condition::equals(lever, 1));
+    disc.scenes[1].buttons[1].when = Some(Condition::Compare {
+        variable: dial,
+        op: Comparison::Lt,
+        value: 3,
+    });
+    let problem = Problem::NoWayOut {
+        scene: SCENE,
+        state: Values(vec![(lever, 0), (dial, 3)]),
+    };
+    assert_eq!(problems(&disc), std::slice::from_ref(&problem));
+    assert_eq!(
+        problem.to_string(),
+        "scene 2 shows no button when variable 1 = 0, variable 2 = 3"
+    );
+
+    // Covering the lever down with the dial at 3 or more leaves every state a button.
+    disc.scenes[1].buttons[1].when = Some(Condition::Or(vec![
+        Condition::equals(lever, 0),
+        Condition::Compare {
+            variable: dial,
+            op: Comparison::Lt,
+            value: 3,
+        },
+    ]));
+    assert_eq!(disc.validate(), Ok(()));
+
+    // A button with no condition is always a way out.
+    disc.scenes[1].buttons[1].when = None;
+    disc.scenes[1].buttons[0].when = Some(Condition::Or(vec![]));
+    assert_eq!(
+        problems(&disc),
+        [Problem::EmptyCondition(Place::When {
+            scene: SCENE,
+            button: ButtonId(0),
+        })]
+    );
+}
+
+#[test]
+fn no_way_out_is_not_checked_past_the_state_limit() {
+    let mut disc = ring();
+    let big = u16::try_from(MAX_STATES_CHECKED.isqrt() + 1).unwrap();
+    disc.variables = vec![variable(1, big), variable(2, big)];
+    let never = Condition::And(vec![
+        Condition::equals(VariableId(1), 0),
+        Condition::equals(VariableId(1), 1),
+    ]);
+    disc.scenes[2].buttons[0].when = Some(never.clone());
+    disc.variables[1].values = 1;
+    assert_eq!(problems(&disc).len(), 1, "checked while the states are few");
+    disc.scenes[2].buttons[0].when = Some(Condition::And(vec![
+        never,
+        Condition::equals(VariableId(2), 0),
+    ]));
+    disc.variables[1].values = big;
+    assert_eq!(disc.validate(), Ok(()), "not checked past the limit");
 }
