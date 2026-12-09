@@ -24,9 +24,9 @@
 use std::collections::BTreeMap;
 
 use ld_ir::{
-    Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
-    Life, MediaKind, MediaRef, Scene, SceneId, SourceRect, SourceSize, Variable, VariableId,
-    Variant,
+    Action, AtEnd, Button, ButtonHint, ButtonId, Checkpoints, Comparison, Condition, ContentHash,
+    Disc, Effect, Kept, Life, MediaKind, MediaRef, Region, Restore, Scene, SceneId, SourceRect,
+    SourceSize, Variable, VariableId, Variant,
 };
 
 /// The lever: 0 down, 1 up. Kept in save codes.
@@ -217,6 +217,40 @@ pub fn stateful_disc() -> Disc {
         ],
         checkpoints: None,
     }
+}
+
+/// [`stateful_disc`] with save codes: the lever, the dial and the flags are progress,
+/// the flags kept in their upper two bits only (the lowest given back when both are
+/// set), and two checkpoints: the hall, which a code shown in the hall or the dial
+/// room names, and the stair.
+pub fn checkpointed_disc() -> Disc {
+    let mut disc = stateful_disc();
+    for v in &mut disc.variables {
+        if [LEVER, DIAL, FLAGS].contains(&v.id) {
+            v.life = Life::Progress;
+        }
+    }
+    disc.checkpoints = Some(Checkpoints {
+        scenes: vec![SceneId(10), SceneId(30)],
+        kept: vec![Kept {
+            variable: FLAGS,
+            low: 1,
+            width: 2,
+        }],
+        restore: vec![Restore {
+            when: Condition::equals(FLAGS, 6),
+            effect: Effect::Add {
+                variable: FLAGS,
+                amount: 1,
+                at_end: AtEnd::Clamp,
+            },
+        }],
+        regions: vec![Region {
+            checkpoint: SceneId(10),
+            scenes: vec![SceneId(10), SceneId(20)],
+        }],
+    });
+    disc
 }
 
 /// The IR's own state of play on a disc: the scene play is in and each variable's
