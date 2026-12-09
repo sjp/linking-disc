@@ -35,7 +35,7 @@ fn tools_installed() -> bool {
         reason = "the test looks the tools up like the CLI does; nothing reaches an output"
     )]
     let path = std::env::var_os("PATH").unwrap_or_default();
-    for tool in ["ffmpeg", "spumux", "dvdauthor", "genisoimage"] {
+    for tool in ["ffmpeg", "genisoimage"] {
         if find_in_path(tool, &path).is_none() {
             eprintln!("skipped: {tool} is not installed");
             return false;
@@ -137,12 +137,13 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
              titleset 1 menu 3 (scene 4136): Enter Enter\n"
         );
 
-        // The stateless disc keeps nothing in the registers.
+        // The stateless disc keeps nothing in the registers; the native backend keeps
+        // none for itself.
         let registers = manifest(&registers_path);
         assert_eq!(registers["variables"], 0);
-        assert_eq!(registers["bits_available"], 160);
+        assert_eq!(registers["bits_available"], 208);
         assert_eq!(registers["gprms"][0]["role"], "scene");
-        assert_eq!(registers["gprms"][15]["use"], "backend");
+        assert_eq!(registers["gprms"][15]["use"], "game");
 
         let m = manifest(&manifest_path);
         assert_eq!(m["standard"], standard);
@@ -151,6 +152,8 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         assert_eq!(m["input"]["known"], false);
         assert_eq!(m["source_date_epoch"], 946_684_800);
         assert_eq!(m["disc"]["menus"], 3);
+        let tools: Vec<&String> = m["tools"].as_object().unwrap().keys().collect();
+        assert_eq!(tools, ["ffmpeg", "genisoimage"], "the tools the build ran");
         let stages: Vec<&str> = m["stages"]
             .as_array()
             .unwrap()
@@ -164,7 +167,7 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
                 "lower",
                 "compile",
                 "stills",
-                "dvdauthor",
+                "author",
                 "genisoimage"
             ]
         );

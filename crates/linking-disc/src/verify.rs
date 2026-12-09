@@ -209,6 +209,7 @@ pub fn run(
             stack: stack.to_owned(),
             standard,
             out: dir.join("out"),
+            authoring: pipeline::Authoring::Native,
         };
         let build = pipeline::build(source, tools, &dir, &options)?;
         let built = rows(known.id, standard, ARCH, &build.stages);

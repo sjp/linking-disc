@@ -69,6 +69,9 @@ enum Command {
         /// The directory the image and its manifest are written to.
         #[arg(long, value_name = "DIR", default_value = "out")]
         out: PathBuf,
+        /// How VIDEO_TS is authored: natively, or with dvdauthor to compare the two.
+        #[arg(long = "backend", value_name = "BACKEND", value_enum, default_value_t)]
+        authoring: pipeline::Authoring,
     },
     /// Rebuild in a fresh work cache and check every stage against the expected
     /// hashes, naming the first stage that differs.
@@ -155,6 +158,7 @@ fn run(cli: Cli) -> Result<()> {
             standard,
             stack,
             out,
+            authoring,
         } => pipeline::run(
             &source,
             &tools,
@@ -163,6 +167,7 @@ fn run(cli: Cli) -> Result<()> {
                 stack,
                 standard,
                 out,
+                authoring,
             },
         ),
         Command::Verify { standard } => {

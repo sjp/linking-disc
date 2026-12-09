@@ -36,7 +36,7 @@ fn installed_tools() -> Option<Vec<(&'static str, PathBuf)>> {
     )]
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut found = Vec::new();
-    for tool in ["ffmpeg", "spumux", "dvdauthor", "genisoimage"] {
+    for tool in ["ffmpeg", "genisoimage"] {
         let Some(binary) = find_in_path(tool, &path) else {
             eprintln!("skipped: {tool} is not installed");
             return None;

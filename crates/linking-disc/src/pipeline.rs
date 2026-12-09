@@ -1,9 +1,10 @@
 //! The `build` command: every stage from the source image to the DVD-Video disc image.
 //!
 //! extract → read the stack → navigation graph → lower to the IR → compile the menu
-//! program → check it in the `ld-vm` player → encode the stills → author `VIDEO_TS` →
-//! write the image. The stages that run external tools go through the work cache, so a
-//! second build of the same input is all cache hits.
+//! program → check it in the `ld-vm` player → encode the stills → author `VIDEO_TS`
+//! (natively, or with dvdauthor for comparison) → write the image. The stages that run
+//! external tools go through the work cache, so a second build of the same input is all
+//! cache hits.
 //!
 //! The image is copied to `<out>/linking-disc-<stack>-<standard>.iso`, next to a
 //! manifest (`….manifest.json`) that records the input, the pipeline version, the tool
@@ -23,7 +24,7 @@ use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate, compile};
-use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools};
+use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, VideoStandard};
 use ld_media::{Layer, composite, encode_still};
 use ld_mohawk::{Archive, decode_image};
@@ -52,12 +53,33 @@ pub const STACKS: [&str; 1] = ["myst"];
 /// to the current directory.
 pub const ADJACENCY_OVERRIDES_DIR: &str = "overrides/adjacency";
 
+/// How `VIDEO_TS` is authored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Authoring {
+    /// Natively, by `ld-dvd`'s own muxer and IFO writer, under the native limits.
+    #[default]
+    Native,
+    /// With spumux and dvdauthor, under dvdauthor's limits; kept to compare the two.
+    Dvdauthor,
+}
+
+impl Authoring {
+    /// The limits the program is compiled under for this backend.
+    fn limits(self) -> Limits {
+        match self {
+            Authoring::Native => Limits::NATIVE,
+            Authoring::Dvdauthor => Limits::DVDAUTHOR,
+        }
+    }
+}
+
 /// What to build, and where to put it.
 #[derive(Debug)]
 pub struct Options {
     pub stack: String,
     pub standard: VideoStandard,
     pub out: PathBuf,
+    pub authoring: Authoring,
 }
 
 /// The base name of the output files of a build.
@@ -104,18 +126,20 @@ impl Progress {
 /// The pinned tools a build runs.
 struct BuildTools {
     ffmpeg: ExternalTool,
-    spumux: ExternalTool,
-    dvdauthor: ExternalTool,
     genisoimage: ExternalTool,
+    /// `spumux` and `dvdauthor`, for authoring with dvdauthor only.
+    dvdauthor: Option<(ExternalTool, ExternalTool)>,
 }
 
 impl BuildTools {
-    fn get(tools: &Tools) -> Result<Self> {
+    fn get(tools: &Tools, authoring: Authoring) -> Result<Self> {
         Ok(BuildTools {
             ffmpeg: tools.get("ffmpeg")?,
-            spumux: tools.get("spumux")?,
-            dvdauthor: tools.get("dvdauthor")?,
             genisoimage: tools.get("genisoimage")?,
+            dvdauthor: match authoring {
+                Authoring::Native => None,
+                Authoring::Dvdauthor => Some((tools.get("spumux")?, tools.get("dvdauthor")?)),
+            },
         })
     }
 
@@ -125,11 +149,17 @@ impl BuildTools {
                 .with("version", t.version())
                 .with("pinned", t.matches())
         };
-        Json::object()
-            .with("dvdauthor", tool(&self.dvdauthor))
+        let mut json = Json::object();
+        if let Some((_, dvdauthor)) = &self.dvdauthor {
+            json = json.with("dvdauthor", tool(dvdauthor));
+        }
+        json = json
             .with("ffmpeg", tool(&self.ffmpeg))
-            .with("genisoimage", tool(&self.genisoimage))
-            .with("spumux", tool(&self.spumux))
+            .with("genisoimage", tool(&self.genisoimage));
+        if let Some((spumux, _)) = &self.dvdauthor {
+            json = json.with("spumux", tool(spumux));
+        }
+        json
     }
 }
 
@@ -207,7 +237,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         );
     }
     let standard = options.standard;
-    let tools = BuildTools::get(tools)?;
+    let tools = BuildTools::get(tools, options.authoring)?;
     // The tools run in cache entries, on files of other entries: their paths must not
     // be relative to the current directory.
     let work =
@@ -250,7 +280,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     );
 
     let (overrides, overrides_digest) = adjacency_overrides(&name)?;
-    let limits = Limits::DVDAUTHOR;
+    let limits = options.authoring.limits();
     let program = compile(disc, &overrides, standard, &limits)
         .with_context(|| format!("cannot compile {name} for {standard}"))?;
     let registers = allocate(disc, &limits)
@@ -321,20 +351,29 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         format!("{} stills, {still_bytes} bytes", stills.len()),
     );
 
-    let backend = DvdauthorBackend::new(
-        cache.clone(),
-        DvdauthorTools {
-            ffmpeg: tools.ffmpeg.clone(),
-            spumux: tools.spumux.clone(),
-            dvdauthor: tools.dvdauthor.clone(),
-        },
-        SOURCE_DATE_EPOCH,
-    );
-    let video_ts = backend
-        .author(&program, &DiscMedia::new(disc, stills))
-        .context("cannot author VIDEO_TS")?;
+    let media = DiscMedia::new(disc, stills);
+    let (stage, video_ts) = match &tools.dvdauthor {
+        None => (
+            ld_dvd::NATIVE_STAGE,
+            NativeBackend::new(cache.clone(), tools.ffmpeg.clone()).author(&program, &media),
+        ),
+        Some((spumux, dvdauthor)) => (
+            ld_dvd::DVDAUTHOR_STAGE,
+            DvdauthorBackend::new(
+                cache.clone(),
+                DvdauthorTools {
+                    ffmpeg: tools.ffmpeg.clone(),
+                    spumux: spumux.clone(),
+                    dvdauthor: dvdauthor.clone(),
+                },
+                SOURCE_DATE_EPOCH,
+            )
+            .author(&program, &media),
+        ),
+    };
+    let video_ts = video_ts.context("cannot author VIDEO_TS")?;
     stages.push(StageHashes::new(
-        ld_dvd::DVDAUTHOR_STAGE,
+        stage,
         Some(video_ts.key),
         Some(tree_digest(&video_ts.dir)?),
     ));
