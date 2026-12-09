@@ -44,3 +44,7 @@ Planning. See:
 
 MIT — see [LICENSE](LICENSE). This covers the pipeline code only; Myst and all of its
 assets remain © Cyan and are never distributed by this project.
+
+The text of the disc's own screens is set in Terminus Bold
+(`crates/ld-media/fonts/ter-u16b.bdf`, unmodified), © Dimitar Toshkov Zhekov, under the
+SIL Open Font License 1.1 ([`crates/ld-media/fonts/OFL.TXT`](crates/ld-media/fonts/OFL.TXT)).

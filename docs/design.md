@@ -253,6 +253,12 @@ These need design work per puzzle and will drive most iteration:
 - Game data is © Cyan; users must supply their own copy. Nothing derived from it is
   distributed by this project.
 - **This project is MIT-licensed** (see `LICENSE`).
+- One font is committed, for the text of the disc's own screens (title and pause
+  menus): Terminus Bold 8 × 16, the unmodified BDF file in `crates/ld-media/fonts/`,
+  under the SIL Open Font License 1.1 (its text in `OFL.TXT` beside it). A bitmap font
+  needs no rasteriser, so the screens are drawn with integer arithmetic alone. Its
+  Reserved Font Name means a modified copy (a subset, say) could not be called
+  Terminus, so the file is kept whole.
 - ScummVM is GPL-3.0, so its code must **not** be copied, translated or closely
   paraphrased into this repository. Formats and puzzle behaviour are re-implemented
   from public format documentation, our own analysis of the game data, and observed
