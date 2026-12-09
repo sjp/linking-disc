@@ -428,7 +428,10 @@ comment) from first play and returns the trace of states, for scripted walkthrou
 semantics from every state play reaches, *New game* and *Resume* included, checks that
 Menu then *Resume* comes back to where play was from every state, and scripts the
 lever that opens its dial room; `ld-vm/tests/registers.rs` checks every command against values worked out by
-hand.
+hand. `ld-vm/tests/vault.rs` and `real_vault.rs` play Myst Island's marker switches and
+dock vault ([puzzles.md](puzzles.md#myst-island-the-marker-switches-and-the-dock-vault)),
+finding the keys from goals (walk to a scene, use a hotspot) in `tests/common` and
+replaying them as scripts.
 
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
 3,822, compiled under `Limits::NATIVE` into 20 titlesets.
