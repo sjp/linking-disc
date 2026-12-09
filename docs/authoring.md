@@ -125,6 +125,26 @@ the Menu and Title keys to the entry menu. With 12,000 menus in one titleset it 
 alike, but libdvdread warns of a program chain table of 10,000 chains or more
 (`nr_of_pgci_srp < 10000`), a limit of its own and not the specification's.
 
+## The native subpicture encoder
+
+`Overlay::subpicture` (in `ld-media`) encodes a menu's highlight overlay as one
+subpicture unit without spumux: the 2-bit run-length lines of both fields and one
+control sequence that shows it forced from the start with its normal colours (all
+transparent), display area and field offsets. The display area is the smallest
+rectangle holding every button. It also gives the program chain's 16-colour palette
+(the overlay's colours in order of first appearance, BT.601 limited range) and the
+highlight and select colours as the NAV pack's button colour table holds them; the
+build does not use it yet.
+
+**Checks.** `ld-media/tests/overlay.rs` runs spumux 0.7.2 on synthetic menus in both
+standards and decodes both units. Palette, colours and display area are the same.
+spumux clears the last column and the last line of every button (it keeps only the
+pixels inside some button's `[x0, x1) × [y0, y1)`, reading the control file's
+inclusive ends as exclusive), where the native unit keeps the whole outline that the
+NAV pack's inclusive highlight rectangle shows. With those pixels cleared, the two
+units are the same byte for byte: spumux codes runs the same way (runs over 255 split,
+a last run of 64 or more coded to the end of the line, units padded to an even size).
+
 ## The build command
 
 `linking-disc build [--standard pal|ntsc] [--stack myst] [--out out]` runs every stage
