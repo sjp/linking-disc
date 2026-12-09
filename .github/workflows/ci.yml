@@ -42,16 +42,19 @@ jobs:
       - name: Check tracked files
         run: scripts/check-no-game-data.sh
 
-  # Builds the synthetic test disc twice for each standard and checks it against the
-  # committed expected hashes, inside the devcontainer so the tools are the pinned ones.
+  # Plays the synthetic test disc as built by both authoring backends in libdvdnav, then
+  # builds it twice for each standard and checks it against the committed expected
+  # hashes, inside the devcontainer so the tools are the pinned ones.
   double-build:
-    name: double build and verify
+    name: double build, verify and backend parity
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build twice and verify in the devcontainer
+      - name: Build twice, verify and compare the backends in the devcontainer
         uses: devcontainers/ci@v0.3
         with:
           push: never
-          runCmd: scripts/double-build.sh
+          runCmd: >-
+            cargo test --locked -p linking-disc --test parity &&
+            scripts/double-build.sh

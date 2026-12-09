@@ -53,13 +53,15 @@ Check-Valid-Until: no
 SOURCES
 
 # ffmpeg      movie decode, MPEG-2 video and AC-3 audio encode
-# dvdauthor   phase-1 DVD authoring backend
+# dvdauthor   the dvdauthor authoring backend, kept to compare with the native one
 # genisoimage phase-1 UDF + ISO 9660 image writer (-dvd-video -udf)
 # udftools, xorriso, 7zip, lsdvd, mediainfo   inspecting input and output images
+# libdvdnav-dev, libdvdread-dev   the test that plays both authoring backends' discs
 pipeline_packages=(
     build-essential pkg-config
     ffmpeg dvdauthor genisoimage
     udftools xorriso 7zip lsdvd mediainfo
+    libdvdnav-dev libdvdread-dev
 )
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
