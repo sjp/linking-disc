@@ -9,8 +9,10 @@
 //! card to an IR [`Disc`](ld_ir::Disc) of stills and buttons, with a [`Report`] of what
 //! it left out. [`VariableIndex`] lists every place the stack's data names a game
 //! variable, and whether it reads or writes it. [`HandlerIndex`] lists every place it calls
-//! one of the engine's age handlers.
+//! one of the engine's age handlers. [`catalogue`] gives, for every variable of every age
+//! and the state the engine keeps itself, its range, initial value and how long it lives.
 
+mod catalogue;
 mod error;
 mod handlers;
 mod lower;
@@ -19,6 +21,7 @@ mod output;
 mod stack;
 mod variables;
 
+pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use lower::{ImageRef, Lowering, MAX_BUTTONS, Report, lower_stack};
