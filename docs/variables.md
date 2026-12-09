@@ -92,8 +92,10 @@ Confidence marks as in the format docs.
   and sound are left as they are (*likely*).
 - **One-entry switches and image lists** are the exception: the single branch or image
   is taken when the value is not 0, and nothing when it is 0 (*likely*). *Observed:* no
-  hotspot switch on a variable has a single branch; the 15 one-image lists on the disc
-  are on variables that read as a constant or whose images handlers draw themselves.
+  hotspot switch on a variable has a single branch. Of the 15 one-image lists on the
+  disc, 9 are on variables that read as a constant (Myst Island 66, Selenitic 8,
+  Stoneship 22–24, 26–28 and 32) and 6 on Stoneship var 0 on card 2004, the drawers
+  that handler 111 draws.
 - *Observed:* with the catalogue's ranges below, no read on the disc picks from fewer
   entries than its variable has values (the real-data test `real_catalogue` checks
   it), except var 105, which each card uses with its own range. So the past-the-end
