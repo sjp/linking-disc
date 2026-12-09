@@ -185,6 +185,12 @@ pub enum CompileError {
     /// The IR is not well formed.
     #[error("the IR is not valid: {0}")]
     Invalid(#[from] Invalid),
+    /// The disc has state, which the compiler does not handle yet.
+    #[error("the disc has {variables} state variables; only stateless discs can be compiled")]
+    Stateful {
+        /// The number of variables.
+        variables: usize,
+    },
     /// The arrow-key navigation of a scene could not be laid out.
     #[error(transparent)]
     Layout(#[from] LayoutError),
@@ -244,7 +250,7 @@ pub enum CompileError {
 /// Scenes become menus in ID order. They fill as few titlesets as `limits` allow, split
 /// as evenly as possible with the larger titlesets first. Play starts at the entry
 /// scene, and the Title and Menu keys go back to it; Return does nothing. The program
-/// uses no registers.
+/// uses no registers, so the disc must be stateless.
 pub fn compile(
     disc: &Disc,
     overrides: &AdjacencyOverrides,
@@ -252,6 +258,11 @@ pub fn compile(
     limits: &Limits,
 ) -> Result<CompiledDisc, CompileError> {
     disc.validate()?;
+    if !disc.is_stateless() {
+        return Err(CompileError::Stateful {
+            variables: disc.variables.len(),
+        });
+    }
     for scene in &disc.scenes {
         if scene.buttons.len() > limits.buttons_per_menu {
             return Err(CompileError::TooManyButtons {

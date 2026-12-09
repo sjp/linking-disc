@@ -5,8 +5,8 @@ use ld_compile::{
     AdjacencyOverrides, Command, CompileError, CompiledDisc, Limits, MenuRef, Pgc, compile,
 };
 use ld_ir::{
-    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId,
-    SourceRect, SourceSize, VideoStandard,
+    Action, Button, ButtonHint, ButtonId, ContentHash, Disc, Life, MediaKind, MediaRef, Scene,
+    SceneId, SourceRect, SourceSize, Variable, VariableId, VideoStandard,
 };
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> SourceRect {
@@ -248,6 +248,19 @@ fn a_menu_holds_36_buttons() {
     };
     let program = compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
     assert_eq!(program.titlesets[0].menus[0].buttons.len(), 36);
+}
+
+#[test]
+fn a_disc_with_state_is_refused() {
+    let mut disc = ring(2);
+    disc.variables.push(Variable {
+        id: VariableId(0),
+        values: 2,
+        initial: 0,
+        life: Life::Game,
+    });
+    let err = compile_with(&disc, &Limits::DVDAUTHOR).unwrap_err();
+    assert!(matches!(err, CompileError::Stateful { variables: 1 }));
 }
 
 #[test]
