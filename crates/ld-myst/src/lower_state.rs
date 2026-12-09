@@ -81,6 +81,12 @@ const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[("myst", 202, &MAP_BUILDINGS)];
 /// line.
 const HANDLER_LINES: &[(&str, u16, u16, LineOf)] = &[("myst", 202, TOWER, map_line)];
 
+/// Combination panels whose card shows its controls at rest until the panel's own
+/// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
+/// at its initial value. Mechanical's code lock (6267) would otherwise have a look for
+/// each of its 10,000 combinations.
+const AT_REST: &[(&str, u16, &[u16])] = &[("mechan", 6267, &[16, 17, 18, 19])];
+
 /// The line drawn for each value of a variable, if any.
 type LineOf = fn(u16) -> Option<StillLine>;
 
@@ -1037,9 +1043,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 continue;
             };
             let (key, read) = self.read(card, number);
+            let at_rest = AT_REST
+                .iter()
+                .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number));
             if let crate::state::Source::Fixed(value) = read.source {
                 place_values.push(None);
                 fixed.push(value);
+                continue;
+            }
+            if at_rest {
+                place_values.push(None);
+                fixed.push(read.initial);
                 continue;
             }
             let at = match dims.iter().position(|(k, _)| *k == key) {

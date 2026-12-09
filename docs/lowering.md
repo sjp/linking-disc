@@ -159,6 +159,11 @@ marker switches the tower's positions are lined up with (image switches on vars 
 6 and 9), and the tower's line, by its position (1100). A line is drawn over the parts
 (`Still::lines`), and a still with one is named with it.
 
+A combination panel shows its controls at rest until its own close-ups are lowered
+(as decided for the panels): on Mechanical's code lock (card 6267), the four shapes
+(vars 16–19) are drawn at their initial values, where each combination would be a look
+of its own (10,000).
+
 Every combination of the values of the reads is tried, at most 65,536 per card. Reads
 that share stored state (the clock's wheels and time, the gas valve's picture and the
 boiler) are tried together over that state when it has at most 4,096 combinations, so
