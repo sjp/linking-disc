@@ -205,3 +205,45 @@ pub fn menu_rects(program: &CompiledDisc, titleset: usize) -> Vec<Vec<[u32; 4]>>
         })
         .collect()
 }
+
+/// `scenes` scenes in a ring, numbered from 1, each with a button forward to the next
+/// and one back to the one before; play starts at scene 1.
+pub fn ring(scenes: u32) -> Disc {
+    let next = |id: u32| id % scenes + 1;
+    let previous = |id: u32| (id + scenes - 2) % scenes + 1;
+    Disc {
+        variables: Vec::new(),
+        scenes: (1..=scenes)
+            .map(|id| {
+                scene(
+                    id,
+                    vec![
+                        button(0, rect(0, 0, 272, 333), previous(id), ButtonHint::Left),
+                        button(1, rect(272, 0, 544, 333), next(id), ButtonHint::Forward),
+                    ],
+                )
+            })
+            .collect(),
+        entry: SceneId(1),
+    }
+}
+
+/// [`ring`] compiled for `standard`, in as few titlesets of at most
+/// `menus_per_titleset` menus as it needs.
+pub fn ring_program(
+    scenes: u32,
+    menus_per_titleset: usize,
+    standard: VideoStandard,
+) -> CompiledDisc {
+    let limits = Limits {
+        menus_per_titleset,
+        ..Limits::DVDAUTHOR
+    };
+    compile(
+        &ring(scenes),
+        &AdjacencyOverrides::default(),
+        standard,
+        &limits,
+    )
+    .unwrap()
+}

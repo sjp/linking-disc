@@ -13,12 +13,14 @@
 //! implementation, with the pinned `ffmpeg`, `spumux` and `dvdauthor`.
 //!
 //! [`ifo`] writes the IFO and BUP files natively, from a layout of program chains and
-//! cell addresses, for menus beyond what dvdauthor can address.
+//! cell addresses, for menus beyond what dvdauthor can address. [`native_layout`] lays
+//! a compiled disc out for it and gives the command of every button.
 
 mod backend;
 mod error;
 pub mod ifo;
 mod menu;
+mod native;
 mod xml;
 
 pub use backend::{
@@ -30,4 +32,5 @@ pub use menu::{
     MENU_VOB, MenuVob, OVERLAY_FILES, SPUMUX_ARGS, SPUMUX_XML, STAGE as MENU_STAGE, STILL_VOB,
     menu_run, menu_vob, mux_args,
 };
+pub use native::{CommandAt, NativeError, NativeProgram, NativeVob, NativeVobs, native_layout};
 pub use xml::{Unsupported, dvdauthor_xml, menu_vob_file, title_vob_file};
