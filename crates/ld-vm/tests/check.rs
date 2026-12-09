@@ -523,3 +523,42 @@ fn shortest_paths_match_the_snapshots() {
         include_str!("snapshots/four-scenes.txt")
     );
 }
+
+#[test]
+fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
+    // 5,000 scenes in a ring, each also with a button far round it.
+    let scenes = 5000;
+    let disc = Disc {
+        variables: Vec::new(),
+        scenes: (1..=scenes)
+            .map(|id| {
+                let next = id % scenes + 1;
+                let previous = (id + scenes - 2) % scenes + 1;
+                let far = id * 37 % scenes + 1;
+                ir_scene(
+                    id,
+                    vec![
+                        ir_button(0, rect(0, 0, 181, 333), previous, ButtonHint::Left),
+                        ir_button(1, rect(181, 0, 363, 333), far, ButtonHint::Use),
+                        ir_button(2, rect(363, 0, 544, 333), next, ButtonHint::Right),
+                    ],
+                )
+            })
+            .collect(),
+        entry: SceneId(1),
+    };
+    let compile_with = |limits: &Limits| {
+        compile(
+            &disc,
+            &AdjacencyOverrides::default(),
+            VideoStandard::Pal,
+            limits,
+        )
+    };
+    assert!(compile_with(&Limits::DVDAUTHOR).is_err());
+    let program = compile_with(&Limits::NATIVE).unwrap();
+    assert_eq!(program.titlesets.len(), 20);
+    let report = check(&program, &Options::default());
+    assert!(report.passed(), "{:?}", report.findings);
+    assert_eq!(report.paths.len(), 5000);
+}

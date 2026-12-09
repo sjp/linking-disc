@@ -235,7 +235,9 @@ dvdauthor's 10 are just enough and the native backend's 13 leave room.
 ## Reachability checks
 
 `ld-vm` runs the menu program as a player would, one remote key at a time, before any
-backend sees it. Entering a menu runs its pre commands, and a jump among them is taken
+backend sees it. It runs the backend-neutral program, so its checks are the same under
+`Limits::DVDAUTHOR` and `Limits::NATIVE`: how a backend realises a jump (jumppad or the
+native dispatchers) is checked by the backend's own tests. Entering a menu runs its pre commands, and a jump among them is taken
 before the menu is shown; otherwise the still is shown with the default button
 selected. Stills never end, so post commands never run. On a menu without buttons only
 Title, Menu and Return do anything.
@@ -257,6 +259,9 @@ Menus of scenes listed as end screens may have no way out. Each kind can be allo
 which reports its findings apart without failing the checks. The report also gives the
 shortest key sequence to each menu, as JSON or as one line per menu
 (`titleset 2 menu 2 (scene 40): Right Enter Enter`), for trying the disc on a player.
+
+`ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
+3,822, compiled under `Limits::NATIVE` into 20 titlesets.
 
 ## Myst Island
 
