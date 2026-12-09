@@ -83,11 +83,14 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 /// - the disc's own screens shown outside those regions read only the variables a
 ///   save code keeps and the pages': the rest is their frame
 ///   ([`Options::screen_frame`]);
-/// - the game-long variables used together, in one scene or through a chain of
-///   scenes that each use some of them, are a group, and each group of variables
-///   neither kept in save codes nor read by the pages screen, and whose scenes lie
-///   outside those regions, is an [`Area`] of those scenes: a puzzle of Myst Island,
-///   say, whose state only its own scenes read;
+/// - the variables kept in save codes or read by the pages screen are *shared*, and so
+///   are the game-long variables a scene uses with one of them. The other game-long
+///   variables used together, in one scene or through a chain of scenes that each use
+///   some of them, are a group, and each group whose scenes lie outside those regions
+///   is an [`Area`] of those scenes: a puzzle of Myst Island, say, whose state only its
+///   own scenes read. A group that some scene uses with shared variables (a puzzle
+///   that shows a switch read with the pages, say) is an area only if play can go
+///   between its scenes without leaving them;
 /// - the scenes outside those regions and areas that keep state of their own (a book
 ///   whose page only its scene keeps, say), each group of them sharing such
 ///   variables, are a [`Region`] whose frame is every game-long variable they do not
@@ -186,15 +189,35 @@ fn split_options(
         .iter()
         .flat_map(|r| r.scenes.iter().copied())
         .collect();
-    for (variables, scenes) in groups(disc) {
+    // The variables a scene uses together with one the screens read are shared with
+    // the rest of the game: they do not make an area, nor tie the others a scene uses
+    // to them.
+    let mut shared = read_by_screens.clone();
+    for scene in &disc.scenes {
+        let used = used_in(scene);
+        if !used.is_disjoint(&read_by_screens) {
+            shared.extend(used.intersection(&game_long));
+        }
+    }
+    for (variables, scenes) in groups(disc, &shared) {
         let game_only = variables
             .iter()
             .all(|v| game_long.contains(v) && !read_by_screens.contains(v));
+        // A group some scene uses with shared variables is taken apart from them only
+        // if play can go between its scenes without leaving them.
+        let with_shared = scenes
+            .iter()
+            .filter_map(|s| by_id.get(s))
+            .any(|s| !used_in(s).is_disjoint(&shared));
         let area = Area {
             bits: bits(&mut variables.iter().copied()),
             scenes,
         };
-        if game_only && area.scenes.is_disjoint(&in_regions) && !failed.contains(&area) {
+        if game_only
+            && area.scenes.is_disjoint(&in_regions)
+            && (!with_shared || connected(&by_id, &area.scenes))
+            && !failed.contains(&area)
+        {
             options.areas.push(area);
         }
     }
@@ -219,6 +242,31 @@ fn split_options(
         }
     }
     Ok(options)
+}
+
+/// Whether play can go from each of `scenes` to every other through them alone, by
+/// the buttons that lead from one to another, whatever their conditions.
+fn connected(by_id: &BTreeMap<SceneId, &Scene>, scenes: &BTreeSet<SceneId>) -> bool {
+    let Some(&first) = scenes.first() else {
+        return true;
+    };
+    let reach = |forward: bool| {
+        let mut seen = BTreeSet::from([first]);
+        let mut queue = vec![first];
+        while let Some(at) = queue.pop() {
+            for &s in scenes {
+                let (from, to) = if forward { (at, s) } else { (s, at) };
+                let leads = by_id
+                    .get(&from)
+                    .is_some_and(|scene| scene.buttons.iter().any(|b| b.action.go_to == Some(to)));
+                if leads && seen.insert(s) {
+                    queue.push(s);
+                }
+            }
+        }
+        seen.len() == scenes.len()
+    };
+    reach(true) && reach(false)
 }
 
 /// The scenes outside `in_regions` that keep state of their own, in groups: the
@@ -253,14 +301,17 @@ fn keeping_their_own(disc: &Disc, in_regions: &BTreeSet<SceneId>) -> Vec<BTreeSe
 }
 
 /// The variables kept for the whole game or in save codes that `disc`'s scenes use,
-/// in groups: two variables a scene uses are in one group. Each group comes with the
-/// scenes that use its variables; the groups are in the order of their first
-/// variable.
-fn groups(disc: &Disc) -> Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> {
+/// but for `shared`, in groups: two variables a scene uses are in one group. Each
+/// group comes with the scenes that use its variables; the groups are in the order of
+/// their first variable.
+fn groups(
+    disc: &Disc,
+    shared: &BTreeSet<VariableId>,
+) -> Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> {
     let kept: BTreeSet<VariableId> = disc
         .variables
         .iter()
-        .filter(|v| !matches!(v.life, Life::Local(_)))
+        .filter(|v| !matches!(v.life, Life::Local(_)) && !shared.contains(&v.id))
         .map(|v| v.id)
         .collect();
     let mut groups: Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> = Vec::new();

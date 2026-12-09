@@ -4,8 +4,9 @@
 //! frame, the island's puzzles as areas, menu by menu), reaches the same menus as the
 //! exploration of every state, through fewer states, and its paths play as reported.
 //! Two puzzles of the island add their states to each other's rather than multiply
-//! them, and so do a book whose page only its own scene keeps and a puzzle; a puzzle
-//! that play cannot set back from within its own scenes is found.
+//! them, and so do a book whose page only its own scene keeps and a puzzle that shows
+//! a switch read with the rest of the island; a puzzle that play cannot set back from
+//! within its own scenes is found.
 
 use std::collections::BTreeSet;
 
@@ -523,10 +524,21 @@ fn book(pages: u16) -> (Scene, Variable) {
     (book, variable)
 }
 
-/// [`game_with`] the first puzzle, if `puzzle`, and the book, if `pages` is not 0.
+/// [`game_with`] the first puzzle, if `puzzle`, its door's scene also showing whether
+/// the switch of scene 100 is on (which scene 101 reads with the age's page), and the
+/// book, if `pages` is not 0.
 fn game_with_book(puzzle: bool, pages: u16) -> Disc {
     let puzzles: &[(VariableId, u16, u32)] = if puzzle { &[PUZZLE_A] } else { &[] };
     let mut disc = game_with(puzzles);
+    if puzzle {
+        let door = disc
+            .scenes
+            .iter_mut()
+            .find(|s| s.id == SceneId(PUZZLE_A.2 + 1))
+            .unwrap();
+        door.variants
+            .push(variant(Condition::equals(SWITCH, 1), 130));
+    }
     if pages > 0 {
         let (book, variable) = book(pages);
         let island = disc
@@ -546,7 +558,7 @@ fn game_with_book(puzzle: bool, pages: u16) -> Disc {
 }
 
 #[test]
-fn a_book_and_a_puzzle_add_their_states() {
+fn a_book_and_a_puzzle_showing_a_shared_switch_add_their_states() {
     let limits = Limits::NATIVE;
     let states = |puzzle: bool, pages: u16| {
         let disc = game_with_book(puzzle, pages);
