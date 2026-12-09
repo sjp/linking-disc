@@ -4,7 +4,6 @@
 //! with a message, where spumux is not installed.
 
 use std::fs;
-use std::path::PathBuf;
 use std::process::Stdio;
 
 use ld_cache::{Error as CacheError, ExternalTool, ToolPin};
@@ -13,6 +12,7 @@ use ld_media::{
     DecodedSpu, FrameGeometry, OutputRect, Overlay, OverlayButton, OverlayFiles, decode_spu,
     encode_spu,
 };
+use ld_testkit::ScratchDir;
 
 /// The pinned tool `name`, or `None` (with a message) if it is not installed. A
 /// different version is used anyway, with a warning: the checks do not depend on it.
@@ -40,12 +40,9 @@ fn tool(name: &str) -> Option<ExternalTool> {
     }
 }
 
-/// A fresh, empty directory for one test.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-media-overlay-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh, empty directory for one test, removed when the test passes.
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ld-media-overlay-{name}"))
 }
 
 /// A card-sized scene with a button of every hint, laid out for `standard`. Button 1

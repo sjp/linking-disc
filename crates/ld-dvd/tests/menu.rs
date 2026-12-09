@@ -31,7 +31,8 @@ fn a_menu_vob_holds_the_still_silence_and_the_overlay_and_builds_the_same_twice(
     for standard in VideoStandard::ALL {
         let mut built = Vec::new();
         for run in ["a", "b"] {
-            let cache = Cache::new(scratch(&format!("menu-{standard}-{run}")));
+            let dir = scratch(&format!("menu-{standard}-{run}"));
+            let cache = Cache::new(dir.path());
             let still = encode_still(&cache, &ffmpeg, &picture(7), standard).unwrap();
             let button = |number, left, right, hint| OverlayButton {
                 number,

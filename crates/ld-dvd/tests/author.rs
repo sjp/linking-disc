@@ -82,16 +82,17 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
         let program = three_scene_program(standard);
         let mut built = Vec::new();
         for run in ["a", "b"] {
-            let cache = Cache::new(scratch(&format!("author-{standard}-{run}")));
+            let scratch = scratch(&format!("author-{standard}-{run}"));
+            let cache = Cache::new(scratch.path());
             let stills = encode_stills(&cache, &ffmpeg, standard);
             let media = DiscMedia::new(&three_scenes(), stills);
             let backend = DvdauthorBackend::new(cache, tools.clone(), EPOCH);
             let video_ts = backend.author(&program, &media).unwrap();
             let again = backend.author(&program, &media).unwrap();
             assert_eq!(video_ts, again, "the second build is a cache hit");
-            built.push((video_ts.key, tree(&video_ts.dir), video_ts.dir));
+            built.push((video_ts.key, tree(&video_ts.dir), video_ts.dir, scratch));
         }
-        let (key, files, dir) = &built[0];
+        let (key, files, dir, _) = &built[0];
         assert_eq!(
             (key, files),
             (&built[1].0, &built[1].1),

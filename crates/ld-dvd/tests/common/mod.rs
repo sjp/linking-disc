@@ -122,12 +122,9 @@ pub fn tool(name: &str) -> Option<ld_cache::ExternalTool> {
     }
 }
 
-/// A fresh, empty directory for one test.
-pub fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-dvd-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh, empty directory for one test, removed when the test passes.
+pub fn scratch(name: &str) -> ld_testkit::ScratchDir {
+    ld_testkit::ScratchDir::new(&format!("ld-dvd-{name}"))
 }
 
 /// A card-sized picture for scene `id`: horizontal bands whose colours depend on the

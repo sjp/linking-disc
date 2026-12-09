@@ -417,6 +417,7 @@ dependencies = [
  "ld-media",
  "ld-mohawk",
  "ld-myst",
+ "ld-testkit",
  "serde_json",
  "thiserror",
 ]
@@ -439,6 +440,7 @@ dependencies = [
  "ld-ir",
  "ld-mohawk",
  "ld-myst",
+ "ld-testkit",
  "png",
  "serde",
  "serde_json",

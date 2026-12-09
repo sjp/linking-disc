@@ -19,6 +19,7 @@ thiserror.workspace = true
 [dev-dependencies]
 ld-mohawk = { path = "../ld-mohawk" }
 ld-myst = { path = "../ld-myst" }
+ld-testkit = { path = "../ld-testkit" }
 
 [lints]
 workspace = true

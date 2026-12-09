@@ -3,7 +3,7 @@
 //! ffprobe is not installed.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 
 use image::{Rgb, RgbImage};
@@ -11,6 +11,7 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_ir::VideoStandard;
 use ld_media::{STILL_FILE, VBV_BUFFER_BITS, encode_still};
+use ld_testkit::ScratchDir;
 use serde_json::Value;
 
 /// The pinned tool `name`, or `None` (with a message) if it is not installed. A
@@ -39,12 +40,9 @@ fn tool(name: &str) -> Option<ExternalTool> {
     }
 }
 
-/// A fresh, empty directory for one test.
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ld-media-still-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh, empty directory for one test, removed when the test passes.
+fn scratch(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("ld-media-still-{name}"))
 }
 
 /// A card-sized picture: eight vertical colour bars on the top two thirds, and below
