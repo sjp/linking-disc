@@ -4,6 +4,7 @@
 //! See `docs/dvd-limits.md` for where each number comes from.
 
 use crate::program::{Command, Menu};
+use crate::registers::Gprms;
 
 /// The limits a compiled disc must stay within.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,16 +17,21 @@ pub struct Limits {
     pub menus_per_titleset: usize,
     /// The most titlesets on the disc.
     pub titlesets: usize,
+    /// The general parameter registers the backend keeps for itself, which the program
+    /// and the game state must leave alone.
+    pub reserved_gprms: Gprms,
 }
 
 impl Limits {
     /// The limits of a disc authored with dvdauthor (with its jumppad), which are
-    /// tighter than the DVD-Video ones in menus per titleset and in titlesets.
+    /// tighter than the DVD-Video ones in menus per titleset and in titlesets, and
+    /// which keep `g13`–`g15` for the jumppad.
     pub const DVDAUTHOR: Limits = Limits {
         buttons_per_menu: 36,
         commands_per_pgc: 128,
         menus_per_titleset: 98,
         titlesets: 39,
+        reserved_gprms: Gprms::range(13, 15),
     };
 }
 

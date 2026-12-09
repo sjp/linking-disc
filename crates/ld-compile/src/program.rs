@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use ld_ir::{ButtonId, Disc, Invalid, MediaRef, SceneId, VideoStandard};
+use ld_ir::{ButtonId, Disc, Invalid, MediaRef, SceneId, VariableId, VideoStandard};
 use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
 use thiserror::Error;
@@ -233,6 +233,21 @@ pub enum CompileError {
         scene: SceneId,
         /// The button.
         button: ButtonId,
+    },
+    /// The state variables do not fit in the registers left for them.
+    #[error(
+        "{variable} needs {width} bits, and none of the {gprms} registers left for game \
+         state has them free ({bits_used} bits used before it)"
+    )]
+    TooManyStateBits {
+        /// The first variable that does not fit.
+        variable: VariableId,
+        /// The bits it needs.
+        width: u8,
+        /// The number of registers left for game state.
+        gprms: usize,
+        /// The bits the variables placed before it use.
+        bits_used: u32,
     },
     /// A scene's still has no pixels.
     #[error("{scene}: {source}")]

@@ -8,10 +8,16 @@
 //! spread over the menu domains of as few titlesets as [`Limits`] allow, with button
 //! rectangles in the output frame, arrow-key links, and the command of every button.
 //! It is the input of every authoring backend.
+//!
+//! [`allocate`] packs the disc's state variables into the general parameter registers
+//! left by the program's own ([`ProgramRegister`]) and the backend's
+//! ([`Limits::reserved_gprms`]), and gives each a [`Field`] whose helpers read and
+//! write it with register arithmetic ([`Set`]).
 
 mod adjacency;
 mod limits;
 mod program;
+mod registers;
 
 pub use adjacency::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,
@@ -21,4 +27,7 @@ pub use limits::Limits;
 pub use program::{
     Command, CompileError, CompiledDisc, Menu, MenuButton, MenuRef, Pgc, RemoteKeys, Titleset,
     compile,
+};
+pub use registers::{
+    Allocation, Field, GPRMS, Gprms, Operand, ProgramRegister, Set, SetOp, allocate,
 };
