@@ -1,8 +1,8 @@
 //! Compiles Myst Island's lowering with state, from the archive extracted from the real
 //! source disc, under both backends' limits, and prints what the remote's menus cost:
 //! the scene dispatcher's program chains and commands in each titleset, against what
-//! one central dispatcher would take, the commands that store the scene number, and the
-//! menus that show the save code.
+//! one central dispatcher would take, the commands that store the scene number, the
+//! menus that show the save code, and the pages screens.
 //! The archive is not in the repository, so the test is ignored by default; run it with
 //! `cargo test -p ld-compile --test real_remote -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -136,8 +136,42 @@ fn myst_island_dispatcher_command_counts() {
             code_chains,
             screens + code_chains.len()
         );
-        assert_eq!(program.screens.len(), 2 + screens);
-        assert_eq!(chains.len(), program.titlesets.len());
+        // The pages screens: each screen's looks and chain.
+        let pages_screen =
+            |m: &ld_compile::Menu| (0..SceneId::PAGE_SCREENS).any(|i| m.scene == SceneId::pages(i));
+        let looks: Vec<usize> = (0..SceneId::PAGE_SCREENS)
+            .map(|i| {
+                program
+                    .menus()
+                    .filter(|(_, m)| m.scene == SceneId::pages(i) && m.still.is_some())
+                    .count()
+            })
+            .filter(|&n| n > 0)
+            .collect();
+        let pages_chains: Vec<usize> = program
+            .menus()
+            .filter(|(_, m)| pages_screen(m) && m.still.is_none())
+            .map(|(at, _)| counts[&at])
+            .collect();
+        let pages = disc.pages.as_ref().expect("Myst Island has pages");
+        let carried: Vec<&str> = pages.pages.iter().map(|p| p.name.as_str()).collect();
+        println!(
+            "{name}: pages screens for {carried:?} and {} books: {looks:?} looks and \
+             chains of {pages_chains:?} commands, {} menus in all",
+            pages.books.len(),
+            looks.iter().sum::<usize>() + pages_chains.len()
+        );
+        let pages_looks: usize = looks.iter().sum();
+        // The title and pause menus, the symbols' screens, a keypad for each number of
+        // symbols typed, the "code not recognised" screen, and the pages screens.
+        assert_eq!(
+            program.screens.len(),
+            2 + screens + codes.len() + 1 + 1 + pages_looks
+        );
+        // A dispatcher in every titleset with scenes of the game; the last may hold
+        // only the disc's own screens.
+        let with_scenes = (1..=titlesets).filter(|&t| scenes_in(t) > 0).count();
+        assert_eq!(chains.len(), with_scenes);
         assert!(counts.values().all(|&n| n <= limits.commands_per_pgc));
     }
 }
