@@ -4,9 +4,10 @@
 into a `VIDEO_TS` directory. The build goes through the `Backend` trait;
 `DvdauthorBackend`, the only implementation for now, uses the pinned `ffmpeg`, `spumux`
 and `dvdauthor`. Everything dvdauthor-specific stays in that crate, so a native writer
-can replace it without touching the stages above. The first part of that writer, for
-the IFO files, is described [below](#the-native-ifo-writer); the build does not use it
-yet.
+can replace it without touching the stages above. That native writer, the
+[IFO writer](#the-native-ifo-writer), the [subpicture encoder](#the-native-subpicture-encoder)
+and the [menu VOB muxer](#the-native-menu-vob-muxer), is described below; the build does
+not use it yet.
 
 ## Steps
 
@@ -144,6 +145,48 @@ inclusive ends as exclusive), where the native unit keeps the whole outline that
 NAV pack's inclusive highlight rectangle shows. With those pixels cleared, the two
 units are the same byte for byte: spumux codes runs the same way (runs over 255 split,
 a last run of 64 or more coded to the end of the line, units padded to an even size).
+
+## The native menu VOB muxer
+
+`ld_dvd::MuxedVob` muxes a still into a VOB without ffmpeg's `dvd` muxer, spumux or
+dvdauthor: the encoded still (an MPEG-2 I-frame), one AC-3 frame of stereo silence
+(`ld_media::encode_silence`, encoded once per disc by the pinned ffmpeg, 768 bytes),
+and for a menu the subpicture unit of its overlay. A VOB is one VOBU of whole 2048-byte
+packs: the NAV pack, the video packs, the audio pack, then the subpicture packs
+(private stream 1, sub-stream `0x20`). Each pack's SCR is when its first byte arrives at
+10.08 Mbit/s, counting from 0 at the NAV pack; every stream's PTS is half a second, well
+after the last pack of the largest still the VBV buffer holds has arrived. The first
+packet of each stream gives its P-STD buffer; a pack its packet does not fill ends with
+header stuffing (under 6 bytes) or a padding packet.
+
+The NAV pack's PCI holds the VOBU's start and end (one frame) and, for a menu, one button
+group: the overlay's highlight and select colours as colour entry 1, and each button in
+number order with its rectangle (inclusive ends), neighbours and one-instruction command.
+The DSI holds the VOBU's and the I-frame's last packs, the VOB and cell IDs, the audio
+and subpicture sync addresses, and search information that says the cell has no other
+VOBU. Where the specification leaves a value to the author, it is what dvdauthor 0.7.2
+writes for the same menu (for example `0x7fffffff` as the subpicture sync address). The
+NAV pack's sector, VOB ID and commands are filled in last (`NavPack::place`), so a VOB's
+size, which the IFO writer needs, is known before the program is laid out.
+
+`ld_dvd::author_native` writes a whole `VIDEO_TS` this way. Each titleset's menu VOBs
+go one after another in menu order into `VTS_nn_0.VOB` (menu `m` is VOB `m`, cell 1),
+and its title, the still of its first menu without an overlay, into `VTS_nn_1.VOB`. The
+VOBs are written with empty NAV packs, one in memory at a time; then the program is laid
+out with their addresses (`native_layout`), the IFOs are written, and each NAV pack is
+written in place.
+
+**Checks.** `ld-dvd/tests/vob.rs` demuxes the VOBs with a reader of its own: whole
+packs, rising SCRs that all come before the PTS, the streams' bytes unchanged, and every
+field of the NAV pack. It authors a ring of five menus natively twice with the same bytes,
+reads the IFOs back, finds each NAV pack where its cell starts, and has ffprobe find one
+video frame, one AC-3 frame and one subpicture in a menu. A test program driving
+libdvdnav 6.1.1 on the same ring authored by both backends saw the same thing in each:
+the same chain at every still, two buttons with the same rectangles, neighbours and
+default, the same highlight and select colours once the palette indices are resolved
+(the two palettes order white and gold differently), the same moves with the arrow keys
+and buttons round the ring and back, and the Menu and Title keys leading to the entry.
+On 150 menus in one titleset it went round all of them; libdvdread printed no warning.
 
 ## The build command
 
