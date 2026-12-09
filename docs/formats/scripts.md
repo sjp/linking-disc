@@ -60,8 +60,12 @@ A record's script follows its header ([hotspots.md](hotspots.md#record-header)).
 | 7, 8, 10–12 | `Switch`: the variable, one branch per sub-record, the rest kept raw |
 | 13 | `Words`: the two words, raw |
 
-A **switch** is how a script depends on a variable: *guess*, the variable's value picks
-the branch, the first branch for 0. Each branch is a kind 5 or 6 sub-record, so a
+A **switch** is how a script depends on a variable: the variable's value *v* runs
+branch *v*, from 0, and a value past the last branch runs nothing (*likely*). A switch
+with a single branch runs it when the value is not 0, and nothing when it is 0
+(*likely*); *observed*, no switch on a variable has a single branch on the disc. Image
+lists follow the same two rules ([hotspots.md](hotspots.md),
+[variables.md](../variables.md#how-a-value-picks)). Each branch is a kind 5 or 6 sub-record, so a
 script or a script with a movie; branches are never switches themselves. Switches on
 `0xFFFF` (*guess*: no variable) have no branch (490) or one (80). No opcode holds a nested script:
 the arguments of every entry are plain words.
@@ -83,16 +87,16 @@ around them. Counts are entries on the disc: hotspot / `INIT` / `EXIT`.
 
 | Code | `Opcode` | Variable, arguments | Count | Meaning | Confidence |
 |---:|---|---|---|---|---|
-| 0 | `ToggleVariable` | variable; none | 67 / 0 / 0 | Flip the variable | guess |
-| 1 | `SetVariable` | variable; a value | 118 / 32 / 4 | Set the variable to the value | likely |
-| 2 | `ChooseCard` | variable; a card | 2 / 0 / 0 | Go to the record's destination or to the card, by the variable | guess |
+| 0 | `ToggleVariable` | variable; none | 67 / 0 / 0 | Step the variable, as the engine defines a step for it: for most a flip between 0 and 1; Mechanical 16–19 count 0 to 9 and wrap, Stoneship 0–2 select one pump or none, Stoneship 10 and Mechanical 23 only clear ([variables.md](../variables.md#how-a-value-picks)) | likely |
+| 1 | `SetVariable` | variable; a value | 118 / 32 / 4 | Set the variable to the value, through the engine: a variable that is a view of other state sets that state, a few have side effects, and one the engine does not store ignores it | likely |
+| 2 | `ChooseCard` | variable; a card | 2 / 0 / 0 | Go to the record's destination if the variable is 0, else to card argument *v* (from 1) for value *v* | likely |
 | 3 | `TakePage` | the page's variable; its cursor | 14 / 0 / 0 | Take or put back a page: toggles the variable that says the page is in its place and changes the held page and cursor. *Observed:* variables 102 (red) and 103 (blue) with cursors 801 and 802, and on Myst Island also 24 and 25 (the fireplace's blue and red pages) and 41 (the white page in the dock vault). The engine holds one page at a time | likely |
 | 4 | `Redraw` | none | 8 / 0 / 1 | Redraw the card | guess |
 | 6 | `GoToDestination` | none | 76 / 0 / 0 | Go to the record's destination | likely |
 | 7 | `GoToDestinationRight` | none | 23 / 0 / 0 | As 6, turning right: 21 of the 22 entries on hotspots with a cursor show turn-right | likely |
 | 8 | `GoToDestinationLeft` | none | 22 / 0 / 0 | As 6, turning left: every entry on a hotspot with a cursor shows turn-left | likely |
 | 9 | — | none, or `0xFFFF` | 9 / 0 / 0 | In movie records and switches | unknown |
-| 12, 13 | `ChooseCardRight`, `ChooseCardLeft` | variable; a card | 2, 2 | As 2, on turn-right and turn-left hotspots | guess |
+| 12, 13 | `ChooseCardRight`, `ChooseCardLeft` | variable; a card | 2, 2 | As 2, on turn-right and turn-left hotspots | likely |
 | 14 | — | variable or 0; a value | 46 / 0 / 0 | Inside a branch of an image switch: draw the switch's image for the value given, whatever the variable holds. Writes nothing | likely |
 | 15 | — | variable; none or one | 3 / 0 / 0 | Redraw every part of the card that shows the variable. Writes nothing | likely |
 | 16 | `ChangeCardDirect` | a card, 0 | 6 / 0 / 0 | Go to the card | guess |
@@ -108,7 +112,7 @@ around them. Counts are entries on the disc: hotspot / `INIT` / `EXIT`.
 | 28 | `CopyToScreen` | a rectangle, or `0xFFFF` | 108 / 0 / 0 | Show what was drawn: follows 29 and 33 | guess |
 | 29 | `DrawImage` | an image, a rectangle, a position | 139 / 0 / 1 | Draw part of a `PICT` | likely |
 | 30 | `ChangeBackgroundSound` | a sound and a volume, or a marker | 27 / 0 / 0 | As a card's sound action ([cards.md](cards.md#sound)), with the same markers | guess |
-| 31 | `PlaySoundForVariable` | variable; a sound per value | 8 / 0 / 0 | Play the sound for the variable's value | guess |
+| 31 | `PlaySoundForVariable` | variable; a sound per value | 8 / 0 / 0 | Play argument *v* for value *v*; nothing past the end or for a 0 argument | likely |
 | 32 | — | none | 9 / 2 / 1 | | unknown |
 | 33 | — | an image, six words | 38 / 0 / 0 | Draws a `PICT` | unknown |
 | 34 | `ChangeCard` | a card, a transition | 153 / 0 / 0 | Go to the card | likely |

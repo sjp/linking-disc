@@ -62,7 +62,9 @@ The parts:
   (511) or 6 (42); none is itself a switch.
 - **Image list:** a variable and a count *k*, then *k* sub-images. A sub-image is an
   image ID and a rectangle (four words), or an image ID and `0xFFFF` alone when it
-  has no rectangle.
+  has no rectangle. The variable's value *v* draws sub-image *v*, from 0, and a value
+  past the end draws nothing; a list of one sub-image draws it when the value is not 0
+  (*likely*, as switches: [scripts.md](scripts.md#scripts-inside-hotspot-records)).
 - **Counted list:** a count and that many words.
 
 The ten fixed words of kinds 10–12 are a direction word, the range the control moves
@@ -122,7 +124,8 @@ Present for 1,181 cards, with the card's ID.
 
 An entry is a hotspot index (the record's position in the `RLST`, from 0) and a cursor
 ID; or a hotspot index, `0xFFFF`, a variable, a count *m* and *m* cursor IDs, where the
-variable's value picks the cursor.
+variable's value *v* picks cursor *v*, from 0 (*likely*; past the end, no cursor is
+picked).
 
 *Observed:* every `HINT` parses this way. Seven have words after the counted entries:
 four have one or two further whole entries, and three a single zero word; the parser
