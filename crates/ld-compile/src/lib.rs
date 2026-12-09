@@ -14,6 +14,9 @@
 //! ([`Limits::reserved_gprms`]), and gives each a [`Field`] whose helpers read and
 //! write it with register arithmetic ([`Set`]).
 //!
+//! [`savecode`] turns a checkpoint into a save code and a code back into a checkpoint,
+//! by the layout the disc's [`Checkpoints`](ld_ir::Checkpoints) give.
+//!
 //! [`nav`] is the DVD VM's instruction set, [`NavCommand`], and its 8-byte encoding,
 //! shared by every backend that writes navigation commands and every tool that reads
 //! them back.
@@ -26,6 +29,7 @@ pub mod nav;
 mod program;
 mod registers;
 pub mod remote;
+pub mod savecode;
 mod scene;
 
 pub use adjacency::{
