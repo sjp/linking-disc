@@ -278,7 +278,9 @@ took:
    program for the standard, checked against the backend's limits
    (`Limits::NATIVE`, or `Limits::DVDAUTHOR` with `--backend dvdauthor`);
 4. **check**: run the program in `ld-vm`; any finding fails the build;
-5. **stills** (cached): encode every still the program shows;
+5. **stills** (cached): encode every still the program shows: the game's, then, on a
+   disc with state, the title and pause menus' text screens, drawn by
+   `ld_media::TextScreen` ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus));
 6. **author** (cached): `VIDEO_TS`, natively (stage `author`), or with
    `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
 7. **image** (cached): the disc image, written by `ld-udf`.

@@ -339,8 +339,18 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         still_bytes += encoded.bytes;
         stills.insert(still, encoded.path);
     }
+    // The disc's own screens (the title and pause menus of a disc with state), after
+    // the game's stills.
+    for screen in &program.screens {
+        let encoded = encode_still(&cache, &tools.ffmpeg, &screen.screen.render(), standard)
+            .with_context(|| format!("cannot encode the screen {}", screen.screen.heading))?;
+        still_keys.push(encoded.key.to_string());
+        still_hashes.push(file_digest(&encoded.path)?.to_string());
+        still_bytes += encoded.bytes;
+        stills.insert(screen.still, encoded.path);
+    }
     // One key and one output hash for all the stills: the SHA-256 of their keys, and of
-    // the SHA-256 of their files, in still order, one per line.
+    // the SHA-256 of their files, in still order (the screens last), one per line.
     stages.push(StageHashes::new(
         "stills",
         Some(Digest::of_bytes(still_keys.join("\n").as_bytes())),
