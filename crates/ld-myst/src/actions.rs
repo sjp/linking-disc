@@ -15,6 +15,7 @@ use crate::clock::{
 };
 use crate::courtyard;
 use crate::elevator;
+use crate::escape;
 use crate::fortress;
 use crate::generator::{
     BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
@@ -323,6 +324,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // play its start-up and run its hologram, which keeps nothing.
         ("mechan", fortress::ROOM_INIT) => Vec::new(),
         ("mechan", n) if fortress::SIMULATOR_INIT.contains(&n) => Vec::new(),
+        // Stepping out of the elevator at the top waits for the countdown, which the
+        // disc does not time; the rotation room's call button stops the gears' movie.
+        ("mechan", escape::WAIT | escape::STOP_GEARS) => Vec::new(),
         _ => return None,
     })
 }
@@ -477,6 +481,16 @@ pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlBut
         // The tree's picture, on each card that shows the tree: the tree moves one
         // position, as it does in the game as time passes.
         ("myst", TREE_CARD) => Some(wait_buttons()),
+        _ => None,
+    }
+}
+
+/// The buttons that a puzzle's redesign gives a hotspot in place of its script, by
+/// archive, card and hotspot; `None` for any other: Mechanical's elevator's middle
+/// button at the top, which starts the escape's countdown and then rides down.
+pub(crate) fn hotspot_buttons(stack: &str, card: u16, index: u16) -> Option<Vec<ControlButton>> {
+    match stack {
+        "mechan" => escape::buttons(card, index),
         _ => None,
     }
 }

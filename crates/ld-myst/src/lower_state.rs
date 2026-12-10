@@ -15,9 +15,9 @@ use ld_ir::{
 use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
 
 use crate::actions::{
-    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hover_buttons,
-    named_control_buttons, operated_by, puzzle_of, script_buttons, take_from_vault, take_page,
-    target_buttons, toggle_cases, vault_page,
+    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hotspot_buttons,
+    hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons, take_from_vault,
+    take_page, target_buttons, toggle_cases, vault_page,
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
@@ -805,7 +805,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         }
     }
 
-    /// The buttons that the card's `INIT` handlers give hotspot `index` as their target.
+    /// The buttons that the card's `INIT` handlers give hotspot `index` as their target,
+    /// or that a puzzle's redesign gives it in place of its script.
     fn target_buttons(&self, card: &Card, index: u16) -> Option<Vec<ControlButton>> {
         card.init
             .iter()
@@ -815,6 +816,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 Opcode::Handler(n) => target_buttons(&self.stack.name, n),
                 _ => None,
             })
+            .or_else(|| hotspot_buttons(&self.stack.name, card.id, index))
     }
 
     /// The hotspot of `card` whose script a control runs, if it is one that does.

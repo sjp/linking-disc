@@ -60,12 +60,6 @@ const REDESIGNED: &[(&str, u16, u16)] = &[
     ("myst", imager::ARMED, imager::ARMED_VALUES),
 ];
 
-/// Stored state that only handlers not lowered yet change, read at its initial value,
-/// by archive and number, so that a card does not wait in a state play cannot give it:
-/// Mechanical's elevator countdown at the top, which only the escape from the elevator
-/// starts (`docs/puzzles.md`, Mechanical: the elevator rotation).
-const HELD: &[(&str, u16)] = &[("mechan", 14)];
-
 /// The number of values the disc keeps for a stored catalogue number.
 fn stored_values(stack: &str, number: u16, catalogued: u16) -> u16 {
     REDESIGNED
@@ -483,9 +477,6 @@ impl<'a> StateModel<'a> {
         let stack = self.stack.name.as_str();
         if let Some(&(_, _, value)) = FIXED.iter().find(|r| r.0 == stack && r.1 == number) {
             return fixed(value);
-        }
-        if HELD.contains(&(stack, number)) {
-            return fixed(lookup(stack, number).map_or(0, |v| v.initial));
         }
         if TRANSIENT
             .iter()

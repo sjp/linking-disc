@@ -3,10 +3,10 @@
 //! script from first play: the elevator room's lever turns the elevator one step of ten
 //! per press, going round, with the room's picture of each step and the cog at rest;
 //! the elevator's door, seen from the walkway, opens and lets the player into the car
-//! only at the step the engine opens it at; at the top of the shaft, whose buttons are
-//! read with the countdown of the escape, which nothing lowered starts, there is always
-//! a way on; and in every state play reaches, every step is reached and the car only
-//! at the door's step.
+//! only at the step the engine opens it at, and from the car play goes up to the top of
+//! the shaft and out; and in every state play reaches, every step is reached and the car
+//! only at the door's step. The escape from the elevator at the top is played in
+//! `escape.rs`.
 
 mod common;
 
@@ -102,8 +102,8 @@ fn image_switch(variable: u16, first: u16, values: u16) -> Vec<u16> {
 /// - 6172, the door: its picture by var 7; a switch on var 7 that steps into the car
 ///   when the door is open; back to the walkway.
 /// - 6119, the car: back to the door, and up to the top.
-/// - 6120, the top: by the countdown (var 14), out to the walkway or nothing; the
-///   middle button, which starts the countdown (122); down to the car.
+/// - 6120, the top: by the countdown (var 14), out to the walkway or nothing; down to
+///   the car; the middle button, which starts the countdown (122).
 fn archive() -> Archive<Bytes<Vec<u8>>> {
     let pict = direct_pict(544, 333, &[7; 3 * 544 * 333]);
     let mut archive = MohawkBuilder::new().resource(*b"PICT", 101, None, &pict);
@@ -210,10 +210,7 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
                 rect(1),
                 0,
                 &SwitchPayload::new(COUNTDOWN_STATE)
-                    .sub(
-                        5,
-                        &script(&[(SET_VARIABLE, COUNTDOWN_STATE, &[1]), (COUNTDOWN, 0, &[])]),
-                    )
+                    .sub(5, &script(&[(CHANGE_CARD, 0, &[CAR, 0])]))
                     .sub(5, &[0])
                     .sub(5, &[0])
                     .words(),
@@ -224,7 +221,10 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
                 rect(2),
                 0,
                 &SwitchPayload::new(COUNTDOWN_STATE)
-                    .sub(5, &script(&[(CHANGE_CARD, 0, &[CAR, 0])]))
+                    .sub(
+                        5,
+                        &script(&[(SET_VARIABLE, COUNTDOWN_STATE, &[1]), (COUNTDOWN, 0, &[])]),
+                    )
                     .sub(5, &[0])
                     .sub(5, &[0])
                     .words(),
@@ -288,7 +288,7 @@ fn the_door_opens_only_at_its_step() {
     p.walk_to(scene(DOOR));
     p.use_hotspot(STEP_IN);
     assert_eq!(p.scene(), scene(CAR));
-    // Up to the top of the shaft and out, as the countdown has not started.
+    // Up to the top of the shaft and out.
     p.walk_to(scene(TOP));
     p.walk_to(scene(WALKWAY));
     p.replays();
