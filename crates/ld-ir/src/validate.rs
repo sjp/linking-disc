@@ -298,9 +298,10 @@ pub enum Problem {
         values: u16,
     },
 
-    /// A checkpoint restore rule changes a variable that is not progress.
-    #[error("{place} changes {variable}, which is not a progress variable")]
-    RestoreNotProgress {
+    /// A checkpoint restore rule changes a variable local to some scenes, which entering
+    /// the checkpoint may reset.
+    #[error("{place} changes {variable}, which is local to some scenes")]
+    RestoreLocal {
         /// The rule.
         place: Place,
         /// The variable.
@@ -380,9 +381,9 @@ impl Disc {
     /// that exist, variables are unique, in order and start within their ranges, every
     /// condition and effect names a variable that exists and stays within its range,
     /// no scene is left without a button in a state that can be checked
-    /// ([`Problem::NoWayOut`]), the checkpoints, if any, name scenes that exist and
-    /// keep and restore only bits of progress variables, and the pages screens, if
-    /// any, read variables that exist, within their ranges.
+    /// ([`Problem::NoWayOut`]), the checkpoints, if any, name scenes that exist, keep
+    /// only bits of progress variables and restore no variable local to scenes, and the
+    /// pages screens, if any, read variables that exist, within their ranges.
     pub fn validate(&self) -> Result<(), Invalid> {
         let mut problems = Vec::new();
         if self.scenes.is_empty() {
@@ -548,8 +549,11 @@ impl Disc {
             check.condition(place, &rule.when);
             check.effects(place, std::slice::from_ref(&rule.effect));
             let variable = rule.effect.variable();
-            if variables.contains_key(&variable) && !progress(variable) {
-                problems.push(Problem::RestoreNotProgress { place, variable });
+            let local = self
+                .variable(variable)
+                .is_some_and(|v| matches!(v.life, Life::Local(_)));
+            if local {
+                problems.push(Problem::RestoreLocal { place, variable });
             }
         }
     }

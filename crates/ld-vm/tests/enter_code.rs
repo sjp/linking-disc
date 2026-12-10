@@ -1,7 +1,7 @@
 //! Entering a save code from the title menu, on the synthetic disc with state given
 //! checkpoints: every code of its layout typed on the keypad loads what the codec
 //! decodes it to, or shows the "code not recognised" screen without touching the game
-//! state; *Delete* takes off the last symbol at every position; the arrow keys move
+//! state, also when a code's restore rules put game state back; *Delete* takes off the last symbol at every position; the arrow keys move
 //! through the keypad as a grid.
 
 use std::collections::BTreeSet;
@@ -12,8 +12,8 @@ use ld_compile::savecode::{Code, DecodeError, SaveCodes};
 use ld_compile::{
     AdjacencyOverrides, Allocation, CompiledDisc, Limits, ProgramRegister, allocate, compile,
 };
-use ld_ir::{ButtonId, Disc, Life, SceneId, VideoStandard};
-use ld_testkit::state::{Model, checkpointed_disc};
+use ld_ir::{ButtonId, Condition, Disc, Effect, Life, Restore, SceneId, VideoStandard};
+use ld_testkit::state::{DIAL, LEVER, Model, checkpointed_disc};
 use ld_vm::{FindingKind, Key, Options, Report, State, Vm, check, checkpoint_codes};
 
 fn disc() -> Disc {
@@ -148,46 +148,79 @@ fn loads(
     }
 }
 
+/// Types every code of `disc`'s layout on the keypad, typing each prefix once, and
+/// checks what each loads: the number of codes accepted, and the kinds of the codec's
+/// refusals.
+fn type_every_code(disc: &Disc, limits: &Limits) -> (usize, BTreeSet<String>) {
+    let codes = SaveCodes::new(disc).unwrap().unwrap();
+    let length = codes.len();
+    let program = program(disc, limits);
+    let allocation = allocate(disc, limits).unwrap();
+    let vm = Vm::new(&program);
+    let (playing, empty) = keypad(&vm);
+    let mut accepted = 0;
+    let mut refused = BTreeSet::new();
+    let mut prefixes = vec![(Vec::new(), empty)];
+    while let Some((typed, state)) = prefixes.pop() {
+        if typed.len() == length {
+            let loaded = press(&vm, state, OK);
+            let code = Code(typed);
+            match loads(disc, &codes, &allocation, &vm, &playing, &loaded, &code) {
+                None => accepted += 1,
+                Some(e) => {
+                    let kind = format!("{e:?}");
+                    refused.insert(kind.split([' ', '(']).next().unwrap().to_owned());
+                }
+            }
+            continue;
+        }
+        for symbol in 0..32u8 {
+            let next = press(&vm, state, symbol_button(symbol));
+            let mut code = typed.clone();
+            code.push(symbol);
+            prefixes.push((code, next));
+        }
+    }
+    (accepted, refused)
+}
+
 #[test]
 fn every_code_loads_what_the_codec_decodes() {
     let disc = disc();
-    let codes = SaveCodes::new(&disc).unwrap().unwrap();
-    let length = codes.len();
-    assert_eq!(length, 3);
+    assert_eq!(SaveCodes::new(&disc).unwrap().unwrap().len(), 3);
     for limits in all_limits() {
-        let program = program(&disc, &limits);
-        let allocation = allocate(&disc, &limits).unwrap();
-        let vm = Vm::new(&program);
-        let (playing, empty) = keypad(&vm);
-        let mut accepted = 0;
-        let mut refused = BTreeSet::new();
-        // Every code, typing each prefix once.
-        let mut prefixes = vec![(Vec::new(), empty)];
-        while let Some((typed, state)) = prefixes.pop() {
-            if typed.len() == length {
-                let loaded = press(&vm, state, OK);
-                let code = Code(typed);
-                match loads(&disc, &codes, &allocation, &vm, &playing, &loaded, &code) {
-                    None => accepted += 1,
-                    Some(e) => {
-                        let kind = format!("{e:?}");
-                        refused.insert(kind.split([' ', '(']).next().unwrap().to_owned());
-                    }
-                }
-                continue;
-            }
-            for symbol in 0..32u8 {
-                let next = press(&vm, state, symbol_button(symbol));
-                let mut code = typed.clone();
-                code.push(symbol);
-                prefixes.push((code, next));
-            }
-        }
+        let (accepted, refused) = type_every_code(&disc, &limits);
         // Every state of progress at each checkpoint has a code, and the check
         // symbol, the unused bits and the ranges all refuse some.
         let progress: usize = 2 * 6 * 4;
         assert_eq!(accepted, 2 * progress, "{limits:?}");
         assert_eq!(refused.len(), 3, "{limits:?}");
+    }
+}
+
+#[test]
+fn a_code_s_restore_rules_put_game_state_back() {
+    // The dial is game state rather than progress, and a code with the lever up puts
+    // it at 5, as if the lever stood for it.
+    let mut disc = disc();
+    for v in &mut disc.variables {
+        if v.id == DIAL {
+            v.life = Life::Game;
+        }
+    }
+    disc.checkpoints.as_mut().unwrap().restore.push(Restore {
+        when: Condition::equals(LEVER, 1),
+        effect: Effect::Set {
+            variable: DIAL,
+            value: 5,
+        },
+    });
+    disc.validate().unwrap();
+    for limits in [Limits::NATIVE, Limits::DVDAUTHOR] {
+        let (accepted, refused) = type_every_code(&disc, &limits);
+        // The lever and the flags fill their bits, so no value is out of range.
+        assert_eq!(accepted, 2 * 2 * 4, "{limits:?}");
+        assert_eq!(refused.len(), 2, "{limits:?}");
     }
 }
 

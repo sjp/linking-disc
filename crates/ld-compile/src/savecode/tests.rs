@@ -210,6 +210,35 @@ fn a_new_game_loads_every_variable_at_its_start() {
 }
 
 #[test]
+fn a_restore_rule_can_put_game_state_back() {
+    // A progress flag that stands for a machine's setting, which the code does not
+    // keep: loading a code with the flag set puts the machine there.
+    let variables = vec![variable(1, 2, Life::Progress), variable(2, 100, Life::Game)];
+    let checkpoints = Checkpoints {
+        scenes: scenes(1),
+        kept: Vec::new(),
+        restore: vec![Restore {
+            when: Condition::equals(VariableId(1), 1),
+            effect: Effect::Set {
+                variable: VariableId(2),
+                value: 59,
+            },
+        }],
+        regions: Vec::new(),
+    };
+    let codes = SaveCodes::of(&variables, &checkpoints).unwrap();
+    assert_eq!(codes.payload_bits(), 1);
+    for (flag, machine) in [(0, 0), (1, 59)] {
+        // The machine's own value in play is not what the code keeps.
+        let values = BTreeMap::from([(VariableId(1), flag), (VariableId(2), 12)]);
+        let code = codes.encode(SceneId(100), &values).unwrap();
+        let loaded = codes.decode(&code).unwrap();
+        assert_eq!(loaded.values[&VariableId(1)], flag);
+        assert_eq!(loaded.values[&VariableId(2)], machine);
+    }
+}
+
+#[test]
 fn bits_the_code_does_not_keep_must_be_restorable() {
     let codes = myst(false, 1);
     let mut values: BTreeMap<VariableId, u16> = codes.progress().map(|v| (v.id, 0)).collect();

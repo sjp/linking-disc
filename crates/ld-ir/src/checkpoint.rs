@@ -6,7 +6,8 @@
 //! 1. gives every variable its initial value, except the progress variables, which
 //!    take the code's values in the bits it keeps ([`Kept`]) and 0 in the others;
 //! 2. applies each [`Restore`] in order, when its condition holds, to give back the
-//!    bits the code does not keep from those it does;
+//!    bits the code does not keep from those it does, and the game-long state they
+//!    stand for (a machine put in a state that gives the progress kept, say);
 //! 3. enters the checkpoint's scene, as a button's `go_to` does: its local variables
 //!    reset and its `on_enter` effects applied.
 //!
@@ -32,8 +33,9 @@ pub struct Checkpoints {
     /// variable not listed is kept whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<Kept>,
-    /// The rules that give back, on loading a code, the bits it does not keep, applied
-    /// in order. They change only progress variables.
+    /// The rules that give back, on loading a code, the bits it does not keep and the
+    /// game-long state the code stands for, applied in order. They change no variable
+    /// local to scenes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub restore: Vec<Restore>,
     /// The parts of the game whose scenes a code shown there names by one checkpoint,
@@ -87,7 +89,7 @@ pub struct Kept {
 pub struct Restore {
     /// When the effect applies, read after the code's values and the rules before.
     pub when: Condition,
-    /// The effect, on a progress variable.
+    /// The effect, on a progress or game-long variable.
     pub effect: Effect,
 }
 

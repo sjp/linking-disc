@@ -393,7 +393,7 @@ fn bad_checkpoints_are_reported() {
                 value: 9,
                 values: 8,
             },
-            Problem::RestoreNotProgress {
+            Problem::RestoreLocal {
                 place,
                 variable: DIAL,
             },

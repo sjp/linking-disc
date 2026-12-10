@@ -115,9 +115,10 @@ not stored.
 
 The IR's `Checkpoints` (`ld-ir`, on the `Disc`) define it: the checkpoint scenes, and
 the `progress` variables, kept whole or only in some bits, with rules that give back
-the other bits on load. Loading a code gives every other variable its initial value,
-sets the progress variables from the code and the rules, and enters the checkpoint
-scene. A code shown in the middle of play names the arrival point of the age play is
+the other bits on load, and the game-long state a kept bit stands for (a machine put
+in a state that gives that progress). Loading a code gives every other variable its
+initial value, sets the progress variables from the code, applies the rules, and
+enters the checkpoint scene. A code shown in the middle of play names the arrival point of the age play is
 in: the `Checkpoints`' regions list each age's scenes with its checkpoint. For Myst ([lowering.md › Checkpoint states](lowering.md#checkpoint-states)):
 
 | Field | Bits |

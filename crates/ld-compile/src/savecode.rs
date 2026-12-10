@@ -441,8 +441,8 @@ impl SaveCodes {
     }
 
     /// The checkpoint `code` loads: its scene, and every variable as loading the code
-    /// sets it (the progress variables from the code and the restore rules, the others
-    /// at their initial values).
+    /// sets it (the progress variables from the code, the others at their initial
+    /// values, then the restore rules).
     pub fn decode(&self, code: &Code) -> Result<Checkpoint, DecodeError> {
         if code.0.len() != self.len() {
             return Err(DecodeError::Length {
