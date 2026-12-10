@@ -649,12 +649,14 @@ build's check explores the disc again with that area's state kept whole (every a
 if the finding is no area's doing), and leaves it whole in later rounds, so a puzzle
 that does not fit costs states rather than failing the build.
 
-On the real disc, three areas are found (the island's puzzles lowered so far: the
+On the real disc, three areas were found (the island's puzzles lowered then: the
 courtyard boxes, 8 scenes, the dock imager, 7, and the breakers, 2, which with the
 generator lowered take in its card, its close-ups and the rocket's door, 14 scenes
 that play cannot set from one another, so the area is likely kept whole; the cabin's boiler and the tree are
 not one, as save codes keep the pilot light and so share the valve and the tree with
-the island's state), and six groups of scenes with state of their own are regions, among
+the island's state; nor, once lowered, are the courtyard boxes, whose cards raise and
+sink the ship, which save codes keep, so that the boxes join the island's shared
+state), and six groups of scenes with state of their own are regions, among
 them the combination book. The areas do not change the states visited yet, as play
 does not leave those puzzles in another position than it found them; the regions take
 the check from 4,865,709 states to 3,260,680, with the same menus, in about 23 s per
@@ -676,7 +678,9 @@ build), 6,113 in 8 titlesets with the rocket, whose panel and the close-ups of i
 sliders take 816 of them (about 51 s, 3.6 GB at the peak; 2,552 menus not reached), and
 7,012 in 9 titlesets with the observatory, whose panel and the close-ups of the parts of
 its date take 899 more (about 137 s, 3.7 GB at the peak; 4,251 menus not reached, the
-exploration spending its ten million states on more variables). With the clock's
+exploration spending its ten million states on more variables), and 7,022 with the
+courtyard boxes, whose cards take 32 and reach the ship's cards and Stoneship (about
+130 s, 3.9 GB at the peak of the whole build; 4,213 menus not reached). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
