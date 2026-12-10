@@ -34,6 +34,7 @@ mod lower_state;
 mod nav;
 mod output;
 mod pages;
+mod rocket;
 mod safe;
 mod stack;
 mod state;

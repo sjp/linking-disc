@@ -334,6 +334,7 @@ const MYST: &[Variable] = &[
     stored(1130, "book page", Card, 150, 0),
     stored(1131, "generator voltage", Age, 100, 0),
     stored(1132, "rocket powered", Progress, 2, 0),
+    stored(1133, "rocket sliders at their notes", Card, 32, 0),
 ];
 
 /// Channelwood (`channel`).

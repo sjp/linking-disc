@@ -20,6 +20,11 @@ use crate::imager::{
     DIGIT_HANDLER, ERASE, ERASE_STOP, IMAGER_EXIT, IMAGER_INIT, PLAY, digit_cases, erase_cases,
     play_cases,
 };
+use crate::rocket;
+use crate::rocket::{
+    KEY, LEVER, OPEN_BOOK, PANEL_EXIT, PANEL_INIT, PIANO_INIT, SLIDER, key_buttons,
+    open_book_cases, slider_buttons,
+};
 use crate::safe::{DIAL_HANDLER, DIALS, HANDLE, dial_cases, handle_buttons};
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
@@ -281,6 +286,12 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // exit only move the needles towards the voltage, which the disc shows as it is.
         ("myst", BUTTON_HANDLER) => button_cases(entry.var)?,
         ("myst", ROOM_INIT | ROOM_EXIT) => Vec::new(),
+        // The rocket's book, once the lever shows it: a click opens it. The panel's
+        // entry and exit put the sliders where they were and forget them, which the
+        // disc does by keeping them on the panel's cards; the piano's entry does
+        // nothing.
+        ("myst", OPEN_BOOK) => open_book_cases(),
+        ("myst", PANEL_INIT | PANEL_EXIT | PIANO_INIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -307,10 +318,12 @@ pub(crate) struct ControlButton {
 }
 
 /// The buttons of a control (a hotspot of kinds 10 to 12, which the game drives with
-/// the mouse held) that the lowering carries to the disc, by its mouse-down, drag and
-/// mouse-up handlers and the variable of its image list, `None` for any other control.
+/// the mouse held) that the lowering carries to the disc, by the card it is on, its
+/// mouse-down, drag and mouse-up handlers and the variable of its image list, `None`
+/// for any other control.
 pub(crate) fn control_buttons(
     stack: &str,
+    card: u16,
     handlers: [u16; 3],
     variable: u16,
 ) -> Option<Vec<ControlButton>> {
@@ -340,6 +353,12 @@ pub(crate) fn control_buttons(
         ("myst", HANDLE) => Some(handle_buttons()),
         // A circuit breaker's lever, named by its variable: resets its breaker.
         ("myst", BREAKER_LEVER) => breaker_buttons(variable),
+        // A rocket slider, named by its variable: a note up or down on its close-up,
+        // its close-up elsewhere. The rocket's lever: the book at the engine's notes
+        // with power. A piano key: its note.
+        ("myst", SLIDER) => slider_buttons(card, variable),
+        ("myst", LEVER) => Some(rocket::lever_buttons(card)),
+        ("myst", KEY) => Some(key_buttons(card)),
         _ => None,
     }
 }
@@ -379,12 +398,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
             192, 193, 194, 195, 196, 197, 214,
         ],
         "observatory",
-    ),
-    ("myst", &[157, 161, 162, 205], "rocket piano"),
-    (
-        "myst",
-        &[158, 159, 160, 163, 164, 165, 166, 219, 308],
-        "rocket sliders and the Selenitic book",
     ),
 ];
 

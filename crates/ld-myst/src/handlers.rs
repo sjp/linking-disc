@@ -251,6 +251,17 @@ impl HandlerIndex {
 /// words after its switch branches: an image list (a variable, a count and the entries),
 /// then ten fixed words of which these are the last three.
 pub(crate) fn control_handlers(rest: &[u16]) -> Option<[u16; 3]> {
+    let words = control_words(rest)?;
+    words
+        .get(CONTROL_HANDLERS_AT..CONTROL_HANDLERS_AT + 3)?
+        .try_into()
+        .ok()
+}
+
+/// The words of a draggable control after its image list, from the words after its
+/// switch branches: the directions it moves in, its horizontal and vertical ranges
+/// (least and most), its steps across and down, its three handlers, and the rest.
+pub(crate) fn control_words(rest: &[u16]) -> Option<&[u16]> {
     let count = *rest.get(1)?;
     let mut at = 2;
     for _ in 0..count {
@@ -259,8 +270,7 @@ pub(crate) fn control_handlers(rest: &[u16]) -> Option<[u16; 3]> {
             _ => IMAGE_ENTRY_WORDS,
         };
     }
-    let words = rest.get(at + CONTROL_HANDLERS_AT..at + CONTROL_HANDLERS_AT + 3)?;
-    words.try_into().ok()
+    rest.get(at..)
 }
 
 fn call_json(call: &Call) -> Json {

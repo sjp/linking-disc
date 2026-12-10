@@ -55,6 +55,14 @@ fn myst_island_lowers_with_its_state() {
     for close_up in 42970..42980 {
         counted.insert(close_up, counted[&4297]);
     }
+    // And the close-ups of the rocket's sliders and the halves of its piano, by the
+    // panel's and the piano's.
+    for close_up in 45300..45305 {
+        counted.insert(close_up, counted[&4530]);
+    }
+    for half in [45320, 45321] {
+        counted.insert(half, counted[&4532]);
+    }
     let mut by_card: BTreeMap<u16, usize> = BTreeMap::new();
     for scene in &lowering.disc.scenes {
         let card = (scene.id.0 & 0xFFFF) as u16;

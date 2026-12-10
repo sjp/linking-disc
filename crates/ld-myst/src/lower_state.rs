@@ -21,7 +21,7 @@ use crate::actions::{
 use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
 use crate::generator;
-use crate::handlers::{HOVER_KIND, control_handlers};
+use crate::handlers::{HOVER_KIND, control_handlers, control_words};
 use crate::imager;
 use crate::links::link_target;
 use crate::lower::{hint, read_still, source_rect};
@@ -29,6 +29,7 @@ use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
 use crate::pages::pages;
+use crate::rocket;
 use crate::safe;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
@@ -752,11 +753,19 @@ impl<R: Read + Seek> Lowerer<'_, R> {
 
     /// The buttons of a control (kinds 10–12) or a hover area (13) that the lowering
     /// carries to the disc.
-    fn control_buttons(&self, kind: u16, action: &HotspotAction) -> Option<Vec<ControlButton>> {
+    fn control_buttons(
+        &self,
+        card: u16,
+        kind: u16,
+        action: &HotspotAction,
+    ) -> Option<Vec<ControlButton>> {
         match action {
-            HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
-                control_buttons(&self.stack.name, control_handlers(rest)?, *rest.first()?)
-            }
+            HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => control_buttons(
+                &self.stack.name,
+                card,
+                control_handlers(rest)?,
+                *rest.first()?,
+            ),
             HotspotAction::Words(words) if kind == HOVER_KIND => {
                 hover_buttons(&self.stack.name, words.as_slice().try_into().ok()?)
             }
@@ -821,7 +830,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let control_buttons = if targeted.is_some() {
                 targeted
             } else if control {
-                match self.control_buttons(record.kind, action) {
+                match self.control_buttons(card.id, record.kind, action) {
                     Some(buttons) => Some(buttons),
                     None => {
                         plan.left.push(self.control_left(record.kind, action));
@@ -1052,6 +1061,45 @@ enum LookPlace {
         number: u16,
         line: LineOf,
     },
+    /// A slider's knob, drawn where each value puts it.
+    Slider {
+        number: u16,
+        knob: ListEntry,
+        at: Vec<SourceRect>,
+    },
+}
+
+/// The place of a slider of the rocket, on `variable`, whose image list has `entries`
+/// and whose control words follow it in `rest`: its knob (the list's second entry, as
+/// the engine draws it at rest) at the height of each note, at the left of `rect`.
+fn slider_place(
+    variable: u16,
+    entries: &[ListEntry],
+    rest: &[u16],
+    rect: ld_mohawk::Rect,
+) -> Option<LookPlace> {
+    let knob = *entries.get(1)?;
+    let [left, top, right, bottom] = knob.rect?;
+    let words = control_words(rest)?;
+    let (width, height) = (i32::from(right - left), i32::from(bottom - top));
+    let left = i32::from(rect.left);
+    let at = rocket::note_heights(*words.get(3)?, *words.get(4)?)
+        .into_iter()
+        .map(|centre| {
+            let top = i32::from(centre) - height / 2;
+            SourceRect {
+                left,
+                top,
+                right: left + width,
+                bottom: top + height,
+            }
+        })
+        .collect();
+    Some(LookPlace::Slider {
+        number: variable,
+        knob,
+        at,
+    })
 }
 
 /// A dimension over which a card's looks are tried: one read, or one stored value that
@@ -1106,6 +1154,13 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 && !entries.is_empty()
                 && (hotspot.record.flags & DRAWS_IMAGES != 0 || drawn_by_init.contains(&var))
             {
+                if stack == "myst"
+                    && rocket::is_slider(var)
+                    && let Some(place) = slider_place(var, &entries, rest, hotspot.record.rect)
+                {
+                    places.push(place);
+                    continue;
+                }
                 places.push(LookPlace::List {
                     number: (var != NO_VARIABLE).then_some(var),
                     entries,
@@ -1156,7 +1211,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         let mut fixed: Vec<u16> = Vec::new();
         for place in &places {
             let number = match place {
-                LookPlace::Base { number, .. } | LookPlace::Line { number, .. } => Some(*number),
+                LookPlace::Base { number, .. }
+                | LookPlace::Line { number, .. }
+                | LookPlace::Slider { number, .. } => Some(*number),
                 LookPlace::List { number, .. } => *number,
             };
             let Some(number) = number else {
@@ -1169,10 +1226,14 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 .iter()
                 .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number))
                 || (stack == "myst"
-                    && [safe::at_rest(card.id), generator::at_rest(card.id)]
-                        .into_iter()
-                        .flatten()
-                        .any(|drawn| drawn.contains(&number)));
+                    && [
+                        safe::at_rest(card.id),
+                        generator::at_rest(card.id),
+                        rocket::at_rest(card.id),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|drawn| drawn.contains(&number)));
             if let crate::state::Source::Fixed(value) = read.source {
                 place_values.push(None);
                 fixed.push(value);
@@ -1313,6 +1374,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         }
                     }
                     LookPlace::Line { line, .. } => lines.extend(line(value(i))),
+                    LookPlace::Slider { knob, at, .. } => {
+                        if let Some(&at) = at.get(usize::from(value(i))) {
+                            layers.push((*knob, at));
+                        }
+                    }
                 }
             }
             let (hash, still_size) = self.still(card.id, base, &layers, &lines)?;
@@ -1516,6 +1582,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_erase_light.as_ref().unwrap_or(stack);
     let with_buttons = generator::with_close_ups(stack);
     let stack = with_buttons.as_ref().unwrap_or(stack);
+    let with_sliders = rocket::with_close_ups(stack);
+    let stack = with_sliders.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

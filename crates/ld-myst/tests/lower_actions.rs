@@ -35,7 +35,7 @@ const HELD_PAGE: u16 = 1000;
 const RED_PAGES: u16 = 1001;
 
 /// The handler word of a hotspot script entry calls the age handler of that number.
-const ROCKET_SLIDER: u16 = 158;
+const FIREPLACE_BUTTON: u16 = 103;
 const UNKNOWN_HANDLER: u16 = 250;
 
 const ENABLED: u16 = 2;
@@ -71,7 +71,7 @@ fn change_card(card: u16) -> Vec<u16> {
 /// Seven cards, read as Myst Island:
 ///
 /// - 1, the start: toggles the cabin switch; goes to 3 only while it is on, to 6 only
-///   while the bridge is up (which nothing raises), and to 2; and has a rocket slider
+///   while the bridge is up (which nothing raises), and to 2; and has a fireplace button
 ///   (a puzzle), a link to another age, an unknown handler and a hover area.
 /// - 2, a library shelf: the red library and fireplace pages, taken and put back; the red book
 ///   (handler 115) by the ending, going to the cover 4 or the losing card 5; and a
@@ -132,7 +132,13 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
                 &switch(BRIDGE, &[vec![0], change_card(6)]),
             )
             .go_to(0, rect(3), 2)
-            .hotspot(5, ENABLED, rect(4), 0, &script(&[(ROCKET_SLIDER, 0, &[])]))
+            .hotspot(
+                5,
+                ENABLED,
+                rect(4),
+                0,
+                &script(&[(FIREPLACE_BUTTON, 0, &[])]),
+            )
             .hotspot(
                 5,
                 ENABLED,
@@ -552,8 +558,8 @@ fn hotspots_of_puzzles_links_and_unknown_handlers_are_left_and_reported() {
         left,
         [
             ("courtyard boxes and ship", 1),
-            ("links to other ages", 1),
-            ("rocket sliders and the Selenitic book", 1)
+            ("fireplace grid", 1),
+            ("links to other ages", 1)
         ]
     );
     assert_eq!(state.actions_unknown, 1);
