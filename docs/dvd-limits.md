@@ -716,7 +716,13 @@ Selenitic going from 147 scenes to 151 (about 34 to 50 s to compile and check in
 release build, 4.7 GB at the peak of the whole build; 7,207 menus not reached, the
 check reaching none of Selenitic's scenes before its bound; the five angles' 39 stops
 each are kept only on the receiver's cards, so elsewhere their bits do not tell states
-apart; the game's state still takes 143 of the 192 bits). With the clock's
+apart; the game's state still takes 143 of the 192 bits), and 7,873 with Selenitic's
+sound lock, whose card and the close-ups of its five sliders take 108 menus, and whose
+button opens the door to the age's linking book back to Myst Island, Selenitic going
+from 151 scenes to 204 (about 40 to 46 s to compile and check in a release build, 4.7 GB
+at the peak of the whole build; 7,375 menus not reached, the check again stopping at
+its bound; the sliders and the bitmask of those at the engine's notes are kept only on
+the lock's cards, so the game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
