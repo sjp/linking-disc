@@ -308,7 +308,7 @@ per-card settings that `INIT` 201 and 202 record (constant per card).
 | 13 | elevator floor | stored, 3 | 0 | scripts, handler 122 | visit |
 | 14 | elevator going down | stored, 3: no, counting, too late | 0 | scripts, handlers 122, 126 | visit |
 | 15 | code lock result | computed, 3: already open, right, wrong | 2 | var 4, vars 16–19 against the engine's answer | — |
-| 16–19 | code lock shapes | stored, 10 each | 0 | opcode 0 (steps and wraps) | age |
+| 16–19 | code lock shapes | stored, 10 each | 0 | opcode 0 (steps and wraps) | card: the lock's card and the close-ups of its wheels (the game keeps them for the age) |
 | 20–22 | yellow, green, red crystal lit | computed, 2 | 0 | 1100 | — |
 | 23 | player in the elevator cabin | stored, 2 | 0 | handler 122 sets it, opcode 0 clears it | card |
 | 102, 103 | red, blue page present | computed, 2 | 1 | the page | — |
@@ -428,8 +428,9 @@ It fits in nine registers (144 bits) with all three of these, and one small savi
    the imager's erase as one armed flag.
 2. **Dials kept only on their card**: the cabin safe's three digits (12 bits, card
    4100 and the close-ups of its dials), the rocket's sliders (30, card 4530 and the close-ups of its sliders), the observatory's date (45, card 4500 and the close-ups of its parts), the
-   sound lock's sliders (20, card 1147) and the receiver's source and angles (33, card
-   1245) reset to their start when the card is entered, so they share bits with the
+   sound lock's sliders (20, card 1147), the receiver's source and angles (33, card
+   1245) and Mechanical's code lock wheels (16, card 6267 and the close-ups of its
+   wheels) reset to their start when the card is entered, so they share bits with the
    fireplace grid. The player sets a dial again on each visit to it.
 3. **Other ages reset on entry**: the age and visit state of Channelwood, Mechanical,
    Selenitic, Stoneship and D'ni is reset whenever the age is entered, so the five ages
@@ -443,7 +444,7 @@ With them:
 |---|---:|
 | Global progress: held page 4, two books 7 each, ending 3 | 21 |
 | Myst Island progress and age: marker switches 8; bookcase, bridge, lights, pilot light, green book, ship afloat, gears open 1 each; tree 4; tower 3; courtyard boxes 8; imager 12; clock 8; gas valve 5; generator 12 | 67 |
-| One shared pool, the largest of: Myst Island (match 2, fireplace grid 48, var 105 2) 52; Selenitic (age 7, visit 14, receiver card 34, var 105 2) 57; Mechanical (31, 3, 2) 36; Channelwood 18; Stoneship 19 | 57 |
+| One shared pool, the largest of: Myst Island (match 2, fireplace grid 48, var 105 2) 52; Selenitic (age 7, visit 14, receiver card 34, var 105 2) 57; Mechanical (15, 3, 18) 36; Channelwood 18; Stoneship 19 | 57 |
 | All | 145 |
 
 That is one bit over; deriving the books' fireplace-page bits from the ending (2 bits)

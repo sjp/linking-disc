@@ -1390,13 +1390,15 @@ book back to Myst Island, the age's way home.
 
 | Variable | Values | Life | Kept by |
 |---|---|---|---|
-| 16 to 19, the wheels, left to right | 0 to 9 each | the age: reset on entering it (as decided) | saved game |
+| 16 to 19, the wheels, left to right | 0 to 9 each | the lock's card and its close-ups: 0 each time play comes to them from another card (as decided) | saved game |
 | 4, the staircase open | 0, 1 | the visit | saved game |
 | 15, the lock's result | 0 to 2 | — | computed from vars 4 and 16 to 19 |
 
-The disc keeps each wheel as a variable of ten values, 4 bits each of the age's own
-state, and var 4 as a switch; var 15 is not read, as the lock's button is the
-redesign's.
+The game keeps the wheels for the whole game; the disc keeps each as a variable of ten
+values, 4 bits each, only on the lock's cards, as decided for the code lock as for the
+safe's dials: they start at their first symbol each time the lock is entered, and the
+player sets them again on each visit. Var 4 is a switch; var 15 is not read, as the
+lock's button is the redesign's.
 
 **On the disc.** *Redesign.* Each wheel is a button that turns it one symbol on, going
 round, as a click does (the toggle of a wheel's variable is carried as a turn). The
@@ -1412,8 +1414,9 @@ the wheels at rest (at their first symbol), and each wheel has a close-up: a cop
 the lock's card, with the same buttons, that draws only that wheel, the others at
 rest, with a still for each of its ten symbols. Pressing a wheel, on the lock's card or
 on any close-up, turns it and shows its close-up; the button and the ways out work from
-every one of them. The wheels are the age's, as in the game, so they keep what has been
-set while the player goes elsewhere in the age. The lock's card and its close-ups come
+every one of them. The five cards keep the wheels between them, so moving from one
+close-up to another keeps what has been set, and leaving for any other card sets them
+back to their first symbol. The lock's card and its close-ups come
 to 92 menus on the real disc. The clicks, the wheels' animations and the staircase's
 movie are left for later.
 
@@ -1433,8 +1436,8 @@ its script (`hotspot_buttons`) ([lowering.md › Actions](lowering.md#actions)).
 landing, the lock with its wheels, their symbols and its button as a switch on the
 lock's result, the view of the staircase with its way down by var 4, and the room at
 its foot) and plays it by key presses: each wheel turns a symbol per press, going
-round, and shows its close-up, which has a still per symbol of its wheel; the wheels
-keep their symbols once the lock is left; the button goes back to the lock's card at
+round, and shows its close-up, which has a still per symbol of its wheel; the wheels are
+back at their first symbol once the lock is left and entered again; the button goes back to the lock's card at
 wrong symbols, opens the staircase and shows it at the engine's answer, and shuts it
 when pressed again; and in every state play reaches on the lock's cards with the
 staircase shut, every symbol of every wheel is shown on its close-up, every
