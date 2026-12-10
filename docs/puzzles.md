@@ -1192,11 +1192,8 @@ sounds of the cog and the turning elevator are left for later.
 A pull that turns the cog several times turns the elevator as many steps, and every
 step is reached one press at a time, so the door opens at exactly the step it opens at
 in the game, and nothing more is reached. Opening the door makes the top of the
-fortress reachable, where the buttons of card 6120 are switches on the escape's
-countdown (var 14), which only the escape's handlers (122, 126) change. Until the
-escape is lowered, var 14 is read at its initial value, 0 (`HELD` in `state.rs`), so
-that the top always shows the way out onto the fortress and the ride down rather than
-waiting in states play cannot give it.
+fortress reachable, and with it the escape from the elevator there
+([Mechanical: the elevator escape](#mechanical-the-elevator-escape)).
 
 `ld-myst/src/elevator.rs` holds the door's step, the formula of var 7 and the lever's
 button; `state.rs` reads var 7 through it; `actions.rs` gives the lever's button and
@@ -1268,9 +1265,8 @@ only its start-up movie, also for later; until then it shows its still.
 On the disc as on the original, play reaches the rotation room only through the
 escape from the elevator: at the top of the shaft the way to the room is open only
 while the elevator is down in the middle, which only the escape leaves it, and from the
-room the way back down is the call button, which belongs to the escape too. Until the
-escape is lowered, the room, its lever and the islands beyond the stairs are lowered
-and compiled but play does not reach them, and var 5 keeps its initial value.
+room the way back down is the call button, which belongs to the escape too
+([Mechanical: the elevator escape](#mechanical-the-elevator-escape)).
 
 `ld-myst/src/fortress.rs` holds the direction at which the doorways show the big cog,
 the formula of var 6 and the speed lever's button; `state.rs` reads var 6 through it;
@@ -1289,4 +1285,84 @@ stairs then lead to; the doorway has one look with the cog, at its direction, an
 without; the simulator's levers have no button and change nothing; and in every state
 play reaches, every direction is reached and the stairs lead only to the island of
 the direction. `ld-vm/tests/real_fortress.rs` (ignored) plays Mechanical from the real
-disc: the simulator's levers have no button and the direction stays as it was.
+disc, riding the elevator and escaping from it at the top to reach the rotation room:
+the speed lever turns the fortress through its four directions and round again, with
+no button for the brake; from each direction play goes down the stairs to its island,
+back up, and round to each other direction, whose island the stairs then lead to; a
+doorway (6126) shows the big cog at one direction only; and the simulator's levers have
+no button and the direction stays as it was.
+
+## Mechanical: the elevator escape
+
+**Original.** The elevator rides between three floors of its shaft: the bottom, where
+its door opens onto the walkway (the car, card 6119), the middle (6327) and the top of
+the fortress (6120); its three buttons ride it up and down (handler 121 plays the shaft
+passing by, and the script sets the floor, var 13: 0 the bottom, 1 the middle, 2 the
+top). At the top the doorway (hotspot 0) leads out onto the fortress (6150), where the
+way on to the rotation room (6151, 6155, 6156) is open only while the elevator is not
+there: with it at the top or the bottom, both turns at 6150 face its door (6154), which
+leads back into it. To get out with the elevator gone, the player presses the middle
+button at the top (hotspot 2, handler 122): a countdown of about five seconds starts,
+one blip a second, with the player in the car (var 23). The top's buttons are switches
+on the countdown (var 14: 0 not started, 1 counting, 2 run out), and while it counts
+only the doorway does anything: it steps out (var 23 toggled), waits for the countdown
+to run out (126), watches the elevator leave and goes to 6151 with the elevator in the
+middle (var 13 = 1) and the countdown back at 0. A player who is still in the car when
+the countdown runs out rides down with it to the middle of the shaft (6327), and the
+countdown is left run out (*likely*). The top's `INIT` sets the countdown back to 0
+each time the car arrives there. From the rotation room, the button between the levers
+(hotspot 3) calls the elevator back up: handler 124 stops the gears' movie, the
+elevator is seen arriving (123), and play goes to its door (6154) with the elevator at
+the top (var 13 = 2). The escape is a test of timing, not of an answer: it gates the
+rotation room and, through it, the fortress's turning and the islands.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 13, the elevator's floor | 0 to 2 | the visit: reset on entering the age | — |
+| 14, the countdown at the top | 0 to 2 | the visit; set to 0 on reaching the top | engine (the countdown's timer) |
+| 23, the player in the car | 0, 1 | the card | engine |
+
+The disc keeps var 13 and var 14 as variables of three values each, 2 bits each of
+the age's own state. Var 23 is read by no card, so the disc keeps nothing for it.
+
+**On the disc.** *Redesign.* There is no timer: the countdown is a state the top waits
+in until the player chooses. The middle button at the top is carried as one button
+with two cases, in place of its script: with the countdown not started it starts it
+(var 14 = 1, the player in the car), as in the game, and the scene shows again with
+the doorway and the middle button as the choice; while it counts, pressing the middle
+button again is staying in the car: the countdown runs out and the elevator rides down
+to the middle of the shaft with the player (var 13 = 1, var 14 = 2, to 6327). The
+doorway, while the countdown counts, is stepping out, its own script: the wait for the
+countdown (126) is nothing, so the elevator leaves at once (var 13 = 1, var 14 = 0, to
+6151). The top and bottom buttons do nothing while it counts, as in the game. The call
+button in the rotation room is its own script too, 124 being nothing (it only stops a
+movie), so it brings the elevator up (var 13 = 2, to 6154). The top's entry sets the
+countdown to 0, so the top never waits with it run out; the middle button rides down
+there too, so that every state the scene's conditions give has a way on. The blips,
+the elevator's movies and the sounds are left for later.
+
+Both outcomes of the game are kept, with the floor and the countdown it leaves, and no
+other: the way to the rotation room opens only with the elevator gone to the middle,
+which at the top only stepping out gives, as in the game.
+
+`ld-myst/src/escape.rs` holds the middle button's cases, which `actions.rs` gives the
+hotspot in place of its script (`hotspot_buttons`), and the handlers that are nothing
+on the disc, which `actions.rs` gives no cases
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/escape.rs` builds a stack shaped like Mechanical's (the car at
+the bottom, the top with its `INIT`, doorway and three buttons as switches on the
+countdown, the car in the middle, the way out onto the fortress by the floor, the
+elevator's door, the landing and the rotation room with its call button) and plays it
+by key presses: the middle button starts the countdown and leaves the doorway and
+itself as the choice; pressing it again rides down to the middle with the countdown
+run out; the doorway steps out with the elevator gone to the middle and the countdown
+at 0, from where play reaches the rotation room and its call button brings the
+elevator back, which shuts the way on again; and in every state play reaches, the top
+never shows the countdown run out, the way on is reached only with the elevator in the
+middle, and both outcomes are reached. `ld-vm/tests/real_escape.rs` (ignored) plays
+Mechanical from the real disc: up to the top, the middle button, and each of the two
+choices, with the floor and the countdown the game leaves; having stepped out, play
+reaches the rotation room and calls the elevator back up.

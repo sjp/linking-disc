@@ -603,7 +603,7 @@ and handlers that enable a hotspot when a variable is set.
 
 - **Mechanical elevator rotation**: the speed-and-time lever is a button that advances the rotation one step of ten, the cog drawn at rest (its movie is for later), and var 7 is read through a formula over var 11 ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)).
 - **Mechanical fortress rotation**: the speed lever is a button that turns the fortress to the next of its four directions, going round, and the brake does nothing of its own; the gears' movie and the direction's sound are for later. The simulator (115–120, 206, 209) keeps nothing: its levers get no button, and it is to show only its start-up movie. Var 6 is read through a formula over var 5 ([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)).
-- **Mechanical elevator escape**: at the top, after the middle button is pressed, offer "stay" (ride to the middle, card 6327) and "step out" (elevator leaves, var 13 = 1, var 14 = 2) without a timer.
+- **Mechanical elevator escape**: at the top, after the middle button is pressed, offer "stay" (the middle button again: ride to the middle, card 6327, var 13 = 1, var 14 = 2) and "step out" (the doorway: the elevator leaves, var 13 = 1, var 14 = 0 as the doorway's script sets it, card 6151) without a timer ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)).
 
 ### Not understood
 

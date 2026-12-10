@@ -119,9 +119,7 @@ reads as *c*" gives its value; a stored value its variable; a computed value a
 condition on the stored state it is computed from, for those below. Other computed
 values, and the values that only time an animation (the tower map drawn, the blink
 phases on cards 4378 and 4500), read as their initial value; the report lists the
-computed ones. So does stored state that only handlers not lowered yet change, where a
-card's buttons read it (`HELD` in `state.rs`): Mechanical's elevator countdown (var 14)
-at the top of the fortress, which only the escape from the elevator starts.
+computed ones.
 
 | Myst Island var | Computed from |
 |---|---|
@@ -297,6 +295,7 @@ listed in a book, as putting it in ends the game.
 | Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
 | Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
 | Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
+| Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -351,7 +350,12 @@ and right pages (101 and 102), with the combination book's three buttons each, b
 journal's pages (the first argument of the card's `INIT` handler 200); as the page's
 clamp stops at the combination book's last page, five pages forward go to a journal's
 last (`Set`) from the pages within five of it
-([puzzles.md](puzzles.md#myst-island-the-library-journals)).
+([puzzles.md](puzzles.md#myst-island-the-library-journals)). A puzzle's redesign may
+also give a hotspot buttons in place of its script, by card and hotspot
+(`hotspot_buttons` in `actions.rs`): on Mechanical the elevator's middle button at the
+top (card 6120, hotspot 2), one button that starts the escape's countdown and, while it
+counts, rides down to the middle of the shaft
+([puzzles.md](puzzles.md#mechanical-the-elevator-escape)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
