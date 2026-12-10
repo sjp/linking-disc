@@ -1537,3 +1537,82 @@ lights and the digits against the engine's angles. `ld-vm/tests/real_receiver.rs
 (ignored) plays the same on Selenitic from the real disc: it steps every source through
 every stop with the emitters off, switches them on with the buttons that set them, and
 steps every source round again, each engine angle recognised exactly there.
+
+## Selenitic: the sound lock
+
+**Original.** In front of the door to the age's linking book (card 1139, the door
+shut), the sound lock's card (1147) has five sliders (hotspots 0 to 4, controls dragged
+up and down: handlers 113 for the mouse held down, 112 for the drag and 114 for its
+release, each named by its image switch's variable, 20 to 24) and a button (hotspot 5,
+handler 115). Each slider moves along a track of 120 heights cut into ten steps, the
+notes, and plays the note under it while it is dragged; let go, it is put in the middle
+of its step (the first and last at the track's ends), and the engine keeps that
+height in the slider's variable for the whole game, at the top in a new game. The
+card's entry (`INIT` 204) puts each slider at its kept height (*likely*). The button
+plays each slider's note in turn, lighting it, and compares it with a note held in the
+engine; if all five match, it goes to the door shut (1139), at once to the door open
+(1140) with a sound and the door's animation, and from there the player goes on to the
+book; otherwise its light goes out. Nothing records that the door opened: once the
+door open is left, the door is found shut again (*guess*). The clue to the notes is
+the five sounds the sound receiver hears ([the sound
+receiver](#selenitic-the-sound-receiver)). The puzzle gates the way to the linking
+book back to Myst Island. The engine's notes are held by the engine; the disc has them
+as plain facts in `ld-myst/src/sound_lock.rs`, and this page does not spell them out.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 20 to 24, the sliders, left to right | the note, 0 (top) to 9 (bottom); 0 at first (the engine keeps the height) | the lock's card and the close-ups of its sliders | saved game |
+| 1137, the sliders at their notes | a bit per slider (not the engine's) | as the sliders | — |
+| 28, the button's light | constant 0: the disc does not light it | — | engine |
+
+In the data, vars 20 to 24 read as 1, so that each slider's image list draws its knob,
+while the engine keeps the height under the same numbers; the disc reads the note it
+keeps there and draws the knob at it itself. The game keeps the sliders for the whole
+game; as decided for the single-screen dials, the disc keeps them only while play is
+on the lock's cards, and sets them back to the top each time play comes to the lock.
+
+**On the disc.** *Redesign.* The lock is a panel of sliders as the rocket's is ([the
+rocket](#myst-island-the-rocket)). As decided for combination panels, the lock's card
+draws the sliders at rest, at the top, and each slider has a close-up, a copy of the
+card that draws only that slider, at its note: ten looks each, the knob drawn where the
+engine leaves a slider let go on that note. A slider's hotspot, which covers its whole
+track on the disc, shows its close-up on the card or on another close-up; on its own
+close-up the upper half of the track steps the slider a note up and the lower half a
+note down, stopping at the ends. The ways out of a close-up lead back to the lock's
+card. Close-ups are numbered 11471 to 11475 after the card and the slider's place from
+1. Read together, the five notes would make the lock's button read 10⁵ combinations,
+more than a card is tried in; so each step also keeps, in var 1137, which sliders are
+at the engine's notes (in a new game, the one whose note is the top already is), and
+the button reads that one number. On the card and on each close-up the button shows
+the door open with every slider at its note; otherwise it shows the card it is on
+again, as its light goes out. The door open then leads on to the book as in the game,
+and nothing new is kept, so coming back finds the door shut, as in the game. The
+notes' sounds, the button's light and the door's animation are left for later; until
+sound comes, the receiver's clue cannot be heard on the disc, but every combination of
+notes can be set and only the engine's opens the door.
+
+The lock and its close-ups are in `ld-myst/src/sound_lock.rs`, which shares the
+rocket's slider panel (`rocket::SliderPanel`): the sliders as the control's buttons
+named by the slider's variable, the button as buttons in place of its script
+(`hotspot_buttons`), handlers 204 and 115 as changing nothing, the knob drawn at each
+note from the slider's track, and the close-ups as copies of the card made before the
+lowering ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/sound_lock.rs` builds a stack shaped like Selenitic's (the door
+shut, the lock with its five sliders, button and entry handler, the door open and the
+room beyond) and plays it by key presses: a slider's hotspot shows its close-up, where
+it steps up and down and stops at both ends, with a look per note; the lock's card
+draws the sliders at rest, its ways out lead back from a close-up, and leaving the
+lock sets them back; the button stays on its card at the notes play starts at and with
+any slider a note off either way, on the card and on a close-up, and shows the door
+open at the engine's notes, after which the lock is found shut again; and with the
+other sliders at their notes, every note of every slider opens the door only at its
+own. Unit tests in `sound_lock.rs` check the button over every value of var 1137, that
+each slider keeps its bit exactly at its note from the note it starts at, and the
+heights the notes are drawn at against the engine's steps.
+`ld-vm/tests/real_sound_lock.rs` (ignored) plays the same on Selenitic from the real
+disc: the close-ups' looks, stepping and the sliders set back once the lock is left,
+and every note of every slider tried with the others at theirs, the door opening only
+at the engine's notes.

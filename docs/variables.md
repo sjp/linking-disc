@@ -328,7 +328,7 @@ countdown's ticks and the bird's song timer.
 | 8, 18, 19, 27–29 | receiver viewer, arrow and button lights, maze door picture | constant 0 | 0 | — (drawn by handlers; on the disc, each receiver card's arrows read 1127–1136) | — |
 | 9–13 | receiver source selected | computed, 2 each | 1, 0, 0, 0, 0 | 1101; on the disc, the card shown | — |
 | 14–17 | receiver angle digits | computed, 10 each | 0 | the selected source's angle (1102–1106); on the disc, each source's card reads its own (1107–1126) | — |
-| 20–24 | sound lock sliders | stored, reads as 1; 10 positions each | 0 | the slider control, handler 114 | age |
+| 20–24 | sound lock sliders | stored, reads as 1 (the disc reads the note); 10 notes each | 0 | the slider control, handler 114 | card: the lock's card and the close-ups of its sliders |
 | 25 | maze runner direction | stored, 9: eight directions, or none at the entry and exit | 8 | handler 100 | visit |
 | 26 | receiver sigma pressed | stored, 2 | 0 | handlers 102–109, 203 | card |
 | 30 | maze runner door open | stored, 2 | 0 | scripts | visit |
@@ -339,6 +339,7 @@ countdown's ticks and the bird's song timer.
 | 1102–1106 | receiver angle per source | stored, 3,600 (tenths of a degree) each; 39 stops on the disc | 0 | handlers 103, 104, 117 | card: the receiver's card and the cards of its other sources |
 | 1107–1126 | receiver angle digits by source, thousands first (not the engine's) | computed, 10 each | 0 | the source's angle | — |
 | 1127–1136 | receiver right and left arrow lights by source (not the engine's) | computed, 3 each: off, lit, lit near | 0 | the source's angle and its emitter | — |
+| 1137 | sound lock sliders at the engine's notes (not the engine's) | stored, 32: a bit per slider | 4 (the middle slider's note is the top) | the sliders' steps | card: as the sliders |
 
 Not catalogued: the receiver's turning direction, speed and blink counter, and the
 sound lock's last note.

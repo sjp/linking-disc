@@ -195,8 +195,10 @@ up with the first spread on the card's picture
 A combination panel's card and the close-ups of its controls each draw only their own
 control, the others at their initial values, where drawing them all would give a look
 for each combination (`at_rest` in `lower_state.rs`, as decided for the panels): Myst
-Island's cabin safe, generator, rocket and observatory, and Mechanical's code lock
-(card 6267, whose four wheels would give 10,000 looks).
+Island's cabin safe, generator, rocket and observatory, Mechanical's code lock
+(card 6267, whose four wheels would give 10,000 looks) and Selenitic's sound lock (card
+1147, whose five sliders would give 100,000). The rocket's and the sound lock's sliders
+are drawn by their knob at each note's height on the track (`rocket::SliderPanel`).
 
 Every combination of the values of the reads is tried, at most 65,536 per card. Reads
 that share stored state (the clock's wheels and time, the gas valve's picture and the
@@ -309,6 +311,7 @@ listed in a book, as putting it in ends the game.
 | Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
 | Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
 | Selenitic 105–109 and 111 (the receiver's source buttons and the sound after them), 102 (its sigma button), 203 (its `INIT`) | none: the card shown is the source, and the sounds are for later ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)) |
+| Selenitic 113, 112, 114 (the sound lock's sliders) | as [puzzles.md](puzzles.md#selenitic-the-sound-lock) gives them, a slider named by its image switch word; 204 (its `INIT`), which only places the sliders, and 115 (its button), whose hotspot has the redesign's buttons, none |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
@@ -351,7 +354,11 @@ levers (115 to 120) get none
 ([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)). On Selenitic the
 receiver's arrows (103, 116, 117 and 104, 116, 117) are one button each that steps the
 angle of the source the card shows a stop up or down (`Add`, going round)
-([puzzles.md](puzzles.md#selenitic-the-sound-receiver)). Buttons of one
+([puzzles.md](puzzles.md#selenitic-the-sound-receiver)), and the sound lock's sliders
+(113, 112, 114) are, as the rocket's, a button showing the slider's close-up, and on
+the close-up two bands that step it a note up or down (`Subtract` and `Add`, clamped),
+keeping the bitmask of the sliders at their notes
+([puzzles.md](puzzles.md#selenitic-the-sound-lock)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
@@ -374,7 +381,10 @@ top (card 6120, hotspot 2), one button that starts the escape's countdown and, w
 counts, rides down to the middle of the shaft
 ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)), and the code lock's button
 (card 6267 and its close-ups, hotspot 4), one button that opens the staircase at the
-answer and shuts it once open ([puzzles.md](puzzles.md#mechanical-the-code-lock)).
+answer and shuts it once open ([puzzles.md](puzzles.md#mechanical-the-code-lock)); on
+Selenitic the sound lock's button (card 1147 and its close-ups, hotspot 5), one button
+that shows the door open with every slider at its note
+([puzzles.md](puzzles.md#selenitic-the-sound-lock)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
