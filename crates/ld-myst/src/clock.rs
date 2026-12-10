@@ -57,7 +57,7 @@ pub(crate) const RESET_LEVER: [u16; 3] = [138, 139, 140];
 pub(crate) const GEARS_INIT: u16 = 212;
 pub(crate) const GEARS_EXIT: u16 = 302;
 
-fn one(value: u16) -> BTreeSet<u16> {
+pub(crate) fn one(value: u16) -> BTreeSet<u16> {
     BTreeSet::from([value])
 }
 
@@ -67,7 +67,7 @@ fn all_but(value: u16, values: u16) -> BTreeSet<u16> {
 
 /// Conditions that do not overlap, together holding exactly when not every one of
 /// `parts` (each a number and its value) holds.
-fn not_all(parts: &[(u16, u16, u16)]) -> Vec<When> {
+pub(crate) fn not_all(parts: &[(u16, u16, u16)]) -> Vec<When> {
     (0..parts.len())
         .map(|i| {
             let mut when: When = parts[..i].iter().map(|&(n, v, _)| (n, one(v))).collect();

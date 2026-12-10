@@ -27,6 +27,7 @@ use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
 use crate::pages::pages;
+use crate::safe;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
 use crate::tree::{MATCH_HOTSPOT, MATCHBOX_CARD};
@@ -99,7 +100,8 @@ const BOOK_SPREADS: &[(&str, u16, u16, (i32, i32))] = &[("myst", BOOK_CARD, BOOK
 /// Combination panels whose card shows its controls at rest until the panel's own
 /// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
 /// at its initial value. Mechanical's code lock (6267) would otherwise have a look for
-/// each of its 10,000 combinations.
+/// each of its 10,000 combinations. Myst Island's cabin safe has its close-ups, and
+/// draws on each card of it only that card's dial (`safe::at_rest`).
 const AT_REST: &[(&str, u16, &[u16])] = &[("mechan", 6267, &[16, 17, 18, 19])];
 
 /// The line drawn for each value of a variable, if any.
@@ -1162,7 +1164,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let (key, read) = self.read(card, number);
             let at_rest = AT_REST
                 .iter()
-                .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number));
+                .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number))
+                || (stack == "myst"
+                    && safe::at_rest(card.id).is_some_and(|dials| dials.contains(&number)));
             if let crate::state::Source::Fixed(value) = read.source {
                 place_values.push(None);
                 fixed.push(value);
@@ -1471,6 +1475,9 @@ struct SceneButton {
 /// taken out where no way on is left, over every state of the variables the buttons
 /// read.
 ///
+/// Myst Island's cabin safe gets a close-up of each dial, a copy of its card with an
+/// ID of its own (`docs/puzzles.md`, the cabin safe).
+///
 /// Scene IDs are card IDs, with the card zoomed into from in the upper 16 bits for the
 /// copies of a zoomed card; button IDs are the hotspot's position in the card's `RLST`,
 /// plus [`BUTTON_ID_STEP`] for each further thing the same hotspot does.
@@ -1494,6 +1501,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     archive: &mut Archive<R>,
     ages: &[&str],
 ) -> Result<Lowering, Error> {
+    let with_close_ups = safe::with_close_ups(stack);
+    let stack = with_close_ups.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

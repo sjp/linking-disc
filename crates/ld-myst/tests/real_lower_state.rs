@@ -41,11 +41,16 @@ fn myst_island_lowers_with_its_state() {
     println!("distinct stills: {}", lowering.stills.len());
 
     // Stills per card, against the count's upper bound.
-    let counted: BTreeMap<u16, u128> = Variants::count(&stack)
+    let mut counted: BTreeMap<u16, u128> = Variants::count(&stack)
         .cards
         .iter()
         .map(|c| (c.card, c.stills))
         .collect();
+    // The close-ups of the cabin safe's dials, copies of the safe's card that the
+    // lowering adds, are bounded by the safe's count.
+    for close_up in [41001, 41002, 41003] {
+        counted.insert(close_up, counted[&4100]);
+    }
     let mut by_card: BTreeMap<u16, usize> = BTreeMap::new();
     for scene in &lowering.disc.scenes {
         let card = (scene.id.0 & 0xFFFF) as u16;
