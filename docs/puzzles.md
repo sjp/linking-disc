@@ -1149,3 +1149,66 @@ each valve from every view of its handle open and shut, and with the water sent 
 each end of the pipes in turn, walking only where the water as set lets play go, the
 pump's lever and those at one end of each elevator work exactly when the water is at
 them, and each elevator then rides.
+
+## Mechanical: the elevator rotation
+
+**Original.** Inside the fortress an elevator stands in a shaft that turns round, and
+its door opens onto the walkway only when the shaft has turned it to face it. In the
+elevator room (card 6180, reached from 6179) a lever (hotspot 1, a control of kind 12)
+is pulled down and held (handlers 106, 107 and 108): the further it is pulled, the
+faster a cog above it turns, and each full turn of the cog turns the elevator one step
+of ten round the shaft (var 11, 0 to 9, wrapping); on letting go the cog runs down and
+the elevator turns one step more (*likely*). The room draws the step on a dial
+(hotspot 0, an image switch on var 11, ten pictures) and the cog (hotspot 4, on var 12,
+six pictures); its `INIT` handler 204 keeps the step's sound and puts the cog at rest.
+The door is read as var 7, which the engine computes from var 11: open at one step of
+the ten, shut at the others (*likely*). The walkway's view of the elevator (6167) and
+its door (6172) show it open or shut, and on 6172 a switch on var 7 (hotspot 0) steps
+into the car (6119) while it is open; the car rides to the top of the fortress (6120)
+and to the middle of the shaft (6327). The step the door opens at is held by the
+engine; the disc has it as a plain fact in `ld-myst/src/elevator.rs`, and this page
+does not spell it out. The puzzle gates the elevator and, through it, the fortress's
+top and the escape from the elevator there.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 11, the elevator's step | 0 to 9 | the age: reset on entering it (as decided) | saved game |
+| 12, the cog | 0 to 5, by the cog's angle | — | engine (the cog's angle) |
+| 7, the door open | 0, 1 | — | computed from var 11 |
+
+The disc keeps var 11 as a variable of ten values, 4 bits of the age's own state;
+vars 7 and 12 take none.
+
+**On the disc.** *Redesign.* The lever is one button that turns the elevator one step,
+going round from the last to the first: a pull that turns the cog once. The room has a
+look for each step, with the cog always drawn at rest (var 12 reads as 5, `FIXED` in
+`variants.rs`), as the cog only turns while the lever is held. Var 7 is read through
+its formula, a condition on var 11, wherever a card reads it, so the door's pictures
+and the step into the car follow the step without any recomputing. The movies and
+sounds of the cog and the turning elevator are left for later.
+
+A pull that turns the cog several times turns the elevator as many steps, and every
+step is reached one press at a time, so the door opens at exactly the step it opens at
+in the game, and nothing more is reached. Opening the door makes the top of the
+fortress reachable, where the buttons of card 6120 are switches on the escape's
+countdown (var 14), which only the escape's handlers (122, 126) change. Until the
+escape is lowered, var 14 is read at its initial value, 0 (`HELD` in `state.rs`), so
+that the top always shows the way out onto the fortress and the ride down rather than
+waiting in states play cannot give it.
+
+`ld-myst/src/elevator.rs` holds the door's step, the formula of var 7 and the lever's
+button; `state.rs` reads var 7 through it; `actions.rs` gives the lever's button and
+the room's `INIT` no cases ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/elevator.rs` builds a stack shaped like Mechanical's (the
+walkway, the elevator room with its dial, lever and cog and its `INIT` 204, the door
+with its picture and step in by var 7, the car, and the top read with the countdown)
+and plays it by key presses: the lever turns the elevator one step per press and round
+again, with a look per step; the door lets the player into the car only at its step,
+and the top leads out; and in every state play reaches, every step is reached and the
+car is entered only at the door's step. `ld-vm/tests/real_elevator.rs` (ignored) plays
+Mechanical from the real disc: the lever turns the elevator through all ten steps,
+each with its own look of the room, and from the walkway the car is entered at exactly
+one step, the engine's.

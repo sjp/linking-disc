@@ -601,7 +601,7 @@ and handlers that enable a hotspot when a variable is set.
 
 ### Redesigns
 
-- **Mechanical elevator rotation**: replace the speed-and-time lever with a button that advances the rotation one step of ten, with a movie of the cog.
+- **Mechanical elevator rotation**: the speed-and-time lever is a button that advances the rotation one step of ten, the cog drawn at rest (its movie is for later), and var 7 is read through a formula over var 11 ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)).
 - **Mechanical fortress rotation**: replace the speed and brake levers with buttons that turn the fortress to each of the four directions in order, with the gears movie and the direction sound; all four directions reachable. The simulator (115–120, 206) runs the same simulation on a hologram and keeps nothing, so it can show the same steps, or only its start-up movie.
 - **Mechanical elevator escape**: at the top, after the middle button is pressed, offer "stay" (ride to the middle, card 6327) and "step out" (elevator leaves, var 13 = 1, var 14 = 2) without a timer.
 

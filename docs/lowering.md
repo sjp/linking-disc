@@ -119,7 +119,9 @@ reads as *c*" gives its value; a stored value its variable; a computed value a
 condition on the stored state it is computed from, for those below. Other computed
 values, and the values that only time an animation (the tower map drawn, the blink
 phases on cards 4378 and 4500), read as their initial value; the report lists the
-computed ones.
+computed ones. So does stored state that only handlers not lowered yet change, where a
+card's buttons read it (`HELD` in `state.rs`): Mechanical's elevator countdown (var 14)
+at the top of the fortress, which only the escape from the elevator starts.
 
 | Myst Island var | Computed from |
 |---|---|
@@ -142,6 +144,10 @@ computed ones.
 | 3, 7, 15, 19–29, 31 | the tank valve and the pipe valves (vars 8–14), by where they send the water |
 | 4, 32 | the same and the pipe bridge (var 6): [puzzles.md](puzzles.md#channelwood-the-water) |
 | 33 | the spiral stair's upper door (var 16), 1 while it is open |
+
+| Mechanical var | Computed from |
+|---|---|
+| 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
 
 The others need a puzzle's answer or its redesign: the fireplace (23). The safe's digits (67–69) are kept as stored state of the safe's card
 ([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
@@ -288,6 +294,7 @@ listed in a book, as putting it in ends the game.
 | Channelwood 104, 122 (the tank valve) | opens it (var 8 = 1) and shuts it (0) |
 | Channelwood 102 (stepping into an elevator) | goes to the card of its second argument |
 | Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
+| Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -320,7 +327,9 @@ handler is 108 runs the hotspot that the card's `INIT` 201 names, which the play
 cannot click: the lever gets that hotspot's buttons, lowered as a click on it would be,
 on the lever's rectangle (the pump bridge, the elevators and the stair door, each
 working only with the water at it); levers whose drag is 107 or 125 only make a sound
-and get none ([puzzles.md](puzzles.md#channelwood-the-water)). Buttons of one
+and get none ([puzzles.md](puzzles.md#channelwood-the-water)). On Mechanical the
+elevator room's lever (106, 107, 108) is one button that turns the elevator a step
+(`Add`, going round) ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
