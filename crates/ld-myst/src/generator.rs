@@ -9,9 +9,13 @@
 //! breaker nearest the rocket. Each lever is a button shown while it can reset its
 //! breaker. The generator's card shows the buttons at rest and the dials, and each
 //! button has a close-up, a copy of the card that draws only that button, where it is
-//! pressed; elsewhere a button's hotspot shows its close-up. The weights,
-//! the limit and the right voltage are here as plain facts. `docs/puzzles.md` (Myst
+//! pressed; elsewhere a button's hotspot shows its close-up. Whether the rocket is
+//! powered is kept beside the voltage for save codes, which keep the way to Selenitic:
+//! loading a code with it set puts the buttons on a combination that powers the rocket.
+//! The weights, the limit and the right voltage are here as plain facts. `docs/puzzles.md` (Myst
 //! Island: the generator and the circuit breakers) describes the design.
+
+use std::collections::BTreeSet;
 
 use ld_mohawk::{Action, Opcode, ScriptEntry};
 
@@ -33,6 +37,10 @@ const VOLTAGES: u16 = 100;
 /// The tripped breaker, 1120: 0 none, 1 the one nearest the generator room, 2 the one
 /// nearest the rocket.
 pub(crate) const TRIPPED: u16 = 1120;
+/// Whether the generator powers the rocket, catalogue number 1132: 1 at the right
+/// voltage with no breaker tripped. Not the engine's: the buttons and the levers keep
+/// it beside the voltage, for save codes to keep the way to Selenitic.
+pub(crate) const POWERED: u16 = 1132;
 /// The weight each button adds to the voltage, in the order of [`BUTTONS`].
 const WEIGHTS: [u16; 10] = [10, 7, 8, 16, 5, 1, 2, 22, 19, 9];
 /// The highest voltage the breakers take, which is also the voltage that gives the
@@ -70,6 +78,24 @@ pub(crate) fn rocket_power(s: &[u16]) -> u16 {
         _ => 1,
     }
 }
+
+/// The buttons down, as [`DOWN`] holds them, that loading a save code with the rocket
+/// powered puts the generator on: the first combination, counting the buttons as bits,
+/// whose weights give the right voltage.
+pub(crate) fn powering_buttons() -> u16 {
+    (0..1 << BUTTONS.len())
+        .find(|&down: &u16| {
+            let sum: u16 = (0..BUTTONS.len())
+                .filter(|&i| down & (1 << i) != 0)
+                .map(|i| WEIGHTS[i])
+                .sum();
+            sum == LIMIT
+        })
+        .expect("a combination gives the right voltage")
+}
+
+/// The right voltage, which [`powering_buttons`] give.
+pub(crate) const RIGHT_VOLTAGE: u16 = LIMIT;
 
 /// Var 49, the generator running, from the voltage.
 pub(crate) fn running(s: &[u16]) -> u16 {
@@ -110,51 +136,77 @@ pub(crate) fn rocket_needle(s: &[u16]) -> u16 {
 }
 
 /// Voltages from `low` to `high`, within the range.
-fn voltages(low: u16, high: u16) -> std::collections::BTreeSet<u16> {
+fn voltages(low: u16, high: u16) -> BTreeSet<u16> {
     (low..=high.min(VOLTAGES - 1)).collect()
 }
 
 /// A button, by the variable its image switch shows: it goes down, adding its weight to
 /// the voltage, or up, taking it off; if the voltage is then past the limit, the
-/// breaker of the button's column trips. `None` for any other variable.
+/// breaker of the button's column trips. Either way the rocket is powered after it
+/// only at the right voltage with no breaker tripped. `None` for any other variable.
 pub(crate) fn button_cases(button: u16) -> Option<Vec<Case>> {
     let place = BUTTONS.iter().position(|&b| b == button)?;
     let weight = WEIGHTS[place];
     let bit = 1 << place;
     let trips = if place < 5 { 1 } else { 2 };
-    let case = |down: u16, from: (u16, u16), mut writes: Vec<Write>, over: bool| {
-        if over {
-            writes.push(Write::Set(TRIPPED, trips));
-        }
-        Case {
-            when: vec![(button, one(down)), (VOLTAGE, voltages(from.0, from.1))],
-            writes,
-            to: None,
-        }
-    };
-    let press = vec![Write::AddBit(DOWN, bit), Write::Add(VOLTAGE, weight)];
-    let lift = vec![Write::Subtract(DOWN, bit), Write::Subtract(VOLTAGE, weight)];
     let top = VOLTAGES - 1;
-    Some(vec![
-        case(0, (0, LIMIT - weight), press.clone(), false),
-        case(0, (LIMIT - weight + 1, top - weight), press, true),
-        case(1, (weight, LIMIT + weight), lift.clone(), false),
-        case(1, (LIMIT + weight + 1, top), lift, true),
-    ])
+    // Each way the button goes: up to down or down to up, from which voltages, with
+    // which changes.
+    let ways = [
+        (
+            0,
+            voltages(0, top - weight),
+            [Write::AddBit(DOWN, bit), Write::Add(VOLTAGE, weight)],
+        ),
+        (
+            1,
+            voltages(weight, top),
+            [Write::Subtract(DOWN, bit), Write::Subtract(VOLTAGE, weight)],
+        ),
+    ];
+    let mut cases = Vec::new();
+    for (down, from, moves) in ways {
+        let after = |v: u16| if down == 0 { v + weight } else { v - weight };
+        let when = |from: BTreeSet<u16>| vec![(button, one(down)), (VOLTAGE, from)];
+        let writes = |more: &[Write]| moves.iter().chain(more).copied().collect::<Vec<_>>();
+        let (over, within): (BTreeSet<u16>, BTreeSet<u16>) =
+            from.into_iter().partition(|&v| after(v) > LIMIT);
+        let (right, rest): (BTreeSet<u16>, BTreeSet<u16>) =
+            within.into_iter().partition(|&v| after(v) == LIMIT);
+        if !rest.is_empty() {
+            cases.push(Case::new(when(rest), writes(&[Write::Set(POWERED, 0)])));
+        }
+        if !over.is_empty() {
+            cases.push(Case::new(
+                when(over),
+                writes(&[Write::Set(TRIPPED, trips), Write::Set(POWERED, 0)]),
+            ));
+        }
+        if !right.is_empty() {
+            for (tripped, powered) in [(one(0), 1), ([1, 2].into(), 0)] {
+                let mut when = when(right.clone());
+                when.push((TRIPPED, tripped));
+                cases.push(Case::new(when, writes(&[Write::Set(POWERED, powered)])));
+            }
+        }
+    }
+    Some(cases)
 }
 
 /// A breaker's lever, by the variable its image switch shows: with its breaker tripped
-/// and the voltage back within the limit, it resets the breaker. `None` for any other
-/// variable.
+/// and the voltage back within the limit, it resets the breaker, which powers the
+/// rocket at the right voltage. `None` for any other variable.
 pub(crate) fn breaker_buttons(breaker: u16) -> Option<Vec<ControlButton>> {
     let &(_, tripped) = BREAKERS.iter().find(|b| b.0 == breaker)?;
+    let reset = |low: u16, high: u16, powered: u16| {
+        Case::new(
+            vec![(TRIPPED, one(tripped)), (VOLTAGE, voltages(low, high))],
+            vec![Write::Set(TRIPPED, 0), Write::Set(POWERED, powered)],
+        )
+    };
     Some(vec![ControlButton {
         band: Band::WHOLE,
-        cases: vec![Case {
-            when: vec![(TRIPPED, one(tripped)), (VOLTAGE, voltages(0, LIMIT))],
-            writes: vec![Write::Set(TRIPPED, 0)],
-            to: None,
-        }],
+        cases: vec![reset(0, LIMIT - 1, 0), reset(LIMIT, LIMIT, 1)],
     }])
 }
 
@@ -265,23 +317,29 @@ mod tests {
             .sum()
     }
 
-    /// The state after pressing button `place`, in the state of the buttons down, the
-    /// voltage and the tripped breaker, by the button's one case that holds.
-    fn press(place: usize, (down, voltage, tripped): (u16, u16, u16)) -> (u16, u16, u16) {
-        let cases = button_cases(BUTTONS[place]).unwrap();
+    /// The state of the buttons down, the voltage, the tripped breaker and the power
+    /// the save code keeps.
+    type Generator = (u16, u16, u16, u16);
+
+    /// The state after the one case of `cases` that holds in `state`, or `None` if
+    /// none does; a button's variable reads as its bit of the buttons down.
+    fn after(cases: &[Case], state: Generator) -> Option<Generator> {
+        let (mut down, mut voltage, mut tripped, mut powered) = state;
         let holding: Vec<&Case> = cases
             .iter()
             .filter(|c| {
                 c.when.iter().all(|(n, set)| match *n {
                     VOLTAGE => set.contains(&voltage),
+                    TRIPPED => set.contains(&tripped),
                     n => set.contains(&u16::from(down & (1 << (n - 52)) != 0)),
                 })
             })
             .collect();
-        let [case] = holding.as_slice() else {
-            panic!("{place} {down}: {} cases", holding.len())
+        let case = match holding.as_slice() {
+            [] => return None,
+            [case] => case,
+            _ => panic!("{state:?}: {} cases", holding.len()),
         };
-        let (mut down, mut voltage, mut tripped) = (down, voltage, tripped);
         for write in &case.writes {
             match *write {
                 Write::AddBit(DOWN, bit) => down += bit,
@@ -289,10 +347,23 @@ mod tests {
                 Write::Add(VOLTAGE, w) => voltage += w,
                 Write::Subtract(VOLTAGE, w) => voltage -= w,
                 Write::Set(TRIPPED, t) => tripped = t,
+                Write::Set(POWERED, p) => powered = p,
                 other => panic!("{other:?}"),
             }
         }
-        (down, voltage, tripped)
+        Some((down, voltage, tripped, powered))
+    }
+
+    /// Whether the rocket is powered in a state of the buttons, the voltage and the
+    /// breaker.
+    fn powered(voltage: u16, tripped: u16) -> u16 {
+        u16::from(rocket_power(&[voltage, tripped]) == 2)
+    }
+
+    /// The state after pressing button `place`.
+    fn press(place: usize, state: Generator) -> Generator {
+        let cases = button_cases(BUTTONS[place]).unwrap();
+        after(&cases, state).unwrap_or_else(|| panic!("{place} {state:?}: no case"))
     }
 
     #[test]
@@ -300,7 +371,9 @@ mod tests {
         for down in 0..1024u16 {
             for tripped in 0..3 {
                 for place in 0..10 {
-                    let (after, voltage, now) = press(place, (down, sum(down), tripped));
+                    let voltage = sum(down);
+                    let before = (down, voltage, tripped, powered(voltage, tripped));
+                    let (after, voltage, now, power) = press(place, before);
                     assert_eq!(after, down ^ (1 << place));
                     assert_eq!(voltage, sum(after));
                     let expected = match (voltage > LIMIT, place < 5) {
@@ -309,9 +382,18 @@ mod tests {
                         (true, false) => 2,
                     };
                     assert_eq!(now, expected, "{down} {place}");
+                    assert_eq!(power, powered(voltage, now), "{down} {place}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_loaded_save_code_powers_the_rocket_with_the_first_right_combination() {
+        let down = powering_buttons();
+        assert_eq!(sum(down), RIGHT_VOLTAGE);
+        assert!((0..down).all(|d| sum(d) != RIGHT_VOLTAGE));
+        assert_eq!(powered(sum(down), 0), 1);
     }
 
     #[test]
@@ -339,12 +421,20 @@ mod tests {
 
     #[test]
     fn a_lever_resets_only_its_own_breaker_within_the_limit() {
-        for (breaker, tripped) in BREAKERS {
+        for (breaker, own) in BREAKERS {
             let [lever] = breaker_buttons(breaker).unwrap().try_into().unwrap();
-            let [case] = lever.cases.try_into().unwrap();
-            assert_eq!(case.when[0], (TRIPPED, one(tripped)));
-            assert_eq!(case.when[1], (VOLTAGE, voltages(0, LIMIT)));
-            assert_eq!(case.writes, vec![Write::Set(TRIPPED, 0)]);
+            for voltage in 0..VOLTAGES {
+                for tripped in 0..3 {
+                    let state = (0, voltage, tripped, 0);
+                    let next = after(&lever.cases, state);
+                    if tripped == own && voltage <= LIMIT {
+                        let power = powered(voltage, 0);
+                        assert_eq!(next, Some((0, voltage, 0, power)));
+                    } else {
+                        assert_eq!(next, None);
+                    }
+                }
+            }
         }
         assert!(breaker_buttons(95).is_none());
     }
@@ -363,6 +453,9 @@ mod tests {
         assert_eq!(lookup("myst", DOWN).unwrap().values, 1024);
         assert_eq!(lookup("myst", VOLTAGE).unwrap().values, VOLTAGES);
         assert_eq!(lookup("myst", TRIPPED).unwrap().values, 3);
+        let powered = lookup("myst", POWERED).unwrap();
+        assert_eq!(powered.values, 2);
+        assert_eq!(powered.life(), Some(crate::Life::Progress));
         assert_eq!(WEIGHTS.iter().sum::<u16>(), VOLTAGES - 1);
     }
 }

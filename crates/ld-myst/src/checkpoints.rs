@@ -26,6 +26,7 @@ use ld_ir::{
     SceneId, Variable as IrVariable, VariableId,
 };
 
+use crate::generator;
 use crate::state::{BLUE_PAGES, BOOKS_GONE as GOOD_ENDING, ENDING, RED_PAGES};
 
 /// The age pages: a red and a blue one for the library and each of four ages.
@@ -114,7 +115,9 @@ const COMPLETE: u16 = 1 << 6;
 /// that has a scene for it, in the order of [`ARRIVAL_CARDS`], each the checkpoint of
 /// a region of the age's scenes, and the progress variables. A book keeps only its
 /// five age pages: loading a code gives back the "complete" bit when all five are in,
-/// and the fireplace page with the good ending. `None` if no arrival card has a scene.
+/// and the fireplace page with the good ending. Loading a code with the rocket powered
+/// puts Myst Island's generator on buttons that power it. `None` if no arrival card has
+/// a scene.
 pub(crate) fn checkpoints(
     ages: &[(&str, BTreeSet<SceneId>)],
     variables: &[IrVariable],
@@ -175,6 +178,29 @@ pub(crate) fn checkpoints(
                     at_end: AtEnd::Clamp,
                 },
             });
+        }
+    }
+    // The generator's buttons and voltage, which the code does not keep, when it
+    // keeps the rocket powered; no breaker is tripped at the start.
+    let game = |number: u16| {
+        let id = VariableId(number.into());
+        variables
+            .iter()
+            .any(|v| v.id == id && v.life == IrLife::Game)
+            .then_some(id)
+    };
+    if let Some(powered) = has(generator::POWERED) {
+        let setting = [
+            (generator::DOWN, generator::powering_buttons()),
+            (generator::VOLTAGE, generator::RIGHT_VOLTAGE),
+        ];
+        for (number, value) in setting {
+            if let Some(variable) = game(number) {
+                restore.push(Restore {
+                    when: Condition::equals(powered, 1),
+                    effect: Effect::Set { variable, value },
+                });
+            }
         }
     }
     Some(IrCheckpoints {
@@ -242,5 +268,33 @@ mod tests {
         assert_eq!(both.scenes, [library, SceneId(2029)]);
         assert_eq!(both.named_in(SceneId(2030)), SceneId(2029));
         assert_eq!(both.named_in(SceneId(4134)), library);
+    }
+
+    #[test]
+    fn a_code_with_the_rocket_powered_puts_the_generator_on_powering_buttons() {
+        let scenes: BTreeSet<SceneId> = [SceneId(4396)].into();
+        let variables = [
+            variable(generator::POWERED, 2, IrLife::Progress),
+            variable(generator::DOWN, 1024, IrLife::Game),
+            variable(generator::VOLTAGE, 100, IrLife::Game),
+            variable(generator::TRIPPED, 3, IrLife::Game),
+        ];
+        let c = checkpoints(&[("myst", scenes)], &variables).unwrap();
+        let id = |n: u16| VariableId(n.into());
+        let powered = Condition::equals(id(generator::POWERED), 1);
+        let set = |n: u16, value| Restore {
+            when: powered.clone(),
+            effect: Effect::Set {
+                variable: id(n),
+                value,
+            },
+        };
+        assert_eq!(
+            c.restore,
+            [
+                set(generator::DOWN, generator::powering_buttons()),
+                set(generator::VOLTAGE, generator::RIGHT_VOLTAGE),
+            ]
+        );
     }
 }

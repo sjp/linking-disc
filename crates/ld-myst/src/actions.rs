@@ -61,7 +61,7 @@ pub(crate) struct Case {
 }
 
 impl Case {
-    fn new(when: When, writes: Vec<Write>) -> Self {
+    pub(crate) fn new(when: When, writes: Vec<Write>) -> Self {
         Self {
             when,
             writes,
