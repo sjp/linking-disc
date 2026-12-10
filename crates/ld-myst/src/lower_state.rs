@@ -15,8 +15,8 @@ use ld_ir::{
 use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
 
 use crate::actions::{
-    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, puzzle_of,
-    take_from_vault, take_page, vault_page,
+    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hover_buttons,
+    puzzle_of, take_from_vault, take_page, target_buttons, vault_page,
 };
 use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
@@ -29,6 +29,7 @@ use crate::nav::{
 use crate::pages::pages;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
+use crate::tree::{MATCH_HOTSPOT, MATCHBOX_CARD};
 use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
 use crate::{
     Card, Error, HotspotClass, ImageRef, Kind, Lowering, MAX_BUTTONS, NavGraph, Report, Stack,
@@ -70,6 +71,12 @@ const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
     ("myst", 204, Enables::WhenSet(10)),
     ("myst", 217, Enables::InRange(72)),
 ];
+
+/// Hotspots that the disc takes as enabled, by archive, card and hotspot, though the
+/// data enables them only by a script of their card that sets no variable: opening
+/// something whose open state is only a picture. Myst Island's matchbox (`tree.rs`):
+/// the match is taken once the lid is opened.
+const OPENED: &[(&str, u16, u16)] = &[("myst", MATCHBOX_CARD, MATCH_HOTSPOT)];
 
 /// `INIT` handlers that draw image lists their card does not draw itself, by archive and
 /// handler: the variables whose lists the disc draws. Myst Island's tower map (202) draws
@@ -659,6 +666,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
 
     /// The guard under which a hotspot is enabled, and whether it can never be.
     fn enabled(&mut self, card: &Card, index: u16, flags: u16) -> Guard {
+        if OPENED.contains(&(self.stack.name.as_str(), card.id, index)) {
+            return Some(Vec::new());
+        }
         let mut on = flags & ENABLED != 0;
         for entry in card.init.iter().flat_map(|s| &s.entries) {
             if let Opcode::Handler(n) = entry.opcode
@@ -735,14 +745,30 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         self.guard(card, variable, set)
     }
 
-    /// The buttons of a control (kinds 10–12) that the lowering carries to the disc.
+    /// The buttons of a control (kinds 10–12) or a hover area (13) that the lowering
+    /// carries to the disc.
     fn control_buttons(&self, kind: u16, action: &HotspotAction) -> Option<Vec<ControlButton>> {
         match action {
             HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
                 control_buttons(&self.stack.name, control_handlers(rest)?)
             }
+            HotspotAction::Words(words) if kind == HOVER_KIND => {
+                hover_buttons(&self.stack.name, words.as_slice().try_into().ok()?)
+            }
             _ => None,
         }
+    }
+
+    /// The buttons that the card's `INIT` handlers give hotspot `index` as their target.
+    fn target_buttons(&self, card: &Card, index: u16) -> Option<Vec<ControlButton>> {
+        card.init
+            .iter()
+            .flat_map(|s| &s.entries)
+            .filter(|e| e.target == Some(index))
+            .find_map(|e| match e.opcode {
+                Opcode::Handler(n) => target_buttons(&self.stack.name, n),
+                _ => None,
+            })
     }
 
     /// Why a control (kinds 10–12) or a hover area (13) is left: the puzzle of the
@@ -780,9 +806,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let Ok(action) = &hotspot.action else {
                 continue;
             };
-            let control =
-                HANDLER_KINDS.contains(&record.kind) || matches!(action, HotspotAction::Words(_));
-            let control_buttons = if control {
+            // A hover area, or a hotspot an `INIT` handler gives buttons, is used
+            // whether or not the data enables it.
+            let targeted = self.target_buttons(card, hotspot.index());
+            let always_on = targeted.is_some() || record.kind == HOVER_KIND;
+            let control = targeted.is_some()
+                || HANDLER_KINDS.contains(&record.kind)
+                || matches!(action, HotspotAction::Words(_));
+            let control_buttons = if targeted.is_some() {
+                targeted
+            } else if control {
                 match self.control_buttons(record.kind, action) {
                     Some(buttons) => Some(buttons),
                     None => {
@@ -875,7 +908,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             if branches.is_empty() {
                 continue;
             }
-            let enabled = self.enabled(card, hotspot.index(), record.flags);
+            let enabled = if always_on {
+                Some(Vec::new())
+            } else {
+                self.enabled(card, hotspot.index(), record.flags)
+            };
             if enabled.is_none() {
                 plan.never_enabled += 1;
                 continue;

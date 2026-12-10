@@ -15,6 +15,11 @@ use crate::clock::{
 };
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
+use crate::tree::{
+    BASEMENT_OPEN, BASEMENT_SHUT, BOILER_OPEN, BOILER_SHUT, MATCH, MATCHBOX, NO_MATCH, PILOT_LIGHT,
+    RELEASE, TREE_CARD, pilot_buttons, release_buttons, strike_buttons, valve_buttons,
+    wait_buttons,
+};
 use crate::variants::SCRATCH;
 
 /// A condition on the values of catalogue numbers read on the card, all of which must
@@ -98,9 +103,6 @@ const VAULT_EMPTY: u16 = 1;
 const VAULT_WITH_PAGE: u16 = 2;
 /// The bookcase just moved.
 const BOOKCASE_MOVED: u16 = 303;
-/// The match: 2 is none held.
-const MATCH: u16 = 70;
-const NO_MATCH: u16 = 2;
 /// The variable words that name the red and the blue book to handlers 115 and 300.
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
@@ -302,6 +304,34 @@ pub(crate) fn control_buttons(stack: &str, handlers: [u16; 3]) -> Option<Vec<Con
         ("myst", LEFT_LEVER) => Some(lever_buttons(TOP_GEAR)),
         ("myst", RIGHT_LEVER) => Some(lever_buttons(BOTTOM_GEAR)),
         ("myst", RESET_LEVER) => Some(reset_buttons()),
+        // The boiler's valve wheels, in the cabin and under the tree: a step open or
+        // shut; and the pressure release inside the tree.
+        ("myst", BOILER_OPEN | BASEMENT_OPEN) => Some(valve_buttons(true)),
+        ("myst", BOILER_SHUT | BASEMENT_SHUT) => Some(valve_buttons(false)),
+        ("myst", RELEASE) => Some(release_buttons()),
+        _ => None,
+    }
+}
+
+/// The buttons of a hover area (a hotspot of kind 13, which the game drives by the
+/// mouse moving over it) that the lowering carries to the disc, by its enter and leave
+/// handlers, `None` for any other hover area.
+pub(crate) fn hover_buttons(stack: &str, handlers: [u16; 2]) -> Option<Vec<ControlButton>> {
+    match (stack, handlers) {
+        // The side of the matchbox strikes a match; the pilot is lit by a lit one.
+        ("myst", MATCHBOX) => Some(strike_buttons()),
+        ("myst", PILOT_LIGHT) => Some(pilot_buttons()),
+        _ => None,
+    }
+}
+
+/// The buttons that an `INIT` handler gives the hotspot it names as its target, which
+/// the game does not let the player click, by handler; `None` for any other handler.
+pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlButton>> {
+    match (stack, handler) {
+        // The tree's picture, on each card that shows the tree: the tree moves one
+        // position, as it does in the game as time passes.
+        ("myst", TREE_CARD) => Some(wait_buttons()),
         _ => None,
     }
 }
@@ -314,14 +344,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[109, 117, 118, 199, 208], "imager"),
     ("myst", &[120, 210, 307], "generator"),
     ("myst", &[121, 122, 123, 124], "cabin safe"),
-    (
-        "myst",
-        &[
-            128, 146, 148, 149, 150, 151, 152, 153, 154, 155, 156, 167, 168,
-        ],
-        "boiler, basement valve and tree",
-    ),
-    ("myst", &[147, 181, 182, 185], "match and pilot light"),
     (
         "myst",
         &[
