@@ -672,8 +672,11 @@ whose 100 selections and erased recordings, though an area of their own, take th
 check to its bound in about 90 s rather than 55 s (3.6 GB, about the same), and 5,295
 with the generator, whose buttons, voltage and breakers reach the rocket's cards
 (compiling and checking to the bound in about 55 s, 4.7 GB at the peak of the whole
-build), and 6,113 in 8 titlesets with the rocket, whose panel and the close-ups of its
-sliders take 816 of them (about 51 s, 3.6 GB at the peak; 2,552 menus not reached). With the clock's
+build), 6,113 in 8 titlesets with the rocket, whose panel and the close-ups of its
+sliders take 816 of them (about 51 s, 3.6 GB at the peak; 2,552 menus not reached), and
+7,012 in 9 titlesets with the observatory, whose panel and the close-ups of the parts of
+its date take 899 more (about 137 s, 3.7 GB at the peak; 4,251 menus not reached, the
+exploration spending its ten million states on more variables). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
