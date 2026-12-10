@@ -5,9 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use ld_mohawk::ScriptEntry;
+use ld_mohawk::{Opcode, ScriptEntry};
 
-use crate::book::{LEFT_PAGE, RIGHT_PAGE, back_buttons, forward_buttons};
+use crate::book::{LEFT_PAGE, RIGHT_PAGE, combination_back, combination_forward, journal_buttons};
 use crate::clock::{
     BOTTOM_GEAR, CLOCK_BUTTON, GEARS_EXIT, GEARS_INIT, HOUR, HOUR_WHEEL, LEFT_LEVER, MINUTE,
     MINUTE_WHEEL, RESET_LEVER, RIGHT_LEVER, TOP_GEAR, clock_button_cases, lever_buttons,
@@ -28,6 +28,7 @@ use crate::rocket::{
     open_book_cases, slider_buttons,
 };
 use crate::safe::{DIAL_HANDLER, DIALS, HANDLE, dial_cases, handle_buttons};
+use crate::stack::Card;
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
 use crate::tree::{
@@ -347,8 +348,8 @@ pub(crate) fn control_buttons(
         }]),
         // The combination book's left and right pages: back and forward by one page,
         // by five, and to the first or the last.
-        ("myst", LEFT_PAGE) => Some(back_buttons()),
-        ("myst", RIGHT_PAGE) => Some(forward_buttons()),
+        ("myst", LEFT_PAGE) => Some(combination_back()),
+        ("myst", RIGHT_PAGE) => Some(combination_forward()),
         // The clock's wheels: a step of the hour or the minute.
         ("myst", HOUR_WHEEL) => Some(wheel_buttons(HOUR)),
         ("myst", MINUTE_WHEEL) => Some(wheel_buttons(MINUTE)),
@@ -394,6 +395,24 @@ pub(crate) fn hover_buttons(stack: &str, handlers: [u16; 2]) -> Option<Vec<Contr
     }
 }
 
+/// The buttons of a hotspot clicked to run a script of one handler call on `card` that
+/// the lowering carries as buttons of its own, by archive; `None` for any other script.
+pub(crate) fn script_buttons(
+    stack: &str,
+    card: &Card,
+    entries: &[ScriptEntry],
+) -> Option<Vec<ControlButton>> {
+    match (stack, entries) {
+        // A journal's left and right pages: back and forward by one page, by five, and
+        // to the first or the last.
+        ("myst", [entry]) => match entry.opcode {
+            Opcode::Handler(n) => journal_buttons(card, n),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The buttons that an `INIT` handler gives the hotspot it names as its target, which
 /// the game does not let the player click, by handler; `None` for any other handler.
 pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlButton>> {
@@ -415,10 +434,7 @@ pub(crate) fn toggle_cases(stack: &str, number: u16) -> Option<Vec<Case>> {
 }
 
 /// The puzzles that the handlers left to them belong to, by archive and handler.
-const PUZZLES: &[(&str, &[u16], &str)] = &[
-    ("myst", &[101, 102, 200], "library journals"),
-    ("myst", &[103, 211], "fireplace grid"),
-];
+const PUZZLES: &[(&str, &[u16], &str)] = &[("myst", &[103, 211], "fireplace grid")];
 
 /// The puzzle a handler that the lowering does not carry belongs to.
 pub(crate) fn puzzle_of(stack: &str, handler: u16) -> Option<&'static str> {

@@ -16,9 +16,10 @@ use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode,
 
 use crate::actions::{
     Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hover_buttons,
-    puzzle_of, take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
+    puzzle_of, script_buttons, take_from_vault, take_page, target_buttons, toggle_cases,
+    vault_page,
 };
-use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
+use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
 use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
@@ -94,12 +95,14 @@ const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[("myst", 202, &MAP_BUILDINGS)];
 /// line.
 const HANDLER_LINES: &[(&str, u16, u16, LineOf)] = &[("myst", 202, TOWER, map_line)];
 
-/// Book cards whose `INIT` book handler draws the spread shown by a variable, by archive
-/// and card: the variable, and where the spread's top-left corner goes. The handler's
-/// first two arguments are the number of spreads and the first spread's image, the
-/// others following it. Myst Island's combination book (`book.rs`); the library's
-/// journals are not lowered yet.
-const BOOK_SPREADS: &[(&str, u16, u16, (i32, i32))] = &[("myst", BOOK_CARD, BOOK_PAGE, SPREAD_AT)];
+/// Book cards whose `INIT` book handler draws the page shown by a variable, by archive:
+/// the cards with where the page's top-left corner goes, and the variable. The
+/// handler's first two arguments are the number of pages and the first page's image,
+/// the others following it. Myst Island's combination book and journals (`book.rs`).
+const BOOK_PAGES: &[(&str, &[BookCard], u16)] = &[("myst", &BOOKS, BOOK_PAGE)];
+
+/// A book card, and where its pages' top-left corner goes, in source pixels.
+type BookCard = (u16, (i32, i32));
 
 /// Combination panels whose card shows its controls at rest until the panel's own
 /// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
@@ -777,6 +780,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         }
     }
 
+    /// The buttons of a hotspot clicked to run a script that the lowering carries as
+    /// buttons of its own.
+    fn script_buttons(&self, card: &Card, action: &HotspotAction) -> Option<Vec<ControlButton>> {
+        match action {
+            HotspotAction::Script(script) => {
+                script_buttons(&self.stack.name, card, &script.entries)
+            }
+            _ => None,
+        }
+    }
+
     /// The buttons that the card's `INIT` handlers give hotspot `index` as their target.
     fn target_buttons(&self, card: &Card, index: u16) -> Option<Vec<ControlButton>> {
         card.init
@@ -842,7 +856,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     }
                 }
             } else {
-                None
+                self.script_buttons(card, action)
             };
             let changes = control
                 || action
@@ -1183,8 +1197,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             .iter()
             .flat_map(|s| &s.entries)
             .find(|e| e.opcode == Opcode::Handler(BOOK_INIT));
-        if let Some(&(_, _, number, (left, top))) =
-            BOOK_SPREADS.iter().find(|r| r.0 == stack && r.1 == card.id)
+        if let Some((number, (left, top))) =
+            BOOK_PAGES
+                .iter()
+                .filter(|r| r.0 == stack)
+                .find_map(|&(_, cards, number)| {
+                    cards
+                        .iter()
+                        .find(|c| c.0 == card.id)
+                        .map(|&(_, at)| (number, at))
+                })
             && let Some(&[count, first, ..]) = book.map(|e| e.args.as_slice())
         {
             let size = self.image(card.id, first)?.size;
