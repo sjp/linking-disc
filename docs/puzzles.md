@@ -385,7 +385,7 @@ hotspots and the boiler's fire and gauge movies up to date.
 | Variable | Values | Life | Kept by |
 |---|---|---|---|
 | 70, the match | 0 held, 1 lit, 2 none | the visit: none on coming to the island | engine |
-| 98, the pilot light | 0 out, 1 lit | game | saved game |
+| 98, the pilot light | 0 out, 1 lit | progress: kept by save codes, as it keeps the way to Channelwood open | saved game |
 | 1118, the gas valve | 0 shut to 25 fully open | game | saved game |
 | 72, the tree | 0 at the bottom to 12 | game | saved game |
 | 95, 99, 305, 307, the way out of the tree, the valve's picture, the boiler lit and fully pressurised | computed from 72, and from 98 and 1118 | — | computed |
@@ -423,7 +423,9 @@ each for a press, so play reaches each position, inside the alcove as well, and 
 the alcove at the same positions as the game, only through a lit pilot and the right
 pressure. The cards show their stills as before, by the tree's position and the boiler's
 state; the fire and gauge movies and the sounds are left for later. A save code keeps
-none of this state: after loading one, the pilot is out again.
+the pilot light, the way to Channelwood: with it lit, the valve and the tree are free
+play, so after loading a code the way down is open as it was, the valve shut and the
+tree at the bottom.
 
 The cabin's safe is not lowered yet, so on the real disc play does not reach the
 matches, and the pilot, the tree and the alcove stay where a new game has them; the

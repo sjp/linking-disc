@@ -216,7 +216,7 @@ to 1002 (below).
 | 93, 94 | breakers tripped | computed, 2 | 0 | 1120 | — |
 | 95 | way out of the tree | computed, 3 | 0 | var 72 | — |
 | 96, 97 | generator and rocket needles | computed, 25 | 0 | the voltage from 1119, 1120 | — |
-| 98 | pilot light lit | stored, 2 | 0 | handler 147 | age |
+| 98 | pilot light lit | stored, 2 | 0 | handler 147 | progress: keeps the way to Channelwood open (the valve and the tree are free play once it is lit) |
 | 99 | gas valve picture | computed, 6 | 0 | 1118 | — |
 | 100, 101 | red, blue book | parameter | — | the book word of handlers 115 and 300 | — |
 | 102, 103 | red, blue library page present | computed, 2 | 1 | the page not in its book and not held | — |
@@ -251,9 +251,10 @@ seen, the gulls, the match's one-minute timer and the tree's move timer (the red
 replace time with steps), and the zip-mode destinations visited.
 
 The two ways to the other ages that are not a single variable, the rocket (1119, 1120,
-1121–1125 right) and the tree (var 72 at the bottom), are puzzle state here; a save
-code can record "Selenitic reached" and "Channelwood reached" as bits of its own
-instead.
+1121–1125 right) and the tree (var 72 at the bottom), are puzzle state here. A save
+code keeps the state that keeps such a way open: for Channelwood the pilot light (var
+98), as with it lit the valve and the tree are free play, so a loaded code finds the
+pilot lit and the way open.
 
 ### Channelwood (`channel`)
 
