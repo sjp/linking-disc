@@ -516,3 +516,87 @@ every position is reached, inside the alcove too, the lookout from 6 up.
 `ld-vm/tests/real_tree.rs` (ignored) plays the same on Myst Island, opening the safe
 for the match and walking on from the book room to the book to Channelwood, and checks
 every state play reaches around the cabin and the tree from the opened safe.
+
+## Myst Island: the dock imager
+
+**Original.** The imager stands in the dock's forechamber (card 4698); its control
+panel is by the door (card 4709, reached from card 4705 by hotspot 1). The panel shows
+a selection of two digits: hotspots 4 and 3 step the left digit up and down, 6 and 5
+the right, each calling handler 109 with the digit's variable word (35 or 36) and 1 or
+−1. A digit stops at 9 and at 0, and each press turns the imager off (*likely*). The
+card draws the digits with image switches on vars 35 and 36 (hotspots 1 and 2), which
+the engine computes from the selection as the digit less one, 9 for 0 (*likely*).
+The imager holds four recordings, picked by the selection the engine holds: 40 the
+mountain, 67 the water, 8 Atrus and 47 the marker switches; any other selection holds
+nothing (*likely*). Var 51 is the recording selected, unless it has been erased (0
+none, 1 to 4 in that order); the imager card's movie switch on it (hotspot 3) is what
+its `INIT` handler 208 starts looping, for the water while it is on (*likely*). The
+play button (hotspot 0 of 4698, handler 117) turns the mountain or the water on or off,
+with its movie; for any other picture it plays that recording's movie, or static for
+none, and changes nothing (*likely*). While on, the mountain or the water shows over
+the imager, on its card and on the cards of the forechamber that face it (4670, 4676,
+4682, 4688, 4694), by their image blocks on var 34; var 45 says the water is shown
+(*likely*). The game starts with the water selected and on.
+
+The panel's erase button (hotspot 0 of 4709) calls handler 199, which stops a running
+sequence, and then 118. A first press starts a sequence of eleven ticks, the button
+lit at each; a second press in the sequence's late part (from the seventh tick to the
+tenth) erases the selected recording, if it holds one, and turns the imager off; a
+press before that stops the sequence and erases nothing; and if the sequence runs to
+its end, the game goes to card 4705, the forechamber facing the panel, with nothing
+erased (*likely*). A digit pressed during the sequence stops it too, except at its
+last tick (*likely*). An erased recording neither shows nor plays again for the rest of
+the game. The imager gates nothing: its recordings are clues and a message
+(*likely*).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1108, the selection | 0 to 99, 67 at the start | game | saved game |
+| 1109, the imager on | 0, 1; 1 at the start | game | saved game |
+| 1110, the recordings erased | a bit per recording, in the order of var 51 from bit 0 | game | saved game |
+| 310, the erase sequence's step | 0 to 11; on the disc 0 or 1, the button lit | the panel's card: its `INIT` sets it to 0 | engine |
+| 34, 35, 36, 45, 51 | computed from 1108 to 1110, as above | — | computed |
+
+**On the disc.** *Redesign* of the erase only. The digit buttons and the play button do
+what they do in the game: each digit button steps its digit, stopping at 9 and at 0,
+and turns the imager off; the play button turns the mountain or the water on or off,
+and for any other picture shows the imager again, where the recording's movie will
+play once movies are carried. The panel draws its digits, a look per selection; the
+imager and the forechamber's cards that face it show the mountain, the water or
+neither.
+
+The erase's timed second press becomes a fixed confirmation: a first press lights the
+button, drawn with the lit image the button's own image list holds (the image the
+game's sequence shows at each tick), and a second press erases the selected recording,
+if it holds one not yet erased, turns the imager off and puts the light out. Any other
+button of the panel puts the light out (a digit also steps, as in the game), and so
+does leaving the panel, as the panel's `INIT` sets the step to 0 on the way back. The
+sequence running out, which in the game leaves for card 4705, is dropped: the light
+stays until another button is pressed. Erasing still takes two presses of the button
+at the same selection with nothing between them, and erases what the game erases, the
+same bits of 1110, so nothing the game does is lost and nothing new becomes possible;
+only the moment of the second press no longer matters. The panel has 200 looks, a
+selection lit or not, and 230 menus with its buttons; the imager has three. The ticks,
+the sounds and the movies are left for later.
+
+The buttons are in `ld-myst/src/imager.rs`: the digits, the play button and the erase
+button as the cases of handlers 109, 117 and 118 (199 and the imager's `INIT` and
+`EXIT` handlers change nothing), the computed variables as formulas over 1108 to 1110,
+and the lit button as the erase button's image list drawn by var 310 in the panel's
+card, which the lowering takes in place of the archive's
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/imager.rs` builds a stack shaped like Myst Island's (the stairs
+that show the imager, the forechamber, the panel with its digits, digit buttons and
+erase button, and the imager with its play button and movie switch), lowers it with
+state, compiles it and plays it by key presses: the digits step and stop at their ends,
+with a look per selection; the play button turns the water and the mountain on and off
+and shows the imager again for Atrus, the marker switches and an empty selection; a
+first press of the erase button lights it, a digit or leaving the panel puts the light
+out, a second press erases the selected recording and turns the imager off, and an
+erased recording no longer turns on; and in every state play reaches, every selection
+is set, every picture played, and a recording erased only by the second press of the
+erase button at its selection. `ld-vm/tests/real_imager.rs` (ignored) plays the same on
+Myst Island and explores every state play reaches in the forechamber.

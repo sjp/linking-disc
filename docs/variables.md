@@ -193,7 +193,7 @@ to 1002 (below).
 | 24, 25 | blue, red fireplace page present | computed, 2 | 1 | the page not in its book and not held | — |
 | 26–33 | courtyard boxes | computed, 3 | 0 | 0 while var 105 is 0 (box not shown), else 1 shut or 2 open from a bit of 1107; opcode 0 flips the bit | — |
 | 34 | imager recording sound | computed, 3 | 2 | 1108–1110: the mountain or water recording, if not erased and on | — |
-| 35, 36 | imager digits | computed, 10 | 5, 6 | 1108 | — |
+| 35, 36 | imager digits | computed, 10 | 5, 6 | 1108: the image of each digit, the digit less one and 9 for 0 | — |
 | 37 | clock wheels picture | computed, 9 | 0 | 1111, 1112 | — |
 | 40 | clock tower gears open | stored, 2 | 0 | handlers 127, 139 | progress: opens the way to Mechanical |
 | 41 | dock vault | stored, 3: shut, open and empty, open with the page | 0 | handlers 113, 114, 198; opcode 3 | card |
@@ -227,13 +227,13 @@ to 1002 (below).
 | 305–307 | boiler lit, boiler sound, fully pressurised | computed, 2, 28, 2 | 0 | var 98, 1118 | — |
 | 308 | safe handle down | stored, 2 | 0 | scripts | card |
 | 309 | tree stopped | stored, 2 | 0 | `INIT` and `EXIT` of the book cards; the redesign has no timer, so it can go | card |
-| 310 | imager erase step | stored, 12; 2 after the redesign | 0 | `INIT` of card 4709, handlers 118, 199 | card |
+| 310 | imager erase step | stored, 12; 2 on the disc, the erase button lit ([puzzles.md](puzzles.md#myst-island-the-dock-imager)) | 0 | `INIT` of card 4709, handlers 118, 199 | card |
 | 1100 | tower position | stored, 360 (degrees); the disc keeps 5, none or one of the four ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)) | 0 | handlers 106, 108, 202 | age |
 | 1101–1106 | fireplace rows | stored, 256 each (eight buttons) | 0 | handler 103; `INIT` 211 clears them | card |
 | 1107 | courtyard boxes open | stored, 256 (eight boxes) | 0 | opcode 0 on var 26–33 | age |
 | 1108 | imager selection | stored, 100 | 67 | handler 109 | age |
 | 1109 | imager on | stored, 2 | 1 | handlers 109, 117 | age |
-| 1110 | imager recordings erased | stored, 16 (four recordings) | 0 | handler 118 | age |
+| 1110 | imager recordings erased | stored, 16 (four recordings, a bit each in the order of var 51's pictures from bit 0) | 0 | handler 118 | age |
 | 1111, 1112 | clock hour, minute (five-minute steps) | stored, 12 each | 0 | handlers 186, 189 | age |
 | 1113–1116 | clock gears (three, 3 each) and weight (10) | stored | 0 | `INIT` 212 from var 40, lever handlers | card |
 | 1118 | gas valve | stored, 26 | 0 | handlers 146, 150, 153, 155 | age |
