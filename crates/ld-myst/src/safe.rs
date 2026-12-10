@@ -37,12 +37,24 @@ pub(crate) const HANDLE: [u16; 3] = [122, 123, 124];
 /// The dials a card of the safe draws at rest: the safe's card all three, a close-up
 /// the other two; `None` for any other card.
 pub(crate) fn at_rest(card: u16) -> Option<Vec<u16>> {
-    if card == SAFE {
-        return Some(DIALS.to_vec());
+    controls_at_rest(card, SAFE, &DIALS, &CLOSE_UPS)
+}
+
+/// The controls a card of a panel draws at rest: the panel's card all of `controls`, the
+/// close-up at a control's place among `close_ups` the others; `None` for any other
+/// card.
+pub(crate) fn controls_at_rest(
+    card: u16,
+    panel: u16,
+    controls: &[u16],
+    close_ups: &[u16],
+) -> Option<Vec<u16>> {
+    if card == panel {
+        return Some(controls.to_vec());
     }
-    let place = CLOSE_UPS.iter().position(|&c| c == card)?;
+    let place = close_ups.iter().position(|&c| c == card)?;
     Some(
-        DIALS
+        controls
             .iter()
             .enumerate()
             .filter(|&(i, _)| i != place)
@@ -106,17 +118,31 @@ pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
     if stack.name != "myst" {
         return None;
     }
-    let safe = stack.cards.get(&SAFE)?;
-    if !safe.hotspots.iter().any(|h| dial_of(h).is_some()) {
+    with_copies(stack, SAFE, &CLOSE_UPS, dial_of)
+}
+
+/// `stack` with close-ups of the controls of the panel's card `panel`, numbered
+/// `close_ups` by the control's place, which `control_of` gives a hotspot that runs a
+/// script: each a copy of the panel's card. On the card and on every close-up, a
+/// control's hotspot runs its script and then shows its close-up, unless it is already
+/// shown. `None` if the stack has no such card, or the card no control.
+pub(crate) fn with_copies(
+    stack: &Stack,
+    panel: u16,
+    close_ups: &[u16],
+    control_of: fn(&crate::Hotspot) -> Option<usize>,
+) -> Option<Stack> {
+    let card = stack.cards.get(&panel)?;
+    if !card.hotspots.iter().any(|h| control_of(h).is_some()) {
         return None;
     }
     let shown = |card: &Card, place: Option<usize>| {
         let mut card = card.clone();
         for hotspot in &mut card.hotspots {
-            let Some(dial) = dial_of(hotspot) else {
+            let Some(control) = control_of(hotspot) else {
                 continue;
             };
-            if Some(dial) == place {
+            if Some(control) == place {
                 continue;
             }
             if let Ok(Action::Script(script)) = &mut hotspot.action {
@@ -124,7 +150,7 @@ pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
                     target: None,
                     opcode: Opcode::ChangeCard,
                     var: 0,
-                    args: vec![CLOSE_UPS[dial], 0],
+                    args: vec![close_ups[control], 0],
                     tail: None,
                 });
             }
@@ -132,11 +158,11 @@ pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
         card
     };
     let mut out = stack.clone();
-    out.cards.insert(SAFE, shown(safe, None));
-    for (place, &id) in CLOSE_UPS.iter().enumerate() {
-        let mut card = shown(safe, Some(place));
-        card.id = id;
-        out.cards.insert(id, card);
+    out.cards.insert(panel, shown(card, None));
+    for (place, &id) in close_ups.iter().enumerate() {
+        let mut copy = shown(card, Some(place));
+        copy.id = id;
+        out.cards.insert(id, copy);
     }
     Some(out)
 }

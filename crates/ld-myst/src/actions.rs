@@ -13,6 +13,7 @@ use crate::clock::{
     MINUTE_WHEEL, RESET_LEVER, RIGHT_LEVER, TOP_GEAR, clock_button_cases, lever_buttons,
     reset_buttons, wheel_buttons,
 };
+use crate::code_lock;
 use crate::courtyard;
 use crate::elevator;
 use crate::escape;
@@ -487,19 +488,22 @@ pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlBut
 
 /// The buttons that a puzzle's redesign gives a hotspot in place of its script, by
 /// archive, card and hotspot; `None` for any other: Mechanical's elevator's middle
-/// button at the top, which starts the escape's countdown and then rides down.
+/// button at the top, which starts the escape's countdown and then rides down, and the
+/// code lock's button, which opens the staircase at the answer.
 pub(crate) fn hotspot_buttons(stack: &str, card: u16, index: u16) -> Option<Vec<ControlButton>> {
     match stack {
-        "mechan" => escape::buttons(card, index),
+        "mechan" => escape::buttons(card, index).or_else(|| code_lock::buttons(card, index)),
         _ => None,
     }
 }
 
-/// The cases of a toggle (opcode 0) of a computed catalogue number that the lowering
-/// carries to the disc, `None` for any other number: a courtyard box opens or shuts.
+/// The cases of a toggle (opcode 0) of a catalogue number that is not a switch between
+/// 0 and 1, which the lowering carries to the disc, `None` for any other number: a
+/// courtyard box opens or shuts; a wheel of Mechanical's code lock turns a symbol on.
 pub(crate) fn toggle_cases(stack: &str, number: u16) -> Option<Vec<Case>> {
     match stack {
         "myst" => courtyard::toggle_cases(number),
+        "mechan" => code_lock::toggle_cases(number),
         _ => None,
     }
 }

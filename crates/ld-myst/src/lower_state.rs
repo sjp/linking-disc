@@ -21,6 +21,7 @@ use crate::actions::{
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
+use crate::code_lock;
 use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
 use crate::imager;
@@ -105,14 +106,23 @@ const BOOK_PAGES: &[(&str, &[BookCard], u16)] = &[("myst", &BOOKS, BOOK_PAGE)];
 /// A book card, and where its pages' top-left corner goes, in source pixels.
 type BookCard = (u16, (i32, i32));
 
-/// Combination panels whose card shows its controls at rest until the panel's own
-/// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
-/// at its initial value. Mechanical's code lock (6267) would otherwise have a look for
-/// each of its 10,000 combinations. Myst Island's cabin safe, generator, rocket and
-/// observatory have their close-ups, and draw on each card of them only that card's
-/// control (`safe::at_rest`, `generator::at_rest`, `rocket::at_rest`,
-/// `observatory::at_rest`).
-const AT_REST: &[(&str, u16, &[u16])] = &[("mechan", 6267, &[16, 17, 18, 19])];
+/// The controls a card of a combination panel draws at rest, by archive and card: each
+/// card of the panel (its own and the close-ups of its controls) draws only its own
+/// control, the others at their initial values, where drawing them all would give a
+/// look for each combination. Myst Island's cabin safe, generator, rocket and
+/// observatory, and Mechanical's code lock; `None` where a card is no such card.
+fn at_rest(stack: &str, card: u16) -> Vec<Option<Vec<u16>>> {
+    match stack {
+        "myst" => vec![
+            safe::at_rest(card),
+            generator::at_rest(card),
+            rocket::at_rest(card),
+            observatory::at_rest(card),
+        ],
+        "mechan" => vec![code_lock::at_rest(card)],
+        _ => Vec::new(),
+    }
+}
 
 /// The line drawn for each value of a variable, if any.
 type LineOf = fn(u16) -> Option<StillLine>;
@@ -1297,19 +1307,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 continue;
             };
             let (key, read) = self.read(card, number);
-            let at_rest = AT_REST
-                .iter()
-                .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number))
-                || (stack == "myst"
-                    && [
-                        safe::at_rest(card.id),
-                        generator::at_rest(card.id),
-                        rocket::at_rest(card.id),
-                        observatory::at_rest(card.id),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .any(|drawn| drawn.contains(&number)));
+            let at_rest = at_rest(stack, card.id)
+                .into_iter()
+                .flatten()
+                .any(|drawn| drawn.contains(&number));
             if let crate::state::Source::Fixed(value) = read.source {
                 place_values.push(None);
                 fixed.push(value);
@@ -1655,6 +1656,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
 ) -> Result<Lowering, Error> {
     let with_close_ups = safe::with_close_ups(stack);
     let stack = with_close_ups.as_ref().unwrap_or(stack);
+    let with_wheels = code_lock::with_close_ups(stack);
+    let stack = with_wheels.as_ref().unwrap_or(stack);
     let with_erase_light = imager::with_erase_light(stack);
     let stack = with_erase_light.as_ref().unwrap_or(stack);
     let with_buttons = generator::with_close_ups(stack);
