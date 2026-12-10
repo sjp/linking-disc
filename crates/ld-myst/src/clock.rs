@@ -1,13 +1,32 @@
-//! Myst Island's clock tower gears as the disc carries them: three gears, the weight
-//! that drives them and the levers that turn them. In the game a lever turns the middle
-//! gear once more on its own while it is held; on the disc each lever has a button to
-//! pull it and one to pull and hold it. The positions the engine opens the gears at
-//! are here as a plain fact. `docs/puzzles.md` (Myst Island: the clock tower) describes
-//! the design.
+//! Myst Island's clock tower as the disc carries it: the wheels that set the clock and
+//! the button that raises the bridge to the tower, and the gears inside the tower with
+//! their weight and levers. In the game the wheels turn while the mouse is held on them
+//! and a lever turns the middle gear once more while it is held; on the disc each wheel
+//! steps the clock once per press, and each lever has a button to pull it and one to
+//! pull and hold it. The answers the engine holds are here as plain facts.
+//! `docs/puzzles.md` (Myst Island: the clock tower) describes the design.
 
 use std::collections::BTreeSet;
 
 use crate::actions::{Band, Case, ControlButton, When, Write};
+
+/// The clock's hour (0 for twelve o'clock, then 1 to 11) and its minute in steps of
+/// five minutes (0 to 11), catalogue numbers 1111 and 1112.
+pub(crate) const HOUR: u16 = 1111;
+pub(crate) const MINUTE: u16 = 1112;
+/// The bridge to the clock tower raised, var 12.
+pub(crate) const BRIDGE: u16 = 12;
+/// The time the engine raises the bridge at: two o'clock and forty minutes.
+const ANSWER_HOUR: u16 = 2;
+const ANSWER_MINUTE: u16 = 8;
+/// The values of the hour and the minute.
+const CLOCK_VALUES: u16 = 12;
+
+/// The minute and hour wheels: their mouse-down, drag and mouse-up handlers.
+pub(crate) const MINUTE_WHEEL: [u16; 3] = [186, 187, 188];
+pub(crate) const HOUR_WHEEL: [u16; 3] = [189, 187, 188];
+/// The button under the clock.
+pub(crate) const CLOCK_BUTTON: u16 = 116;
 
 /// The gears, from the top, each in one of three positions; and the weight, 0 at the
 /// top to [`WEIGHT_BOTTOM`] on the floor. Catalogue numbers 1113 to 1116, the card's
@@ -47,7 +66,7 @@ fn all_but(value: u16, values: u16) -> BTreeSet<u16> {
 }
 
 /// Conditions that do not overlap, together holding exactly when not every one of
-/// `parts` holds: each a number, a value it must have, and its number of values.
+/// `parts` (each a number and its value) holds.
 fn not_all(parts: &[(u16, u16, u16)]) -> Vec<When> {
     (0..parts.len())
         .map(|i| {
@@ -57,6 +76,46 @@ fn not_all(parts: &[(u16, u16, u16)]) -> Vec<When> {
             when
         })
         .collect()
+}
+
+/// A wheel: one press steps the clock's hour or minute, going round from the last to
+/// the first.
+pub(crate) fn wheel_buttons(number: u16) -> Vec<ControlButton> {
+    vec![ControlButton {
+        band: Band::WHOLE,
+        cases: vec![Case {
+            when: Vec::new(),
+            writes: vec![Write::Turn(number, 1)],
+            to: None,
+        }],
+    }]
+}
+
+/// The button under the clock: with the bridge down and the clock at the engine's time
+/// it raises the bridge; with the bridge up and the clock at any other time it lowers
+/// it. States that no case covers change nothing.
+pub(crate) fn clock_button_cases() -> Vec<Case> {
+    let mut cases = vec![Case {
+        when: vec![
+            (BRIDGE, one(0)),
+            (HOUR, one(ANSWER_HOUR)),
+            (MINUTE, one(ANSWER_MINUTE)),
+        ],
+        writes: vec![Write::Set(BRIDGE, 1)],
+        to: None,
+    }];
+    for mut when in not_all(&[
+        (HOUR, ANSWER_HOUR, CLOCK_VALUES),
+        (MINUTE, ANSWER_MINUTE, CLOCK_VALUES),
+    ]) {
+        when.insert(0, (BRIDGE, one(1)));
+        cases.push(Case {
+            when,
+            writes: vec![Write::Set(BRIDGE, 0)],
+            to: None,
+        });
+    }
+    cases
 }
 
 /// The cases of pulling a lever that turns `gear` and the middle gear, the middle gear
@@ -172,6 +231,7 @@ mod tests {
 
     fn values(n: u16) -> u16 {
         match n {
+            HOUR | MINUTE => CLOCK_VALUES,
             TOP_GEAR | MIDDLE_GEAR | BOTTOM_GEAR => GEAR_VALUES,
             WEIGHT => WEIGHT_BOTTOM + 1,
             _ => 2,
@@ -205,6 +265,29 @@ mod tests {
             (BOTTOM_GEAR, bottom),
             (WEIGHT, weight),
         ])
+    }
+
+    #[test]
+    fn the_button_raises_the_bridge_only_at_the_engine_s_time() {
+        let cases = clock_button_cases();
+        let clock = |bridge, hour, minute| {
+            BTreeMap::from([(BRIDGE, bridge), (HOUR, hour), (MINUTE, minute)])
+        };
+        for hour in 0..12 {
+            for minute in 0..12 {
+                let right = (hour, minute) == (2, 8);
+                let raised = apply(&cases, &clock(0, hour, minute)).map(|s| s[&BRIDGE]);
+                assert_eq!(raised, right.then_some(1), "{hour} {minute}");
+                let lowered = apply(&cases, &clock(1, hour, minute)).map(|s| s[&BRIDGE]);
+                assert_eq!(lowered, (!right).then_some(0), "{hour} {minute}");
+            }
+        }
+        let [wheel] = wheel_buttons(HOUR).try_into().unwrap();
+        assert_eq!(
+            apply(&wheel.cases, &clock(0, 11, 0)).unwrap()[&HOUR],
+            0,
+            "the hour goes round"
+        );
     }
 
     #[test]
@@ -255,10 +338,13 @@ mod tests {
     #[test]
     fn the_numbers_are_the_catalogue_s() {
         for (n, values) in [
+            (HOUR, CLOCK_VALUES),
+            (MINUTE, CLOCK_VALUES),
             (TOP_GEAR, GEAR_VALUES),
             (MIDDLE_GEAR, GEAR_VALUES),
             (BOTTOM_GEAR, GEAR_VALUES),
             (WEIGHT, WEIGHT_BOTTOM + 1),
+            (BRIDGE, 2),
             (GEARS_OPEN, 2),
         ] {
             assert_eq!(lookup("myst", n).unwrap().values, values, "{n}");

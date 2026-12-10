@@ -288,7 +288,15 @@ gears are open.
 | 1116, the weight | 0 at the top to 9 on the floor | the card's own | engine |
 | 40, the gears open | 0 shut, 1 open | progress | saved game |
 
-**On the disc.** The gears are a *redesign*. Each gear lever is cut across into two
+**On the disc.** The wheels, the button and the gears are a *redesign*. Each wheel is
+one button that steps the hour or the minute once, going round from the last value to
+the first, as holding the mouse on it does once a second. The button keeps the engine's
+check: with the bridge down and the clock at forty minutes past two it raises the
+bridge, with the bridge up and the clock at any other time it lowers it, and otherwise
+it is not shown. The time is kept for the game, 144 values, and shown on the face's
+cards as before.
+
+The gears Each gear lever is cut across into two
 buttons: the upper half pulls the lever and lets it go, turning its outer gear and the
 middle gear one position each and the weight down one step; the lower half pulls it and
 holds it, turning the middle gear once more and the weight one more step. The answer
@@ -305,29 +313,32 @@ so the card always starts at 0 and no entry effect depends on var 40. The card s
 the same still for every position, as the gears are drawn by movies; the movies and
 sounds are left for later.
 
-The wheels and the button are designed but not lowered yet: each wheel a button that
-steps the hour or the minute once, going round, and the button with the engine's check.
-Lowered this way they make the clock's time, 144 values kept for the game, part of the
-island's state that the reachability check explores as a product (cards 4010 and 4014
-show the time with the clock tower's marker switch), and raising the bridge reaches the
-eighth marker switch and the gears; on the real disc the check then stops at its bound
-of 10 million states, even with the bridge raised from the start and the time fixed.
-Until then the bridge cannot be raised, and the cards behind it are not on the disc.
+The clock's time is part of the island's state that the reachability check explores
+as a product (cards 4010 and 4014 show the time with the clock tower's marker switch),
+and raising the bridge reaches the eighth marker switch and the gears. On the real disc
+the whole-game check then stops at its bound of 10 million states, even with the bridge
+raised from the start and the time fixed: the build warns, prunes nothing and keeps
+every menu ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
-The gears' buttons are in `ld-myst/src/clock.rs`, given as the three controls' buttons
-([lowering.md › Actions](lowering.md#actions)).
+The wheels', the button's and the gears' buttons are in `ld-myst/src/clock.rs`, given
+as the controls' buttons ([lowering.md › Actions](lowering.md#actions)).
 
-**Tests.** `ld-vm/tests/gears.rs` builds a stack shaped like Myst Island's (a path to
-the gears' card with its two gear levers, reset lever, gears' picture and `INIT` and
-`EXIT` handlers, and the door to the stairs, open while var 40 is), lowers it with
-state, compiles it and plays it by key presses: in every state play reaches, a lever
-opens the gears exactly when it turns them to the engine's positions, and the stairs
-are reached only with the gears open; holding a lever through the answer does not open
-them; the weight stops the levers once it is down; the reset lever winds the weight up,
-turns the gears back and shuts them; and the card starts again at 0 each time it is
-entered. `ld-vm/tests/real_gears.rs` (ignored) plays the same on Myst Island, with the
-clock's button made to raise the bridge before lowering: it walks across the bridge
-to the clock tower's marker switch and the gears, opens the gears by two held pulls of
-the left lever and a pull of the right, walks to the stairs, and shuts them again with
-the reset lever; and it checks every press of a lever in every state reachable on the
-card (66 positions of the gears and the weight while shut).
+**Tests.** `ld-vm/tests/clock.rs` builds a stack shaped like Myst Island's (the shore
+showing the clock's face and the way onto the bridge while it is raised, the wheels'
+card with its button and two wheels, the bridge, the gears' card with its two gear
+levers, reset lever, gears' picture and `INIT` and `EXIT` handlers, and the door to the
+stairs, open while var 40 is), lowers it with state, compiles it and plays it by key
+presses: the wheels step the hour and the minute, going round, and the face shows the
+time; in every state play reaches, the bridge rises only from the engine's time and the
+tower's cards are reached only with it up, a lever opens the gears exactly when it
+turns them to the engine's positions, and the stairs are reached only with the gears
+open; the button lowers the bridge at any other time; holding a lever through the
+answer does not open the gears; the weight stops the levers once it is down; the reset
+lever winds the weight up, turns the gears back and shuts them; and the card starts
+again at 0 each time it is entered. `ld-vm/tests/real_clock.rs` (ignored) plays the
+same on Myst Island: it sets the clock and raises the bridge, lowers and raises it
+again, walks across the bridge to the clock tower's marker switch and the gears, opens
+the gears by two held pulls of the left lever and a pull of the right, walks to the
+stairs, and shuts them again with the reset lever; and it checks every press of a lever
+in every state reachable on the gears' card (66 positions of the gears and the weight
+while shut).

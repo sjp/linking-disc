@@ -1,12 +1,12 @@
-//! The clock tower's gears of Myst Island, from the archive extracted from the real
-//! source disc, lowered with state, compiled and played by `ld-vm`: across the bridge,
-//! the levers open the gears only at the engine's positions, opening the way to the
-//! stairs inside them, and the reset lever puts the gears and the weight back where
-//! they start. The clock's wheels are not lowered yet, so the clock's button is made to
-//! raise the bridge before lowering. The keys are found by walking and by the buttons'
-//! effects, not written down. The archive is not in the repository, so the test is
-//! ignored by default; run it with
-//! `cargo test -p ld-vm --test real_gears -- --ignored --nocapture`
+//! The clock tower of Myst Island, from the archive extracted from the real source
+//! disc, lowered with state, compiled and played by `ld-vm`: the wheels set the clock
+//! and the button raises the bridge only at the engine's time; across it, the levers
+//! open the gears only at the engine's positions, opening the way to the stairs inside
+//! them, and the reset lever puts the gears and the weight back where they start; and
+//! every press of a lever in every state reachable on the gears' card opens them
+//! exactly at the engine's positions. The keys are found by walking and by the buttons' effects, not written down. The archive
+//! is not in the repository, so the test is ignored by default; run it with
+//! `cargo test -p ld-vm --test real_clock -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
 
 mod common;
@@ -20,7 +20,7 @@ use common::Player;
 use ld_cache::fs::sorted_dir_entries;
 use ld_compile::Limits;
 use ld_ir::{Button, Effect, SceneId, VariableId};
-use ld_mohawk::{Action, Archive, Opcode, Script, ScriptEntry};
+use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack_with_state, start_card};
 use ld_vm::Key;
 
@@ -34,15 +34,20 @@ fn myst_archive() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// The bridge raised, the gears open, and the gears and the weight.
-const BRIDGE: u16 = 12;
+/// The bridge raised, the gears open, the clock's hour and minute, and the gears and
+/// the weight.
+const BRIDGE: u32 = 12;
 const GEARS_OPEN: u32 = 40;
+const HOUR: u32 = 1111;
+const MINUTE: u32 = 1112;
 const GEARS: [u32; 3] = [1113, 1114, 1115];
 const MIDDLE_GEAR: u32 = 1114;
 const WEIGHT: u32 = 1116;
 
-/// The positions, top to bottom, the engine opens the gears at, 0 being where they
-/// start; and the weight's steps to the floor.
+/// The engine's answers: the time, in hours and five-minute steps, and the gears'
+/// positions, top to bottom, 0 being where they start; and the weight's steps to the
+/// floor.
+const ANSWER_TIME: (u16, u16) = (2, 8);
 const ANSWER_GEARS: [u16; 3] = [2, 2, 1];
 const WEIGHT_BOTTOM: u16 = 9;
 
@@ -53,32 +58,22 @@ const SWITCH_CARD: SceneId = SceneId(4018);
 const GEARS_CARD: SceneId = SceneId(4113);
 const STAIRS: SceneId = SceneId(4286);
 
-/// The clock's button, and the gears' levers.
-const BUTTON: u16 = 0;
+/// The wheels' and the button's hotspots, and the gears' levers.
+const BUTTON: u32 = 0;
+const MINUTE_WHEEL: u32 = 1;
+const HOUR_WHEEL: u32 = 2;
 const RESET_LEVER: u32 = 2;
 const RIGHT_LEVER: u32 = 3;
 const LEFT_LEVER: u32 = 4;
 
-/// Myst Island, with the clock's button made to raise the bridge, lowered with state,
-/// compiled and started, or `None` without the archive.
+/// Myst Island lowered with state, compiled and started, or `None` without the archive.
 fn player() -> Option<Player> {
     let Some(path) = myst_archive() else {
         eprintln!("skipped: no extracted myst.dat under work/extract");
         return None;
     };
     let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
-    let mut stack = Stack::read("myst", &mut archive).unwrap();
-    let wheels = stack.cards.get_mut(&4006).unwrap();
-    wheels.hotspots[usize::from(BUTTON)].action = Ok(Action::Script(Script {
-        entries: vec![ScriptEntry {
-            target: None,
-            opcode: Opcode::SetVariable,
-            var: BRIDGE,
-            args: vec![1],
-            tail: None,
-        }],
-        trailing: Vec::new(),
-    }));
+    let stack = Stack::read("myst", &mut archive).unwrap();
     let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
     let lowering = lower_stack_with_state(&stack, &graph, &mut archive).unwrap();
     // Some scenes have more menus than a titleset holds until the menus no play
@@ -114,6 +109,27 @@ impl Player {
         (GEARS.map(|n| self.value(n)), self.value(WEIGHT))
     }
 
+    /// Steps the wheel of `hotspot` until `number` shows `value`.
+    fn set_wheel(&mut self, hotspot: u32, number: u32, value: u16) {
+        for _ in 0..12 {
+            if self.value(number) == value {
+                return;
+            }
+            self.use_hotspot(hotspot);
+        }
+        panic!("the wheel never shows {value}");
+    }
+
+    /// Raises the bridge from the wheels: sets the clock to the engine's time and
+    /// presses the button.
+    fn raise_bridge(&mut self) {
+        self.walk_to(WHEELS);
+        self.set_wheel(HOUR_WHEEL, HOUR, ANSWER_TIME.0);
+        self.set_wheel(MINUTE_WHEEL, MINUTE, ANSWER_TIME.1);
+        self.use_hotspot(BUTTON);
+        assert_eq!(self.value(BRIDGE), 1);
+    }
+
     fn pull(&mut self, hotspot: u32, held: bool) {
         assert!(
             self.try_use_where(|b| lever(b, hotspot, held)),
@@ -125,13 +141,23 @@ impl Player {
 
 #[test]
 #[ignore = "needs the archives extracted from the real source disc in work/"]
-fn the_gears_open_the_way_to_the_stairs_and_the_reset_lever_shuts_them() {
+fn the_clock_raises_the_bridge_and_the_gears_open_the_way_to_the_stairs() {
     let Some(mut p) = player() else {
         return;
     };
     p.walk_to(WHEELS);
-    p.use_hotspot(BUTTON.into());
-    assert_eq!(p.value(BRIDGE.into()), 1);
+    println!("to the wheels: {} keys", p.keys.len());
+    assert!(!p.try_use(BUTTON), "nothing to do at twelve o'clock");
+    p.raise_bridge();
+    // A step off the time and the button lowers it again; back, it raises it.
+    p.use_hotspot(MINUTE_WHEEL);
+    p.use_hotspot(BUTTON);
+    assert_eq!(p.value(BRIDGE), 0);
+    for _ in 0..11 {
+        p.use_hotspot(MINUTE_WHEEL);
+    }
+    p.use_hotspot(BUTTON);
+    assert_eq!(p.value(BRIDGE), 1);
 
     // Across the bridge: the clock tower's marker switch, and the gears.
     p.walk_to(SWITCH_CARD);
@@ -164,8 +190,7 @@ fn the_gears_open_only_at_the_engine_s_positions() {
     let Some(mut p) = player() else {
         return;
     };
-    p.walk_to(WHEELS);
-    p.use_hotspot(BUTTON.into());
+    p.raise_bridge();
     p.walk_to(GEARS_CARD);
     let scene = p.disc.scene(GEARS_CARD).unwrap().clone();
     // A lever's button: its own gear, and whether it is the held half, below the other.
