@@ -332,6 +332,7 @@ const MYST: &[Variable] = &[
     stored(1128, "observatory year setting", Age, 10000, 0),
     stored(1129, "observatory time setting", Age, 1440, 0),
     stored(1130, "book page", Card, 150, 0),
+    stored(1131, "generator voltage", Age, 100, 0),
 ];
 
 /// Channelwood (`channel`).

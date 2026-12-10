@@ -198,14 +198,14 @@ to 1002 (below).
 | 40 | clock tower gears open | stored, 2 | 0 | handlers 127, 139 | progress: opens the way to Mechanical |
 | 41 | dock vault | stored, 3: shut, open and empty, open with the page | 0 | handlers 113, 114, 198; opcode 3 | card |
 | 43 | clock tower time | computed, 144 | 0 | 1111 × 12 + 1112 | — |
-| 44 | rocket power | computed, 3: none, wrong, right | 0 | 1119 (the voltage it sums to against the engine's answer), 1120 | — |
+| 44 | rocket power | computed, 3: none, wrong, right | 0 | 1131 (the voltage against the engine's answer), 1120 | — |
 | 45 | imager showing the water | computed, 2 | 1 | 1108–1110 | — |
 | 46, 47 | red, blue book page count | computed, 7 | 0 | 1001, 1002: the five age pages counted, or 6 once complete | — |
 | 48 | dock switch against the ship | computed, 3 | 0 | var 4, var 10 | — |
-| 49 | generator running | computed, 2 | 0 | 1119 | — |
+| 49 | generator running | computed, 2 | 0 | 1131 | — |
 | 51 | imager picture | computed, 5 | 2 | 1108, 1110: none or one of four recordings | — |
 | 52–61 | generator buttons | computed, 2 each | 0 | bits of 1119 | — |
-| 62–65 | generator and rocket dial digits | computed, 10 each | 0 | the voltage from 1119, 1120 | — |
+| 62–65 | generator and rocket dial digits | computed, 10 each | 0 | the voltage shown (the engine moves it towards 1131 a step at a time), 1131 and 1120 | — |
 | 66 | generator lights | constant 0 | 0 | — | — |
 | 67–69 | safe dial digits, left to right | stored, 10 each (the engine keeps the three as one number, the left dial its hundreds; kept here as the digits the dials show) | 0 | handler 121 | card: the safe's card and the close-ups of its dials |
 | 70 | match | stored, 3: held, lit, none | 2 | scripts, handlers 147, 169, 182 | visit |
@@ -215,7 +215,7 @@ to 1002 (below).
 | 89, 91, 92, 300 | slider images | constant 1 | 1 | — | — |
 | 93, 94 | breakers tripped | computed, 2 | 0 | 1120 | — |
 | 95 | way out of the tree | computed, 3 | 0 | var 72 | — |
-| 96, 97 | generator and rocket needles | computed, 25 | 0 | the voltage from 1119, 1120 | — |
+| 96, 97 | generator and rocket needles | computed, 25 | 0 | 1131, 1120 | — |
 | 98 | pilot light lit | stored, 2 | 0 | handler 147 | progress: keeps the way to Channelwood open (the valve and the tree are free play once it is lit) |
 | 99 | gas valve picture | computed, 6 | 0 | 1118 | — |
 | 100, 101 | red, blue book | parameter | — | the book word of handlers 115 and 300 | — |
@@ -237,11 +237,12 @@ to 1002 (below).
 | 1111, 1112 | clock hour, minute (five-minute steps) | stored, 12 each | 0 | handlers 186, 189 | age |
 | 1113–1116 | clock gears (three, 3 each) and weight (10) | stored | 0 | `INIT` 212 from var 40, lever handlers | card |
 | 1118 | gas valve | stored, 26 | 0 | handlers 146, 150, 153, 155 | age |
-| 1119 | generator buttons | stored, 1024 (ten buttons) | 0 | handler 120 | age |
+| 1119 | generator buttons | stored, 1024 (ten buttons, a bit each in the order of vars 52–61 from bit 0) | 0 | handler 120 | age |
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
 | 1121–1125 | rocket sliders | stored, 36 notes each (*guess*) | 0 | handlers 158–160, 219 | age |
 | 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | age |
 | 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card |
+| 1131 | generator voltage | stored, 100 (the sum of the weights of the buttons down) | 0 | handler 120 | age |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the
 real one), the observatory's slider positions (they follow the settings) and wanted date
@@ -250,7 +251,7 @@ seen, the gulls, the match's one-minute timer and the tree's move timer (the red
 replace time with steps), and the zip-mode destinations visited.
 
 The two ways to the other ages that are not a single variable, the rocket (1119, 1120,
-1121–1125 right) and the tree (var 72 at the bottom), are puzzle state here. A save
+1131, 1121–1125 right) and the tree (var 72 at the bottom), are puzzle state here. A save
 code keeps the state that keeps such a way open: for Channelwood the pilot light (var
 98), as with it lit the valve and the tree are free play, so a loaded code finds the
 pilot lit and the way open.
