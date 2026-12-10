@@ -74,10 +74,11 @@ fn myst_island_checkpoints_round_trip() {
                     let book = |pages: u16| {
                         pages | if pages == 31 { 64 } else { 0 } | if ending == 4 { 32 } else { 0 }
                     };
-                    let flags = (red + blue + held) % 4;
+                    let flags = (red + blue + held) % 8;
                     let values = BTreeMap::from([
                         (id(10), flags & 1),
-                        (id(40), flags >> 1),
+                        (id(40), flags >> 1 & 1),
+                        (id(98), flags >> 2),
                         (id(106), ending),
                         (id(1000), held),
                         (id(1001), book(red)),
