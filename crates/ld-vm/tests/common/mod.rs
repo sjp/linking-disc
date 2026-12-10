@@ -129,6 +129,12 @@ impl Player {
         true
     }
 
+    /// Whether the scene shown has a button that the card's hotspot `index` gives.
+    pub fn shows(&self, index: u32) -> bool {
+        self.select(self.state, |s| self.hotspot(s) == index)
+            .is_some()
+    }
+
     /// Selects a button of the scene shown for which `wanted` holds, and presses Enter;
     /// `false`, with nothing pressed, if the scene shows none.
     pub fn try_use_where(&mut self, wanted: impl Fn(&Button) -> bool) -> bool {
@@ -158,7 +164,28 @@ impl Player {
     /// Walks to `scene` by the fewest keys, pressing Enter only on buttons that change
     /// no variable but a scene's own.
     pub fn walk_to(&mut self, scene: SceneId) {
+        assert!(
+            self.try_walk_keeping(scene, &[]),
+            "{} cannot walk to {scene}",
+            self.scene()
+        );
+    }
+
+    /// As [`walk_to`](Self::walk_to), but never pressing a button that changes one of
+    /// `keep`; `false`, with nothing pressed, if there is no such way.
+    pub fn try_walk_keeping(&mut self, scene: SceneId, keep: &[u32]) -> bool {
         let vm = self.vm();
+        let touches = |state: &State| {
+            let menu = self.program.menu(state.menu).unwrap();
+            let source = menu.button(state.button).unwrap().source;
+            let scene = self.disc.scene(menu.scene).unwrap();
+            let button = scene.buttons.iter().find(|b| b.id == source).unwrap();
+            button
+                .action
+                .effects
+                .iter()
+                .any(|e| keep.contains(&e.variable().0))
+        };
         let mut seen = BTreeMap::from([(self.state, None)]);
         let mut queue = VecDeque::from([self.state]);
         let mut found = None;
@@ -168,7 +195,7 @@ impl Player {
                 break;
             }
             for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
-                if key == Key::Enter && !self.changes_nothing(&state) {
+                if key == Key::Enter && (!self.changes_nothing(&state) || touches(&state)) {
                     continue;
                 }
                 let next = vm.press(state, key).unwrap();
@@ -178,7 +205,9 @@ impl Player {
                 }
             }
         }
-        let mut at = found.unwrap_or_else(|| panic!("{} cannot walk to {scene}", self.scene()));
+        let Some(mut at) = found else {
+            return false;
+        };
         let mut keys = Vec::new();
         while let Some((before, key)) = seen[&at] {
             keys.push(key);
@@ -186,6 +215,7 @@ impl Player {
         }
         keys.reverse();
         self.press(keys);
+        true
     }
 
     /// Every state the machine reaches from first play.
