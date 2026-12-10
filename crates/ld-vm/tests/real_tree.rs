@@ -5,7 +5,7 @@
 //! to the chamber under the tree and its book room, the valve there brings it back up,
 //! and the pressure release takes it down from the top to the island; and in every
 //! state play reaches around the cabin and the tree, the alcove is entered only with the
-//! pilot lit and at the levels the game allows, the tree moves as time moves it in the
+//! pilot lit and at the levels the game allows, save codes keep the pilot, the tree moves as time moves it in the
 //! game, and every position is reached. The matches are in the cabin's safe, whose
 //! combination is not lowered yet, so the test opens the safe's handle straight onto
 //! the matches before lowering. The keys are found by walking and by the buttons'
@@ -172,6 +172,13 @@ fn the_tree_takes_the_player_to_the_book_room_and_back() {
     let Some(mut p) = player() else {
         return;
     };
+    // A save code keeps the pilot, which keeps the way to Channelwood open.
+    assert!(
+        p.disc
+            .variables
+            .iter()
+            .any(|v| v.id == ld_ir::VariableId(PILOT) && v.life == ld_ir::Life::Progress)
+    );
     p.walk_to(TREE_OUTSIDE);
     assert!(!p.try_use(INTO_ALCOVE), "the tree is at the bottom");
     assert!(!p.try_use(TREE_PICTURE), "and stays there");

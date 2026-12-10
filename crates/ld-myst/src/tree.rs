@@ -17,7 +17,8 @@ pub(crate) const MATCH: u16 = 70;
 const MATCH_HELD: u16 = 0;
 const MATCH_LIT: u16 = 1;
 pub(crate) const NO_MATCH: u16 = 2;
-/// The pilot light lit, var 98.
+/// The pilot light lit, var 98: progress, kept by save codes, as with it lit the valve
+/// and the tree are free play and the way to Channelwood is open.
 pub(crate) const PILOT: u16 = 98;
 /// The gas valve, catalogue number 1118: 0 shut to [`VALVE_OPEN`] fully open. With the
 /// pilot lit it is the boiler's pressure.
@@ -269,5 +270,8 @@ mod tests {
         ] {
             assert_eq!(values(n), count, "{n}");
         }
+        // Save codes keep the pilot, which keeps the way to Channelwood open.
+        let pilot = lookup("myst", PILOT).unwrap();
+        assert_eq!(pilot.life(), Some(crate::Life::Progress));
     }
 }

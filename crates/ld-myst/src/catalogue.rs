@@ -285,7 +285,7 @@ const MYST: &[Variable] = &[
     computed(95, "way out of the tree", 3, 0),
     computed(96, "generator needle", 25, 0),
     computed(97, "rocket needle", 25, 0),
-    stored(98, "pilot light lit", Age, 2, 0),
+    stored(98, "pilot light lit", Progress, 2, 0),
     computed(99, "gas valve picture", 6, 0),
     parameter(100, "red book"),
     parameter(101, "blue book"),
