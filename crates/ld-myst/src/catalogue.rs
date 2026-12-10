@@ -322,17 +322,18 @@ const MYST: &[Variable] = &[
     stored(1118, "gas valve", Age, 26, 0),
     stored(1119, "generator buttons", Age, 1024, 0),
     stored(1120, "tripped breaker", Age, 3, 0),
-    stored(1121, "rocket slider 1", Age, 36, 0),
-    stored(1122, "rocket slider 2", Age, 36, 0),
-    stored(1123, "rocket slider 3", Age, 36, 0),
-    stored(1124, "rocket slider 4", Age, 36, 0),
-    stored(1125, "rocket slider 5", Age, 36, 0),
+    stored(1121, "rocket slider 1", Card, 36, 35),
+    stored(1122, "rocket slider 2", Card, 36, 35),
+    stored(1123, "rocket slider 3", Card, 36, 35),
+    stored(1124, "rocket slider 4", Card, 36, 35),
+    stored(1125, "rocket slider 5", Card, 36, 35),
     stored(1126, "observatory month setting", Age, 12, 0),
     stored(1127, "observatory day setting", Age, 32, 1),
     stored(1128, "observatory year setting", Age, 10000, 0),
     stored(1129, "observatory time setting", Age, 1440, 0),
     stored(1130, "book page", Card, 150, 0),
     stored(1131, "generator voltage", Age, 100, 0),
+    stored(1132, "rocket powered", Progress, 2, 0),
 ];
 
 /// Channelwood (`channel`).

@@ -239,10 +239,11 @@ to 1002 (below).
 | 1118 | gas valve | stored, 26 | 0 | handlers 146, 150, 153, 155 | age |
 | 1119 | generator buttons | stored, 1024 (ten buttons, a bit each in the order of vars 52–61 from bit 0) | 0 | handler 120 | age |
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
-| 1121–1125 | rocket sliders | stored, 36 notes each (*guess*) | 0 | handlers 158–160, 219 | age |
+| 1121–1125 | rocket sliders, left to right | stored, 36 notes each, 0 at the top (the engine keeps the height, 62 positions, from which it works out the note) | 35, the bottom (where the engine puts a slider never moved) | handlers 158–160, 219 | card: the rocket's panel and the close-ups of its sliders |
 | 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | age |
 | 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card |
 | 1131 | generator voltage | stored, 100 (the sum of the weights of the buttons down) | 0 | handler 120 | age |
+| 1132 | rocket powered | stored, 2: the voltage right and no breaker tripped (not the engine's: kept beside the generator for save codes) | 0 | handlers 120, 142 | progress: keeps the way to Selenitic open |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the
 real one), the observatory's slider positions (they follow the settings) and wanted date
@@ -254,7 +255,10 @@ The two ways to the other ages that are not a single variable, the rocket (1119,
 1131, 1121–1125 right) and the tree (var 72 at the bottom), are puzzle state here. A save
 code keeps the state that keeps such a way open: for Channelwood the pilot light (var
 98), as with it lit the valve and the tree are free play, so a loaded code finds the
-pilot lit and the way open.
+pilot lit and the way open; for Selenitic whether the generator powers the rocket
+(1132), as the sliders are set again on each visit to their panel, and loading a code
+with it set puts the generator's buttons on one combination that gives the right
+voltage (1119, 1131), with no breaker tripped.
 
 ### Channelwood (`channel`)
 
@@ -416,7 +420,7 @@ It fits in nine registers (144 bits) with all three of these, and one small savi
    the Selenitic receiver's angles in coarse steps (about 6 bits each instead of 12),
    the imager's erase as one armed flag.
 2. **Dials kept only on their card**: the cabin safe's three digits (12 bits, card
-   4100 and the close-ups of its dials), the rocket's sliders (30, card 4530), the observatory's date (card 4500), the
+   4100 and the close-ups of its dials), the rocket's sliders (30, card 4530 and the close-ups of its sliders), the observatory's date (card 4500), the
    sound lock's sliders (20, card 1147) and the receiver's source and angles (33, card
    1245) reset to their start when the card is entered, so they share bits with the
    fireplace grid. The player sets a dial again on each visit to it.
