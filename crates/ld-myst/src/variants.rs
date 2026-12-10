@@ -79,9 +79,6 @@ const SOURCES: &[(&str, u16, &[u16])] = &[
     ("myst", 63, &[1119, 1120]),
     ("myst", 64, &[1119, 1120]),
     ("myst", 65, &[1119, 1120]),
-    ("myst", 67, &[1117]),
-    ("myst", 68, &[1117]),
-    ("myst", 69, &[1117]),
     // The observatory's date and time, standing for the four settings 1126–1129.
     ("myst", 73, &[1126]),
     ("myst", 74, &[1126]),

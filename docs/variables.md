@@ -207,7 +207,7 @@ to 1002 (below).
 | 52–61 | generator buttons | computed, 2 each | 0 | bits of 1119 | — |
 | 62–65 | generator and rocket dial digits | computed, 10 each | 0 | the voltage from 1119, 1120 | — |
 | 66 | generator lights | constant 0 | 0 | — | — |
-| 67–69 | safe dial digits | computed, 10 each | 0 | 1117 | — |
+| 67–69 | safe dial digits, left to right | stored, 10 each (the engine keeps the three as one number, the left dial its hundreds; kept here as the digits the dials show) | 0 | handler 121 | card: the safe's card and the close-ups of its dials |
 | 70 | match | stored, 3: held, lit, none | 2 | scripts, handlers 147, 169, 182 | visit |
 | 71 | observatory lights | stored, 2 | 1 | scripts | age |
 | 72 | tree position | stored, 13 | 0 | the boiler and valve handlers over time (146–156, 128, 168) | age |
@@ -236,7 +236,6 @@ to 1002 (below).
 | 1110 | imager recordings erased | stored, 16 (four recordings) | 0 | handler 118 | age |
 | 1111, 1112 | clock hour, minute (five-minute steps) | stored, 12 each | 0 | handlers 186, 189 | age |
 | 1113–1116 | clock gears (three, 3 each) and weight (10) | stored | 0 | `INIT` 212 from var 40, lever handlers | card |
-| 1117 | safe combination | stored, 1000 | 0 | handler 121 | age |
 | 1118 | gas valve | stored, 26 | 0 | handlers 146, 150, 153, 155 | age |
 | 1119 | generator buttons | stored, 1024 (ten buttons) | 0 | handler 120 | age |
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
@@ -415,8 +414,8 @@ It fits in nine registers (144 bits) with all three of these, and one small savi
    instead of 9), the observatory as a small set of dates (about 4 bits instead of 34),
    the Selenitic receiver's angles in coarse steps (about 6 bits each instead of 12),
    the imager's erase as one armed flag.
-2. **Dials kept only on their card**: the cabin safe's combination (10 bits, card
-   4100), the rocket's sliders (30, card 4530), the observatory's date (card 4500), the
+2. **Dials kept only on their card**: the cabin safe's three digits (12 bits, card
+   4100 and the close-ups of its dials), the rocket's sliders (30, card 4530), the observatory's date (card 4500), the
    sound lock's sliders (20, card 1147) and the receiver's source and angles (33, card
    1245) reset to their start when the card is entered, so they share bits with the
    fireplace grid. The player sets a dial again on each visit to it.
