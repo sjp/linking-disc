@@ -1445,3 +1445,95 @@ combination is set, and the staircase opens only at the answer.
 `ld-vm/tests/real_code_lock.rs` (ignored) plays the same on Mechanical from the real
 disc: the book back to Myst Island is out of reach until the lock opens the staircase
 at the answer, and reached once it does.
+
+## Selenitic: the sound receiver
+
+**Original.** Below the hatch at the top of the tower (card 1244, var 5), the sound
+receiver's panel (card 1245) points a dish at the age's five sound sources. Five buttons
+(hotspots 7 to 3, left to right; handlers 105 to 109, each named by its light's
+variable 9 to 13, then 111) pick a source: the engine switches the dish to that
+source's angle, lights the button and plays the sound the dish hears. Two arrows
+(hotspots 0 and 1, controls with handlers 103 and 104 for the mouse held down, 116 for
+the drag and 117 for its release) turn the dish right (the angle up) or left while
+held, starting slowly and speeding up the longer they are held, round a full circle of
+3,600 angles, tenths of a degree; the digits above the source buttons (hotspots 10 to
+13, vars 14 to 17) show the picked source's angle, and the card's entry (`INIT` 203)
+starts the turning loop and puts the dish at the picked source's angle (*likely*). The
+engine keeps the picked source and an angle for each source for the whole game, all at
+0 in a new game. What the dish hears depends on the picked source's angle against an
+angle the engine holds for that source, and only while the source's emitter, switched
+on elsewhere in the age (vars 0 to 4, in another order than the sources), is on:
+static far from it; a "near" sound within 49 tenths of it, with the arrow that points
+towards it blinking (the arrows' image lists on vars 18 and 19, which the engine draws:
+lit yellow); and the source's own sound at the angle itself (*likely*). The sigma button
+(hotspot 2, handler 102) plays each source's sound at its angle in a fixed order and
+lights itself (var 26) until an arrow or a source button is next used. The receiver
+gates nothing: the five sounds, played in order with the dish on each source, are the
+clue to the sound lock. The engine's angles are held by the engine; the disc has them
+as plain facts in `ld-myst/src/receiver.rs`, and this page does not spell them out.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1102 to 1106, the sources' angles | a stop of 39, 0 at first (the engine keeps 3,600 tenths of a degree) | the receiver's card and the cards of its other sources: 0 each time play comes to them from another card (as decided) | saved game |
+| 1101, the source picked | not kept: the card shown is the source | — | saved game |
+| 0 to 4, the emitters | 0, 1 | the visit (the age's state) | saved game |
+| 26, the sigma button lit | not kept: the disc does not light it | — | engine |
+| 9 to 13, 14 to 17, 18 and 19 | the sources' lights, the digits and the arrows' lights | — | computed by the engine; on the disc the copies read their own source's numbers, below |
+
+The game keeps the source and the angles for the whole game; as decided for the
+single-screen dials, the disc keeps the angles only while play is on the receiver's
+cards, and sets them back to 0 each time play comes to the receiver.
+
+**On the disc.** *Redesign.* Turning through 3,600 angles a step at a time would take
+far too many presses, so each source's angle stops at 39 places: every ten degrees
+round the circle, the engine's angle for that source, and the two ends of the band
+around it where the near sound plays, 49 tenths either side. Each arrow is a button that
+steps the angle a stop up (right) or down (left), going round past 0; the digits show
+the stop's angle in tenths, as the game's do. The arrows' hint is drawn: with the
+source's emitter on, the arrow pointing towards the engine's angle is lit yellow within
+the band, as the game blinks it, and both arrows are lit at the angle itself, where the
+game plays the source's own sound; with the emitter off, neither ever is. The sounds,
+the dish's view and the sigma button's playing are left for later (the sigma button
+changes nothing, so it has no button until then); until sound comes, the digits and the
+arrows carry the hint.
+
+Drawn together, the five angles would give the receiver's card a look for each of their
+combinations. Instead the card shows one source at a time: the receiver's card is the
+first source's, and each other source has a card of its own, a copy of the receiver's
+numbered 12451 to 12454 after the card and the source's place, on which that source's
+button is lit and the others not, its angle's digits and its arrows' lights are drawn
+and its angle is stepped. A source's button shows that source's card (on its own card
+it does nothing). The five cards keep the five angles between them, so going from one
+source to another keeps each angle, and leaving for any other card sets them back to
+0. Each card has a look for each stop and one for each stop the hint lights, 42 or 43
+in all, and seven buttons.
+
+Every source's engine angle is still reached, by the arrows, and recognised exactly
+when the game would play the source's sound there: at that angle, with its emitter on.
+The stops only skip the angles at which the game plays the same sound as at a stop
+beside them, so nothing the original lets the player hear is lost, and the receiver
+changes no other state, so nothing new becomes reachable.
+
+The cards are made in `ld-myst/src/receiver.rs` as copies of the receiver's card before
+the lowering (`safe::with_copies`, whose source buttons show their card), each reading
+its own source's digits (1107 to 1126) and arrows' lights (1127 to 1136), computed from
+the source's angle and its emitter (`state.rs`); the arrows are lowered as the
+controls' buttons, handlers 102, 105 to 109, 111 and 203 as changing nothing, and the
+arrows' lights as drawn by the card's entry ([lowering.md ›
+Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/receiver.rs` builds a stack shaped like Selenitic's (a room
+with the five emitters' switches, the way to the receiver, and the receiver with its
+arrows, sigma button, source buttons, digits and entry handler) and plays it by key
+presses: the receiver's card shows the first source lit, each source's button shows
+its own card, the arrows step its angle and go round, the digits follow, the angles are
+kept between the sources' cards and set back once the receiver is left; and for each
+source, through every stop, the arrows light only within the band around the engine's
+angle and both only at the angle itself, with its emitter on, and never with it off or
+with only the other emitters on. Unit tests in `receiver.rs` check the stops, the
+lights and the digits against the engine's angles. `ld-vm/tests/real_receiver.rs`
+(ignored) plays the same on Selenitic from the real disc: it steps every source through
+every stop with the emitters off, switches them on with the buttons that set them, and
+steps every source round again, each engine angle recognised exactly there.

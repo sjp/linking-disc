@@ -148,7 +148,15 @@ computed ones.
 | 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
 | 6 | the fortress's direction (var 5), 1 at the direction at which the doorways show the big cog: [puzzles.md](puzzles.md#mechanical-the-fortress-rotation) |
 
-The others need a puzzle's answer or its redesign: the fireplace (23). Mechanical's
+| Selenitic var | Computed from |
+|---|---|
+| 1107–1126 | a receiver source's angle (1102–1106), its digits: [puzzles.md](puzzles.md#selenitic-the-sound-receiver) |
+| 1127–1136 | a receiver source's angle and its emitter (vars 0–4), its arrows' lights near the engine's angle |
+
+The others need a puzzle's answer or its redesign: the fireplace (23). Selenitic's
+receiver's source lights and digits (9–17) are not read: each of the receiver's cards
+shows one source, lit, and reads that source's own digits and lights
+([puzzles.md](puzzles.md#selenitic-the-sound-receiver)). Mechanical's
 lock result (15) is not read, as the code lock's button is the redesign's
 ([puzzles.md](puzzles.md#mechanical-the-code-lock)). The safe's digits (67–69) are kept as stored state of the safe's card
 ([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
@@ -171,7 +179,9 @@ An `INIT` handler may draw what the card does not: image lists whose hotspot doe
 draw itself, or a line. `lower_state.rs` lists those the disc draws, as parts of the
 card's looks: on Myst Island's tower map, handler 202 draws the buildings of the four
 marker switches the tower's positions are lined up with (image switches on vars 2, 4,
-6 and 9), and the tower's line, by its position (1100). A line is drawn over the parts
+6 and 9), and the tower's line, by its position (1100); on Selenitic's receiver and the cards of
+its sources, handler 203 draws the arrows' lights (on vars 18 and 19 in the data, and
+on each card its own source's, 1127–1136). A line is drawn over the parts
 (`Still::lines`), and a still with one is named with it. On the combination book
 (card 4059), handler 200 draws the spread shown, by the book's page (1130): its first
 two arguments are the number of spreads and the first spread's image, the others
@@ -298,6 +308,7 @@ listed in a book, as putting it in ends the game.
 | Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
 | Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
 | Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
+| Selenitic 105–109 and 111 (the receiver's source buttons and the sound after them), 102 (its sigma button), 203 (its `INIT`) | none: the card shown is the source, and the sounds are for later ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)) |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
@@ -337,7 +348,10 @@ elevator room's lever (106, 107, 108) is one button that turns the elevator a st
 the rotation room's speed lever (109, 110, 111) one button that turns the fortress to
 the next direction (`Add`, going round); its brake (112, 113, 114) and the simulator's
 levers (115 to 120) get none
-([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)). Buttons of one
+([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)). On Selenitic the
+receiver's arrows (103, 116, 117 and 104, 116, 117) are one button each that steps the
+angle of the source the card shows a stop up or down (`Add`, going round)
+([puzzles.md](puzzles.md#selenitic-the-sound-receiver)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,

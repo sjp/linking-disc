@@ -325,9 +325,9 @@ countdown's ticks and the bird's song timer.
 | 5 | receiver hatch open | stored, 2 | 0 | scripts | age |
 | 6 | tunnel lights on | stored, 2 | 0 | scripts | age |
 | 7 | maze runner display | computed, 4: entry, exit, no way forward, way forward | 0 | 1100 | — |
-| 8, 18, 19, 27–29 | receiver viewer, arrow and button lights, maze door picture | constant 0 | 0 | — (drawn by handlers) | — |
-| 9–13 | receiver source selected | computed, 2 each | 1, 0, 0, 0, 0 | 1101 | — |
-| 14–17 | receiver angle digits | computed, 10 each | 0 | the selected source's angle (1102–1106) | — |
+| 8, 18, 19, 27–29 | receiver viewer, arrow and button lights, maze door picture | constant 0 | 0 | — (drawn by handlers; on the disc, each receiver card's arrows read 1127–1136) | — |
+| 9–13 | receiver source selected | computed, 2 each | 1, 0, 0, 0, 0 | 1101; on the disc, the card shown | — |
+| 14–17 | receiver angle digits | computed, 10 each | 0 | the selected source's angle (1102–1106); on the disc, each source's card reads its own (1107–1126) | — |
 | 20–24 | sound lock sliders | stored, reads as 1; 10 positions each | 0 | the slider control, handler 114 | age |
 | 25 | maze runner direction | stored, 9: eight directions, or none at the entry and exit | 8 | handler 100 | visit |
 | 26 | receiver sigma pressed | stored, 2 | 0 | handlers 102–109, 203 | card |
@@ -335,8 +335,10 @@ countdown's ticks and the bird's song timer.
 | 31–33 | maze runner forward allowed, exit allowed, away from the entry | computed, 2 | 1, 0, 0 | 1100 and the engine's maze table | — |
 | 102, 103 | red, blue page present | computed, 2 | 1 | the page | — |
 | 1100 | maze runner position | stored, 290 (the entry and exit among them) | 288 (the entry) | handler 100 | visit |
-| 1101 | receiver source | stored, 5 | 0 | handlers 105–109 | age |
-| 1102–1106 | receiver angle per source | stored, 3,600 (tenths of a degree) each; fewer after the redesign | 0 | handlers 103, 104, 117 | age |
+| 1101 | receiver source | stored, 5; not kept on the disc, where the card shown is the source | 0 | handlers 105–109 | card |
+| 1102–1106 | receiver angle per source | stored, 3,600 (tenths of a degree) each; 39 stops on the disc | 0 | handlers 103, 104, 117 | card: the receiver's card and the cards of its other sources |
+| 1107–1126 | receiver angle digits by source, thousands first (not the engine's) | computed, 10 each | 0 | the source's angle | — |
+| 1127–1136 | receiver right and left arrow lights by source (not the engine's) | computed, 3 each: off, lit, lit near | 0 | the source's angle and its emitter | — |
 
 Not catalogued: the receiver's turning direction, speed and blink counter, and the
 sound lock's last note.
@@ -428,8 +430,9 @@ It fits in nine registers (144 bits) with all three of these, and one small savi
    the imager's erase as one armed flag.
 2. **Dials kept only on their card**: the cabin safe's three digits (12 bits, card
    4100 and the close-ups of its dials), the rocket's sliders (30, card 4530 and the close-ups of its sliders), the observatory's date (45, card 4500 and the close-ups of its parts), the
-   sound lock's sliders (20, card 1147), the receiver's source and angles (33, card
-   1245) and Mechanical's code lock wheels (16, card 6267 and the close-ups of its
+   sound lock's sliders (20, card 1147), the receiver's angles (as lowered, 30 bits:
+   39 stops for each of five sources, on card 1245 and the cards of its other sources,
+   the source being the card shown) and Mechanical's code lock wheels (16, card 6267 and the close-ups of its
    wheels) reset to their start when the card is entered, so they share bits with the
    fireplace grid. The player sets a dial again on each visit to it.
 3. **Other ages reset on entry**: the age and visit state of Channelwood, Mechanical,
@@ -466,6 +469,7 @@ Ways to gain more, if needed:
   its state, so the grid needs one bit per button), and it is not the largest part of
   the pool: Selenitic is.
 - Selenitic's receiver card holds 34 of its 57 bits; fewer angle steps shrink the pool.
+  As lowered, its cards hold 30.
 
 Items 2 and 3 are decided: the game keeps them. Item 1 follows the planned redesigns. The register allocation
 ([dvd-limits.md › Registers](dvd-limits.md#registers)) keeps `g0`–`g3` for the program
