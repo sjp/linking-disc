@@ -32,6 +32,7 @@ mod links;
 mod lower;
 mod lower_state;
 mod nav;
+mod observatory;
 mod output;
 mod pages;
 mod rocket;

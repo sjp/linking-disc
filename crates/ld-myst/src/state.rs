@@ -10,6 +10,7 @@ use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
+use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
 use crate::{Card, Kind, Life, Stack, VariableIndex, catalogue, lookup};
@@ -166,6 +167,20 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             mask: 1,
             page: 1,
         }),
+        // The observatory: the digits of the setting, and the viewer's picture.
+        ("myst", 73) => table(&[MONTH], observatory::month),
+        ("myst", 74) => table(&[DAY], observatory::day_tens),
+        ("myst", 75) => table(&[DAY], observatory::day_units),
+        ("myst", 76) => table(&[CENTURY], observatory::year_thousands),
+        ("myst", 77) => table(&[CENTURY], observatory::year_hundreds),
+        ("myst", 78) => table(&[CENTURY, YEARS], observatory::year_tens),
+        ("myst", 79) => table(&[YEARS], observatory::year_units),
+        ("myst", 80) => table(&[HOUR], observatory::hour_tens),
+        ("myst", 81) => table(&[HOUR], observatory::hour_units),
+        ("myst", 82) => table(&[MINUTE], observatory::minute_tens),
+        ("myst", 83) => table(&[MINUTE], observatory::minute_units),
+        ("myst", 88) => table(&[HOUR], observatory::afternoon),
+        ("myst", observatory::VIEWER) => table(&[LIGHTS, VIEW], observatory::viewer),
         // The boiler lit, and fully pressurised.
         ("myst", 305) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 0)),
         ("myst", 307) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 12)),

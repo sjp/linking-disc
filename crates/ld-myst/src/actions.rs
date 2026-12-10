@@ -20,6 +20,7 @@ use crate::imager::{
     DIGIT_HANDLER, ERASE, ERASE_STOP, IMAGER_EXIT, IMAGER_INIT, PLAY, digit_cases, erase_cases,
     play_cases,
 };
+use crate::observatory;
 use crate::rocket;
 use crate::rocket::{
     KEY, LEVER, OPEN_BOOK, PANEL_EXIT, PANEL_INIT, PIANO_INIT, SLIDER, key_buttons,
@@ -292,6 +293,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // nothing.
         ("myst", OPEN_BOOK) => open_book_cases(),
         ("myst", PANEL_INIT | PANEL_EXIT | PIANO_INIT) => Vec::new(),
+        // The observatory's go button: the viewer shows the sky of the date set. The
+        // panel's entry places the sliders and the viewer by the setting, which the
+        // disc keeps on the panel's cards from the date play starts at.
+        ("myst", observatory::GO) => observatory::go_cases(),
+        ("myst", observatory::PANEL_INIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -359,6 +365,11 @@ pub(crate) fn control_buttons(
         ("myst", SLIDER) => slider_buttons(card, variable),
         ("myst", LEVER) => Some(rocket::lever_buttons(card)),
         ("myst", KEY) => Some(key_buttons(card)),
+        // The observatory's sliders and buttons: a step back or on of a part of the
+        // setting on its close-up, the close-up of their column's first part elsewhere.
+        ("myst", handlers) if observatory::is_control(handlers) => {
+            observatory::control_buttons(card, handlers)
+        }
         _ => None,
     }
 }
@@ -391,14 +402,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[101, 102, 200], "library journals"),
     ("myst", &[103, 211], "fireplace grid"),
     ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
-    (
-        "myst",
-        &[
-            129, 130, 131, 132, 133, 134, 135, 136, 137, 170, 171, 172, 173, 174, 175, 176, 177,
-            192, 193, 194, 195, 196, 197, 214,
-        ],
-        "observatory",
-    ),
 ];
 
 /// The puzzle a handler that the lowering does not carry belongs to.

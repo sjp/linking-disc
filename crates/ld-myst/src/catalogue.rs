@@ -5,8 +5,10 @@
 //!
 //! Numbers below [`SYNTHETIC`] are the variable numbers of the data. State the engine
 //! keeps without a variable number gets a synthetic number from [`SYNTHETIC`] up: from
-//! 1000 for state shared by every age ([`GLOBAL`]), from 1100 within an age's table.
-//! An age's table and [`GLOBAL`] together cover every number the age's data names.
+//! 1000 for state shared by every age ([`GLOBAL`]), from 1100 within an age's table,
+//! where a redesign for the remote may also add state of its own and pictures computed
+//! from it. An age's table and [`GLOBAL`] together cover every number the age's data
+//! names.
 
 /// The first synthetic number: state the engine keeps that no variable names.
 pub const SYNTHETIC: u16 = 1000;
@@ -327,14 +329,23 @@ const MYST: &[Variable] = &[
     stored(1123, "rocket slider 3", Card, 36, 35),
     stored(1124, "rocket slider 4", Card, 36, 35),
     stored(1125, "rocket slider 5", Card, 36, 35),
-    stored(1126, "observatory month setting", Age, 12, 0),
-    stored(1127, "observatory day setting", Age, 32, 1),
-    stored(1128, "observatory year setting", Age, 10000, 0),
-    stored(1129, "observatory time setting", Age, 1440, 0),
+    stored(1126, "observatory month setting", Card, 12, 0),
+    stored(1127, "observatory day setting", Card, 32, 1),
+    stored(1128, "observatory year setting", Card, 10000, 0),
+    stored(1129, "observatory time setting", Card, 1440, 0),
     stored(1130, "book page", Card, 150, 0),
     stored(1131, "generator voltage", Age, 100, 0),
     stored(1132, "rocket powered", Progress, 2, 0),
     stored(1133, "rocket sliders at their notes", Card, 32, 0),
+    stored(1134, "observatory year's centuries", Card, 100, 0),
+    stored(1135, "observatory years within the century", Card, 100, 0),
+    stored(1136, "observatory hour", Card, 24, 0),
+    stored(1137, "observatory minute", Card, 60, 0),
+    stored(1138, "observatory sky shown", Card, 4, 0),
+    stored(1139, "observatory parts at the first clue", Card, 7, 0),
+    stored(1140, "observatory parts at the second clue", Card, 7, 1),
+    stored(1141, "observatory parts at the third clue", Card, 7, 0),
+    computed(1142, "observatory viewer picture", 8, 4),
 ];
 
 /// Channelwood (`channel`).
@@ -569,7 +580,12 @@ mod tests {
                 if v.number >= SYNTHETIC {
                     let base = if global { SYNTHETIC } else { SYNTHETIC + 100 };
                     assert!(v.number >= base, "{name} {}: synthetic too low", v.number);
-                    assert!(v.life().is_some() || global, "{name} {}", v.number);
+                    let computed = v.kind == Kind::Computed;
+                    assert!(
+                        v.life().is_some() || global || computed,
+                        "{name} {}",
+                        v.number
+                    );
                 }
             }
         }

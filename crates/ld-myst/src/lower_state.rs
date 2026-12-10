@@ -28,6 +28,7 @@ use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
+use crate::observatory;
 use crate::pages::pages;
 use crate::rocket;
 use crate::safe;
@@ -103,9 +104,10 @@ const BOOK_SPREADS: &[(&str, u16, u16, (i32, i32))] = &[("myst", BOOK_CARD, BOOK
 /// Combination panels whose card shows its controls at rest until the panel's own
 /// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
 /// at its initial value. Mechanical's code lock (6267) would otherwise have a look for
-/// each of its 10,000 combinations. Myst Island's cabin safe and generator have their
-/// close-ups, and draw on each card of them only that card's control (`safe::at_rest`,
-/// `generator::at_rest`).
+/// each of its 10,000 combinations. Myst Island's cabin safe, generator, rocket and
+/// observatory have their close-ups, and draw on each card of them only that card's
+/// control (`safe::at_rest`, `generator::at_rest`, `rocket::at_rest`,
+/// `observatory::at_rest`).
 const AT_REST: &[(&str, u16, &[u16])] = &[("mechan", 6267, &[16, 17, 18, 19])];
 
 /// The line drawn for each value of a variable, if any.
@@ -1230,6 +1232,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         safe::at_rest(card.id),
                         generator::at_rest(card.id),
                         rocket::at_rest(card.id),
+                        observatory::at_rest(card.id),
                     ]
                     .into_iter()
                     .flatten()
@@ -1550,8 +1553,9 @@ struct SceneButton {
 /// Myst Island's cabin safe gets a close-up of each dial, a copy of its card with an
 /// ID of its own (`docs/puzzles.md`, the cabin safe), the dock imager's panel draws
 /// its erase button lit by the step of the erase (`docs/puzzles.md`, the dock imager),
-/// and the generator gets a close-up of each button (`docs/puzzles.md`, the generator
-/// and the circuit breakers).
+/// the generator gets a close-up of each button (`docs/puzzles.md`, the generator
+/// and the circuit breakers), and the observatory's panel a close-up of each part of
+/// its date and time (`docs/puzzles.md`, the observatory).
 ///
 /// Scene IDs are card IDs, with the card zoomed into from in the upper 16 bits for the
 /// copies of a zoomed card; button IDs are the hotspot's position in the card's `RLST`,
@@ -1584,6 +1588,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_buttons.as_ref().unwrap_or(stack);
     let with_sliders = rocket::with_close_ups(stack);
     let stack = with_sliders.as_ref().unwrap_or(stack);
+    let with_parts = observatory::with_close_ups(stack);
+    let stack = with_parts.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,
