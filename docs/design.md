@@ -132,7 +132,8 @@ in: the `Checkpoints`' regions list each age's scenes with its checkpoint. For M
 
 That is **6 symbols** with the check symbol (`K7Q-XMB`): two words, one for each of the
 two registers that accumulate a code as it is entered. The Myst Island disc built
-today has no ages to arrive at and no "reachable" bits yet: 19 bits, 5 symbols.
+today has no ages to arrive at, and of the "reachable" bits Channelwood's (the pilot
+light) and Selenitic's (the rocket powered): 21 bits, 6 symbols.
 
 The codec (state ↔ code) is one Rust module, `ld_compile::savecode`. It is used both
 to generate the code screens and to generate the VM commands that decode an entered

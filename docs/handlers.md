@@ -322,8 +322,8 @@ on var 23 and only turns the fireplace (104) when it is 1.
 | Imager | 4709, 4698, 4670 to 4694 | 109, 117, 118, 199, 208, 312 | var 34 to 36, 45, 51, 310; engine: selection, on, erased flags, erase step | direct for selecting and playing; redesign for erasing (timed second press) |
 | Generator | 4297, 4319 | 120, 210, 307 | var 44, 49, 52 to 65, 96, 97; engine: buttons, voltage | redesign: voltage is a sum of button weights; a random breaker trips |
 | Circuit breakers | 4417, 4424 | 141, 142, 143 | var 93, 94; engine: tripped breaker, voltage | direct: the lever becomes a button with one condition |
-| Rocket piano | 4532 | 157, 161, 162, 205 | engine: power | direct: keys as buttons playing their note when powered |
-| Rocket sliders, lever and Selenitic book | 4530 | 158, 159, 160, 163, 164, 165, 166, 219, 220, 308 | engine: five slider positions; var 105 | redesign: five sliders set by ear, checked against engine notes |
+| Rocket piano | 4532 | 157, 161, 162, 205 | engine: power | redesign: keys as buttons playing their note when powered, in two halves of the keyboard, as a menu holds 36 buttons ([puzzles.md](puzzles.md#myst-island-the-rocket)) |
+| Rocket sliders, lever and Selenitic book | 4530 | 158, 159, 160, 163, 164, 165, 166, 219, 220, 308 | engine: five slider positions; var 105 | redesign: five sliders stepped a note at a time on close-ups of their own, checked against the engine's notes ([puzzles.md](puzzles.md#myst-island-the-rocket)) |
 | Observatory | 4500, 4489, 4490 | 129 to 137, 170 to 177, 192 to 197, 214 | var 71, 73 to 83, 88; engine: date and time, sliders, shown setting | redesign: four sliders and held buttons over a huge range; the view is computed from the date |
 | Green book (Atrus, ending) | 4168 | 221 | var 302 | direct: movies |
 
@@ -335,7 +335,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 - **Myst Island cabin boiler and tree**: replace the hover that strikes the match and the one that lights the pilot with buttons (the match's one-minute burn dropped), turn the held valves into step buttons and the tree's timed rise and fall into one position per press of the tree, keeping the range in which the alcove can be entered ([puzzles.md](puzzles.md#myst-island-the-cabin-boiler-and-the-tree)).
 - **Myst Island imager erase**: replace the timed second press with a fixed confirmation: a first press lights the button, a second erases ([puzzles.md](puzzles.md#myst-island-the-dock-imager)).
 - **Myst Island generator and circuit breakers**: keep the ten buttons as toggles, each pressed on a close-up of its own, and keep the voltage beside them by register arithmetic; replace the random breaker with a fixed choice, the breaker of the pressed button's column; the breaker levers become buttons ([puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers)).
-- **Myst Island rocket sliders**: give each slider a list of note positions stepped with buttons, playing its note; keep the engine's check.
+- **Myst Island rocket sliders**: give each slider its 36 notes, stepped up and down with buttons on a close-up of its own, playing its note; keep the engine's check ([puzzles.md](puzzles.md#myst-island-the-rocket)).
 - **Myst Island observatory**: limit the date and time to step buttons and precompute views for a small set of dates (at least those the game's clues name), or show the setting without a view.
 
 ### Not understood

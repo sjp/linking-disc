@@ -239,9 +239,9 @@ given checkpoints, two of them, and a field kept in part: *Get save code* and *N
 spell the codec's code for the state (`SaveCodes::spell`), under both backends' limits,
 over several titlesets and in program chains of three commands.
 
-**Myst Island.** Its code has 5 symbols; the payload symbols' fields leave one bit
-unused, so 144 screens (32, 32, 32, 16 and 32 for the check symbol) and 5 chains, of
-39, 36, 35, 24 and 59 commands: 149 menus in all (`ld-compile/tests/real_remote.rs`).
+**Myst Island.** Its code has 6 symbols, for 21 bits; the payload symbols' fields
+leave bits unused, so 162 screens and 6 chains, of 39, 36, 35, 6, 44 and 68 commands:
+168 menus in all (`ld-compile/tests/real_remote.rs`).
 
 ### Entering a save code
 
@@ -300,13 +300,14 @@ unchanged. It also checks *Delete* at every position, the error screen's buttons
 the keypad's grid. The loader of that disc takes 60 commands in 3 chains (native
 limits).
 
-**Myst Island.** Its code has 5 symbols: 6 keypads and the error screen, and a loader
-of 123 commands in 6 chains (77 for the checks and the unpacking, 12, 12, 10 and 10 for
-its four restore rules, 2 to enter the library). The ignored test
-`ld-vm/tests/real_enter_code.rs` sets 768 states of progress spread over every value of
-each progress variable, reads the code the pause menu shows, types it on the keypad
+**Myst Island.** Its code has 6 symbols: 7 keypads and the error screen, and a loader
+of 161 commands in 8 chains, of 4, 6, 6, 12, 12, 10, 10 and 101 commands: the checks
+and the unpacking, six restore rules (two of them putting the generator on buttons
+that power the rocket) and the way into the library. The ignored test
+`ld-vm/tests/real_enter_code.rs` sets 1,024 states of progress spread over every value
+of each progress variable, reads the code the pause menu shows, types it on the keypad
 and checks that the loaded progress is what the codec decodes, and the state itself
-whenever a code stands for it (133 of them).
+whenever a code stands for it (185 of them).
 
 ### The pages screens
 
@@ -671,7 +672,8 @@ whose 100 selections and erased recordings, though an area of their own, take th
 check to its bound in about 90 s rather than 55 s (3.6 GB, about the same), and 5,295
 with the generator, whose buttons, voltage and breakers reach the rocket's cards
 (compiling and checking to the bound in about 55 s, 4.7 GB at the peak of the whole
-build). With the clock's
+build), and 6,113 in 8 titlesets with the rocket, whose panel and the close-ups of its
+sliders take 816 of them (about 51 s, 3.6 GB at the peak; 2,552 menus not reached). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs

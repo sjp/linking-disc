@@ -271,6 +271,7 @@ listed in a book, as putting it in ends the game.
 | 202 (the tower map's loop) | none: what it draws is in the map's [looks](#looks) |
 | 109, 117, 118 (the dock imager's digits, play and erase buttons) | as [puzzles.md](puzzles.md#myst-island-the-dock-imager) gives them; 199, 208 and 312, which only stop and start its sequence and movies, none |
 | 120 (the generator's buttons) | as [puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers) gives them, the button named by the variable word of the card's copies; 210 and 307, which only move the needles, none |
+| 158–160, 163–166, 157/161/162 (the rocket's sliders, lever, book and piano keys) | as [puzzles.md](puzzles.md#myst-island-the-rocket) gives them, a slider named by the image switch word of the card's copies; 219, 220 (the scratch value set to 0, above), 308 and 205, which only place the sliders and stop sounds, none |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -414,21 +415,21 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 
 | | Count |
 |---|---:|
-| Cards lowered | 307 |
-| Scenes (with 10 zoom copies) | 317 |
+| Cards lowered | 314 |
+| Scenes (with 10 zoom copies) | 324 |
 | Dead ends left out | 12 (below) |
-| Buttons | 1,199 |
-| … shown under a condition | 179 |
+| Buttons | 1,346 |
+| … shown under a condition | 249 |
 | Most hotspots with buttons on one scene | 31 |
-| Variables | 56 |
-| Scenes with variants | 143 |
-| Variants | 2,969 |
-| Distinct stills | 3,255 |
-| … composited | 2,931 |
+| Variables | 68 |
+| Scenes with variants | 148 |
+| Variants | 3,144 |
+| Distinct stills | 3,430 |
+| … composited | 3,106 |
 | Zip-mode hotspots | 102 |
-| Actions lowered | 94 |
-| … left for puzzles | 128 (fireplace grid 48, rocket piano 36, courtyard boxes and ship 16, observatory 13, library journals 8, rocket sliders and the Selenitic book 7) |
-| … left as links to other ages | 2 |
+| Actions lowered | 166 |
+| … left for puzzles | 85 (fireplace grid 48, courtyard boxes and ship 16, observatory 13, library journals 8) |
+| … left as links to other ages | 8 (the Selenitic book on the rocket's panel and its five close-ups, and two others) |
 | … left as unknown | 0 |
 | Hotspots never enabled | 1 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2) |
 | States with no button | 40 (all on the tree's alcove, 4630, where the way out, var 95, is read apart from the tree's position it is computed from: combinations of the two that the tree cannot give) |
@@ -438,8 +439,10 @@ cabin door (11), the clock bridge (12), the gears (40), the dock vault (41), the
 (70), the observatory lights (71), the tree (72), the pilot light (98), the ending (106),
 the safe's handle (308), the imager's erase button lit (310), the held page and the books (1000–1002), the tower (1100), the
 courtyard boxes (1107), the imager (1108–1110), the clock (1111, 1112), the gears and their weight
-(1113–1116), the gas valve (1118), the breakers (1120), the combination book's page
-(1130) and the scratch value of 12 cards.
+(1113–1116), the gas valve (1118), the generator (1119, 1131), the breakers (1120), the
+rocket's sliders (1121–1125), whether the rocket is powered (1132) and which sliders are
+at their notes (1133), the combination book's page (1130) and the scratch value of the
+cards that keep one.
 
 The dock's marker switch (4143, var 4) is the switch seen in playback: a button
 toggles it and shows the scene again, and the scene has a variant for each value.
@@ -451,7 +454,8 @@ initial value: the ship (4022–4034: the courtyard boxes) and the losing cards 
 books (4739, 4741: the fireplace page). Each puzzle's lowering reaches its cards. The
 matchbox (4103), behind the cabin's safe, is reached since the safe is lowered, with a
 close-up of each dial (41001 to 41003), and the rocket (4528–4539) since the generator
-is, with a close-up of each button (42970 to 42979).
+is, with a close-up of each button (42970 to 42979); the rocket's panel has a close-up
+of each slider (45300 to 45304) and its piano two halves (45320, 45321).
 
 The cards differ from the stateless lowering's 240:
 
@@ -461,8 +465,8 @@ The cards differ from the stateless lowering's 240:
   (4035–4091, 4377), the covers of the red and blue books (4362, 4363, 4370, 4371),
   the tower's keys (4447–4450), the observatory's zoomed views (4490–4498), the dock
   forechamber (4670–4710) and the matchbox (4103).
-- 13 are the close-ups the lowering adds, of the safe's dials and the generator's
-  buttons.
+- 20 are the close-ups the lowering adds, of the safe's dials, the generator's
+  buttons, the rocket's sliders and the halves of its piano.
 - 10 are no longer reached: the ship, above.
 
 Against the [count](#state-variants), the 286 cards have at most 11,396 stills, the
@@ -473,6 +477,7 @@ exactly. The difference, 8,581 stills:
 | Cards | Lowered | Counted | Why |
 |---|---:|---:|---|
 | 4297 (generator) | 159 | 3,072 | the redesign draws the buttons at rest on the generator's card, with the dials (a voltage, and the rocket's dial at 0 or not), and each button on a close-up of its own (42970–42979, 2 stills each) |
+| 4530 (rocket panel) | 181 | 60,466,176 | a combination panel: the redesign draws the sliders at rest on the panel's card, and each slider on a close-up of its own (45300–45304, 36 stills each) |
 | 4378 (tower map) | 160 | 2,560 | the redesign draws only the four buildings the tower's positions are lined up with, and neither the blinking tower nor the label |
 | 4100 (safe) | 2 | 2,000 | the redesign draws the dials at rest on the safe's card, and each on a close-up of its own (41001–41003, 20 stills each with the handle) |
 | 4113 (gears) | 2 | 540 | the gears and the weight are drawn by movies held at a frame, so the card's own images show only whether the gears are open |

@@ -640,6 +640,7 @@ way to Selenitic. The clue is the key plaque the tower rotation shows for the ge
 | 1119, the buttons down | a bit per button, in the order of vars 52 to 61 from bit 0 | game | saved game |
 | 1131, the voltage | 0 to 99, the sum of the weights of the buttons down | game | saved game |
 | 1120, the tripped breaker | 0 none, 1 the one nearest the generator room (var 93), 2 the one nearest the rocket (94) | game | saved game |
+| 1132, the rocket powered | 0, 1: the voltage right and no breaker tripped (not the engine's) | game, kept in save codes | — |
 | 44, 49, 52 to 65, 93, 94, 96, 97 | computed from 1119, 1131 and 1120, as above | — | computed |
 
 The shown voltage, which the engine moves towards the real one, is not kept: the disc
@@ -675,7 +676,9 @@ going past the limit trips a breaker as in the game, and only that breaker's lev
 within the limit, resets it. Each breaker can trip, from either column, so both levers
 are needed in some play, as in the game where either may trip. The rocket's door opens
 at the right power, and the rocket's cards (4528 to 4539) are reached; its sliders and
-piano are their own puzzle. The hum, the clicks and the needles moving are left for
+piano are their own puzzle ([the rocket](#myst-island-the-rocket)). Each button and
+lever also keeps whether the rocket is powered (1132), which the rocket's lever reads
+and save codes keep. The hum, the clicks and the needles moving are left for
 later.
 
 The buttons are in `ld-myst/src/generator.rs`: the buttons as the cases of handler 120
@@ -700,3 +703,102 @@ entered exactly at the combinations of the right voltage with no breaker tripped
 `ld-vm/tests/real_generator.rs` (ignored) plays the same on Myst Island, trips and
 resets each breaker and opens the rocket; it explores every state play reaches in the
 generator room, and checks the rocket's door with every combination and breaker.
+
+## Myst Island: the rocket
+
+**Original.** The rocket's door opens with the right power from the generator
+([the generator](#myst-island-the-generator-and-the-circuit-breakers)). Inside, the
+panel (card 4530) has five sliders (hotspots 0 to 4, controls dragged up and down: handlers
+158, 159 and 160), a lever (hotspot 6, a control pulled down: handlers 163, 165 and
+166) and, above them, the place where the linking book to Selenitic appears (hotspot 5,
+a switch on var 105). Each slider moves along a track of 62 heights, of which the
+engine makes 36 notes, and plays its note while it is dragged, if the rocket has the
+right power; the engine keeps each slider's height for the whole game, and puts a
+slider never moved at the bottom (`INIT` 219) (*likely*). Pulled all the way with the
+right power, the lever plays the five notes in turn and compares each with a note held
+in the engine; if all five match and the book is not out, the book appears and var 105
+becomes 1. A click on the book then plays its fly-by (handler 164, var 105 to 2), and a
+second click links to Selenitic (opcode 40). Entering the panel puts the book away
+(`INIT` 220, var 105 to 0) and leaving it forgets the book (`EXIT` 308) (*likely*). The
+piano (card 4532, reached from card 4529) has 36 keys (hotspots 0 to 35, controls:
+handlers 161, 157 and 162), each playing its note with the right power and changing
+nothing; it is where the player finds the notes the sliders' sounds are matched
+against (*likely*). The puzzle gates the way to Selenitic.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1121 to 1125, the sliders, left to right | the note, 0 (top) to 35 (bottom); 35 at first | the panel's card and the close-ups of its sliders | saved game (the height) |
+| 105, the book | 0 put away, 1 shown, 2 open | the panel's card | engine |
+| 1133, the sliders at their notes | a bit per slider (not the engine's) | as the sliders | — |
+| 1132, the rocket powered | 0, 1: the generator's voltage right with no breaker tripped (not the engine's) | game, kept in save codes | — |
+
+The engine keeps the sliders for the whole game; as decided for dials kept on one
+card, the disc keeps them only while play is on the panel, and sets them back to the
+bottom each time play comes to it. Var 300 (the sliders' image switch) and 301 (the
+keys') read as constants.
+
+**On the disc.** *Redesign.* The engine's notes are held in `ld-myst/src/rocket.rs` as
+plain facts. As decided for combination panels, the panel's card draws the sliders at
+rest, at the bottom, and each slider has a close-up, a copy of the card that draws only
+that slider, at its note: 36 looks each, the knob drawn at the first height, from the top,
+that plays the note. A slider's hotspot, which covers its whole track on the disc, shows its
+close-up on the card or on another close-up; on its own close-up the upper half of
+the track steps the slider a note up and the lower half a note down, stopping at the
+ends. The ways out of a close-up lead back to the panel's card. Close-ups are numbered
+45300 to 45304 after the card and the slider's place from 0. Played together, the five
+notes would make the panel's card read 36⁵ combinations with the lever, far more than
+a card is tried in; so each step also keeps, in var 1133, which sliders are at the
+engine's notes, and the lever reads that one number. On the card and on each close-up
+the lever is a button while the book is put away: with the rocket powered and every
+slider at its note it shows the book; otherwise it shows the card again, as the lever
+springs back. The book's hotspot then opens the book and, open, links to Selenitic, as
+in the game. While the book is out the lever is not shown (pulling it then changes
+nothing); stepping to a close-up puts the book away, as entering the panel does. The
+notes' sounds, the lever's frames and the book's movies are left for later; until
+then the panel looks the same with the book out, and only its button shows it.
+
+The power the lever reads is var 1132, which the generator's buttons and the breakers'
+levers keep beside the voltage: 1 exactly when the voltage is right and no breaker is
+tripped. It is a progress variable, so save codes keep it, as decided ("Saving the
+rocket's power"), as the way to Selenitic: loading a code with it set puts the
+generator's buttons on the first combination, counting the buttons as bits, that gives
+the right voltage (1119, 1131), with no breaker tripped, by the checkpoints' restore
+rules, which give back the game-long state a code stands for. The buttons may then
+differ from how the player left them; the sliders are set again on the next visit to
+the panel, as on any visit. The power adds one bit to Myst Island's code, which now
+has 21 bits and 6 symbols.
+
+The piano's keys are buttons that show the piano again, each to play its note once
+sound comes; they change nothing. Its 36 keys and the card's two ways out are more than
+the 36 buttons a menu holds, so the keyboard is in two halves (the keys left and right
+of its middle, 18 each), each a copy of the piano's card numbered 45320 and 45321 with
+only its own keys; the piano's card shows a button over each half, which shows its
+close-up, and the ways out of a half lead back to the piano.
+
+The panel and its close-ups are in `ld-myst/src/rocket.rs`: the sliders as the
+control's buttons named by the slider's variable, which the disc's copies of the card
+put in the sliders' image switch word, the lever and the keys as the controls'
+buttons, handler 164 as opening the book, the `INIT` and `EXIT` handlers as changing
+nothing, the knob drawn at each note from the slider's track, and the close-ups and
+halves as copies of the cards made before the lowering ([lowering.md ›
+Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/rocket.rs` builds a stack shaped like Myst Island's (the
+generator's buttons, the rocket's door, the rocket, the panel with its five sliders,
+book, lever and handlers, the piano with six keys, and the library, where codes
+arrive; and a way into the rocket without power, which the island does not have), lowers
+it with state, compiles it and plays it by key presses: a slider's hotspot shows its
+close-up, where it steps up and down and stops at both ends, with a look per note; the
+panel's card draws the sliders at rest, and leaving the panel sets them back; without
+power the engine's notes show no book, with power a note off on any slider shows
+none, and the engine's notes show the book, which a click opens; the piano's halves
+each show their keys, which change nothing; and the power follows the generator, and
+a code that keeps it loads the generator on powering buttons. Unit tests in `rocket.rs`
+check the lever over every value of the power, the sliders at their notes and the book,
+that each slider keeps its bit exactly at its note, and the heights the notes are drawn
+at against the engine's notes. `ld-vm/tests/real_rocket.rs` (ignored) plays the same
+on Myst Island: it powers the rocket with the generator, sets the sliders, shows and
+opens the book, and checks a note off either way on each slider, the same notes with
+the power taken away, the piano's halves, and a code that keeps the power.
