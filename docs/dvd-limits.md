@@ -697,8 +697,12 @@ game's state still takes 143 of the 192 bits), and 7,378 with Mechanical's fortr
 rotation, whose speed lever lets the lowering reach the islands at the stairs' foot in
 the other three directions, Mechanical going from 132 scenes to 195, in 273 menus (about 37 s to compile and check, 4.8 GB at the peak of the whole build; 6,154
 menus not reached; play reaches 129 of Mechanical's scenes, not the rotation room nor
-those islands, which it reaches only through the escape from the elevator, not lowered
-yet; the direction is the age's
+those islands, which it reaches only through the escape from the elevator; the
+direction is the age's own state, so the game's state still takes 143 of the 192
+bits), and 7,382 with the escape from the elevator, whose middle button at the top
+waits with the countdown started and rides down, and whose stepping out opens the way
+to the rotation room (about 38 s to compile and check, 4.8 GB at the peak of the whole
+build; 6,073 menus not reached; the elevator's floor and the countdown are the age's
 own state, so the game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
