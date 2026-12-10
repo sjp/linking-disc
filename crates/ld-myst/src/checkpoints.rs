@@ -26,8 +26,10 @@ use ld_ir::{
     SceneId, Variable as IrVariable, VariableId,
 };
 
+use crate::courtyard;
 use crate::generator;
 use crate::state::{BLUE_PAGES, BOOKS_GONE as GOOD_ENDING, ENDING, RED_PAGES};
+use crate::tower::SHIP_AFLOAT;
 
 /// The age pages: a red and a blue one for the library and each of four ages.
 const AGE_PAGES: u32 = 10;
@@ -116,8 +118,8 @@ const COMPLETE: u16 = 1 << 6;
 /// a region of the age's scenes, and the progress variables. A book keeps only its
 /// five age pages: loading a code gives back the "complete" bit when all five are in,
 /// and the fireplace page with the good ending. Loading a code with the rocket powered
-/// puts Myst Island's generator on buttons that power it. `None` if no arrival card has
-/// a scene.
+/// puts Myst Island's generator on buttons that power it, and one with the ship afloat
+/// opens the courtyard boxes that raise it. `None` if no arrival card has a scene.
 pub(crate) fn checkpoints(
     ages: &[(&str, BTreeSet<SceneId>)],
     variables: &[IrVariable],
@@ -202,6 +204,16 @@ pub(crate) fn checkpoints(
                 });
             }
         }
+    }
+    // The courtyard boxes, which the code does not keep, when it keeps the ship afloat.
+    if let (Some(afloat), Some(variable)) = (has(SHIP_AFLOAT), game(courtyard::OPEN)) {
+        restore.push(Restore {
+            when: Condition::equals(afloat, 1),
+            effect: Effect::Set {
+                variable,
+                value: courtyard::ANSWER,
+            },
+        });
     }
     Some(IrCheckpoints {
         scenes: arrivals,
@@ -295,6 +307,26 @@ mod tests {
                 set(generator::DOWN, generator::powering_buttons()),
                 set(generator::VOLTAGE, generator::RIGHT_VOLTAGE),
             ]
+        );
+    }
+
+    #[test]
+    fn a_code_with_the_ship_afloat_opens_the_boxes_that_raise_it() {
+        let scenes: BTreeSet<SceneId> = [SceneId(4396)].into();
+        let variables = [
+            variable(SHIP_AFLOAT, 2, IrLife::Progress),
+            variable(courtyard::OPEN, 256, IrLife::Game),
+        ];
+        let c = checkpoints(&[("myst", scenes)], &variables).unwrap();
+        assert_eq!(
+            c.restore,
+            [Restore {
+                when: Condition::equals(VariableId(SHIP_AFLOAT.into()), 1),
+                effect: Effect::Set {
+                    variable: VariableId(courtyard::OPEN.into()),
+                    value: courtyard::ANSWER,
+                },
+            }]
         );
     }
 }

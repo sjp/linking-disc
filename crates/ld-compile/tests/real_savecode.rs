@@ -1,7 +1,8 @@
 //! The save codes of Myst Island's lowering with state, from the archive extracted from
 //! the real source disc: prints the layout and checks that every checkpoint state of
 //! the pages, the hand, the ending, the ship, the gears, the pilot light and the
-//! rocket's power comes back from its code, the power with the generator set to give it.
+//! rocket's power comes back from its code, the power with the generator set to give it
+//! and the ship afloat with the courtyard boxes open that raise it.
 //! The archive is not in the repository, so the test is ignored by default; run it
 //! with `cargo test -p ld-compile --test real_savecode -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -30,6 +31,8 @@ fn myst_archive() -> Option<PathBuf> {
 /// The generator's buttons that give the rocket the right power, the first such
 /// combination counting the buttons as bits.
 const POWERING: u16 = 0b1011_1110;
+/// The courtyard boxes open that raise the ship, a bit each of boxes 26 to 33.
+const BOXES_RAISING: u16 = 0b0011_0010;
 
 #[test]
 #[ignore = "needs the archives extracted from the real source disc in work/"]
@@ -96,12 +99,15 @@ fn myst_island_checkpoints_round_trip() {
                         assert_eq!(loaded.values[v], *value, "{v} in {code}");
                     }
                     // The rest of the game at its start, but for the generator, which
-                    // a code with the rocket powered puts on buttons that power it.
+                    // a code with the rocket powered puts on buttons that power it, and
+                    // the courtyard boxes, which one with the ship afloat opens.
                     let powered = flags >> 3 == 1;
+                    let afloat = flags & 1 == 1;
                     for v in &disc.variables {
                         let expected = match v.id.0 {
                             1119 if powered => POWERING,
                             1131 if powered => 59,
+                            1107 if afloat => BOXES_RAISING,
                             _ => v.initial,
                         };
                         if v.life != Life::Progress {
