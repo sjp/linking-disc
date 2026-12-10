@@ -20,6 +20,7 @@ use crate::actions::{
 };
 use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
+use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers};
 use crate::imager;
 use crate::links::link_target;
@@ -101,8 +102,9 @@ const BOOK_SPREADS: &[(&str, u16, u16, (i32, i32))] = &[("myst", BOOK_CARD, BOOK
 /// Combination panels whose card shows its controls at rest until the panel's own
 /// close-ups are lowered, by archive and card: the numbers of the controls, each drawn
 /// at its initial value. Mechanical's code lock (6267) would otherwise have a look for
-/// each of its 10,000 combinations. Myst Island's cabin safe has its close-ups, and
-/// draws on each card of it only that card's dial (`safe::at_rest`).
+/// each of its 10,000 combinations. Myst Island's cabin safe and generator have their
+/// close-ups, and draw on each card of them only that card's control (`safe::at_rest`,
+/// `generator::at_rest`).
 const AT_REST: &[(&str, u16, &[u16])] = &[("mechan", 6267, &[16, 17, 18, 19])];
 
 /// The line drawn for each value of a variable, if any.
@@ -753,7 +755,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     fn control_buttons(&self, kind: u16, action: &HotspotAction) -> Option<Vec<ControlButton>> {
         match action {
             HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
-                control_buttons(&self.stack.name, control_handlers(rest)?)
+                control_buttons(&self.stack.name, control_handlers(rest)?, *rest.first()?)
             }
             HotspotAction::Words(words) if kind == HOVER_KIND => {
                 hover_buttons(&self.stack.name, words.as_slice().try_into().ok()?)
@@ -1167,7 +1169,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 .iter()
                 .any(|r| r.0 == stack && r.1 == card.id && r.2.contains(&number))
                 || (stack == "myst"
-                    && safe::at_rest(card.id).is_some_and(|dials| dials.contains(&number)));
+                    && [safe::at_rest(card.id), generator::at_rest(card.id)]
+                        .into_iter()
+                        .flatten()
+                        .any(|drawn| drawn.contains(&number)));
             if let crate::state::Source::Fixed(value) = read.source {
                 place_values.push(None);
                 fixed.push(value);
@@ -1477,8 +1482,10 @@ struct SceneButton {
 /// read.
 ///
 /// Myst Island's cabin safe gets a close-up of each dial, a copy of its card with an
-/// ID of its own (`docs/puzzles.md`, the cabin safe), and the dock imager's panel draws
-/// its erase button lit by the step of the erase (`docs/puzzles.md`, the dock imager).
+/// ID of its own (`docs/puzzles.md`, the cabin safe), the dock imager's panel draws
+/// its erase button lit by the step of the erase (`docs/puzzles.md`, the dock imager),
+/// and the generator gets a close-up of each button (`docs/puzzles.md`, the generator
+/// and the circuit breakers).
 ///
 /// Scene IDs are card IDs, with the card zoomed into from in the upper 16 bits for the
 /// copies of a zoomed card; button IDs are the hotspot's position in the card's `RLST`,
@@ -1507,6 +1514,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_close_ups.as_ref().unwrap_or(stack);
     let with_erase_light = imager::with_erase_light(stack);
     let stack = with_erase_light.as_ref().unwrap_or(stack);
+    let with_buttons = generator::with_close_ups(stack);
+    let stack = with_buttons.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

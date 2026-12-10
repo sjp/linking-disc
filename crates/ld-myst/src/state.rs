@@ -8,6 +8,7 @@ use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariab
 
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
+use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
@@ -76,6 +77,8 @@ pub(crate) enum Formula {
     /// 1 while a page is in its place: the books are not gone, the page is not in its
     /// book (`mask` of `book`) and not held (`page`).
     PagePresent { book: u16, mask: u16, page: u16 },
+    /// 1 while a bit (`mask`) of a stored value that holds a set of flags is set.
+    Bit { source: u16, mask: u16 },
     /// A courtyard box: 0 while the card's scratch value is 0 (the box not shown),
     /// else 1 shut or 2 open, by the box's bit of the boxes' state.
     CourtyardBox { mask: u16 },
@@ -129,9 +132,22 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("myst", 36) => table(&[SELECTION], imager::right_digit),
         ("myst", 45) => table(&[SELECTION, ON, ERASED], imager::showing_water),
         ("myst", 51) => table(&[SELECTION, ERASED], imager::picture_var),
-        // The breakers.
-        ("myst", 93) => table(&[1120], |s| u16::from(s[0] == 1)),
-        ("myst", 94) => table(&[1120], |s| u16::from(s[0] == 2)),
+        // The generator: the rocket's power, the generator running, its buttons, the
+        // voltage's dial and the rocket's, and the breakers.
+        ("myst", 44) => table(&[VOLTAGE, TRIPPED], generator::rocket_power),
+        ("myst", 49) => table(&[VOLTAGE], generator::running),
+        ("myst", n @ 52..=61) => Some(Formula::Bit {
+            source: DOWN,
+            mask: 1 << (n - 52),
+        }),
+        ("myst", 62) => table(&[VOLTAGE], generator::tens),
+        ("myst", 63) => table(&[VOLTAGE], generator::units),
+        ("myst", 64) => table(&[VOLTAGE, TRIPPED], generator::rocket_tens),
+        ("myst", 65) => table(&[VOLTAGE, TRIPPED], generator::rocket_units),
+        ("myst", 96) => table(&[VOLTAGE], generator::needle),
+        ("myst", 97) => table(&[VOLTAGE, TRIPPED], generator::rocket_needle),
+        ("myst", 93) => table(&[TRIPPED], |s| u16::from(s[0] == 1)),
+        ("myst", 94) => table(&[TRIPPED], |s| u16::from(s[0] == 2)),
         // The way out of the tree, by its position.
         ("myst", 95) => table(&[72], |s| match s[0] {
             0 => 0,
@@ -469,6 +485,7 @@ impl<'a> StateModel<'a> {
                     let sources: Vec<u16> = match f {
                         Formula::Table { sources, .. } => sources.to_vec(),
                         Formula::PagePresent { book, .. } => vec![ENDING, book, HELD_PAGE],
+                        Formula::Bit { source, .. } => vec![source],
                         Formula::CourtyardBox { .. } => vec![SCRATCH, COURTYARD_BOXES],
                     };
                     for source in sources {
@@ -565,6 +582,19 @@ impl<'a> StateModel<'a> {
                         at[k] = 0;
                     }
                 }
+            }
+            Source::Computed(Formula::Bit { source, mask }) => {
+                let set_bit = Tri::When(Condition::AnyBits {
+                    variable: self.id(None, source),
+                    mask,
+                });
+                Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
+                    if v == 1 {
+                        set_bit.clone()
+                    } else {
+                        set_bit.clone().not()
+                    }
+                }))
             }
             Source::Computed(Formula::PagePresent { book, mask, page }) => {
                 let ending = self.id(None, ENDING);
@@ -671,6 +701,7 @@ impl<'a> StateModel<'a> {
             Source::Computed(Formula::Table { sources, .. }) => {
                 sources.iter().map(|&n| self.id(None, n)).collect()
             }
+            Source::Computed(Formula::Bit { source, .. }) => vec![self.id(None, source)],
             Source::Computed(Formula::PagePresent { book, .. }) => vec![
                 self.id(None, ENDING),
                 self.id(None, book),
@@ -696,6 +727,9 @@ impl StateModel<'_> {
             Source::Computed(Formula::Table { sources, eval }) => {
                 let values: Vec<u16> = sources.iter().map(|&n| value(self.id(None, n))).collect();
                 Some(eval(&values))
+            }
+            Source::Computed(Formula::Bit { source, mask }) => {
+                Some(u16::from(value(self.id(None, source)) & mask != 0))
             }
             _ => None,
         }

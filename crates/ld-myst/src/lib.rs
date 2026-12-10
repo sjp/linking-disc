@@ -25,6 +25,7 @@ mod catalogue;
 mod checkpoints;
 mod clock;
 mod error;
+mod generator;
 mod handlers;
 mod imager;
 mod links;

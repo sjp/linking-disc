@@ -13,6 +13,9 @@ use crate::clock::{
     MINUTE_WHEEL, RESET_LEVER, RIGHT_LEVER, TOP_GEAR, clock_button_cases, lever_buttons,
     reset_buttons, wheel_buttons,
 };
+use crate::generator::{
+    BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
+};
 use crate::imager::{
     DIGIT_HANDLER, ERASE, ERASE_STOP, IMAGER_EXIT, IMAGER_INIT, PLAY, digit_cases, erase_cases,
     play_cases,
@@ -273,6 +276,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("myst", PLAY) => play_cases(),
         ("myst", ERASE) => erase_cases(),
         ("myst", ERASE_STOP | IMAGER_INIT | IMAGER_EXIT) => Vec::new(),
+        // A generator button, named by the variable word of the disc's copy of the
+        // card: down or up, and a breaker tripped past the limit. The card's entry and
+        // exit only move the needles towards the voltage, which the disc shows as it is.
+        ("myst", BUTTON_HANDLER) => button_cases(entry.var)?,
+        ("myst", ROOM_INIT | ROOM_EXIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -300,8 +308,12 @@ pub(crate) struct ControlButton {
 
 /// The buttons of a control (a hotspot of kinds 10 to 12, which the game drives with
 /// the mouse held) that the lowering carries to the disc, by its mouse-down, drag and
-/// mouse-up handlers, `None` for any other control.
-pub(crate) fn control_buttons(stack: &str, handlers: [u16; 3]) -> Option<Vec<ControlButton>> {
+/// mouse-up handlers and the variable of its image list, `None` for any other control.
+pub(crate) fn control_buttons(
+    stack: &str,
+    handlers: [u16; 3],
+    variable: u16,
+) -> Option<Vec<ControlButton>> {
     match (stack, handlers) {
         // The tower on the library's map: steps to the next position.
         ("myst", MAP_CONTROL) => Some(vec![ControlButton {
@@ -326,6 +338,8 @@ pub(crate) fn control_buttons(stack: &str, handlers: [u16; 3]) -> Option<Vec<Con
         ("myst", RELEASE) => Some(release_buttons()),
         // The cabin safe's handle: opens the safe at the combination.
         ("myst", HANDLE) => Some(handle_buttons()),
+        // A circuit breaker's lever, named by its variable: resets its breaker.
+        ("myst", BREAKER_LEVER) => breaker_buttons(variable),
         _ => None,
     }
 }
@@ -358,7 +372,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[101, 102, 200], "library journals"),
     ("myst", &[103, 211], "fireplace grid"),
     ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
-    ("myst", &[120, 210, 307], "generator"),
     (
         "myst",
         &[
@@ -367,7 +380,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
         ],
         "observatory",
     ),
-    ("myst", &[141, 142, 143], "circuit breakers"),
     ("myst", &[157, 161, 162, 205], "rocket piano"),
     (
         "myst",
