@@ -27,6 +27,7 @@ mod clock;
 mod courtyard;
 mod elevator;
 mod error;
+mod fortress;
 mod generator;
 mod handlers;
 mod imager;

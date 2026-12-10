@@ -15,6 +15,7 @@ use crate::clock::{
 };
 use crate::courtyard;
 use crate::elevator;
+use crate::fortress;
 use crate::generator::{
     BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
 };
@@ -317,6 +318,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Mechanical's elevator room's entry only puts the cog at rest, where the disc
         // always shows it.
         ("mechan", elevator::ROOM_INIT) => Vec::new(),
+        // The fortress's rotation room's entry shows the gears and runs the levers,
+        // which the disc does with the speed lever's button; the simulator's entries
+        // play its start-up and run its hologram, which keeps nothing.
+        ("mechan", fortress::ROOM_INIT) => Vec::new(),
+        ("mechan", n) if fortress::SIMULATOR_INIT.contains(&n) => Vec::new(),
         _ => return None,
     })
 }
@@ -393,6 +399,11 @@ pub(crate) fn control_buttons(
         ("channel", [_, drag, _]) if water::DEAD_LEVER_DRAGS.contains(&drag) => Some(Vec::new()),
         // Mechanical's elevator rotation lever: the elevator turns one step.
         ("mechan", elevator::LEVER) => Some(elevator::lever_buttons()),
+        // The fortress's speed lever: the fortress turns to the next direction. Its
+        // brake, and the simulator's levers, which keep nothing: nothing.
+        ("mechan", fortress::SPEED_LEVER) => Some(fortress::speed_lever_buttons()),
+        ("mechan", fortress::BRAKE) => Some(Vec::new()),
+        ("mechan", handlers) if fortress::SIMULATOR_LEVERS.contains(&handlers) => Some(Vec::new()),
         _ => None,
     }
 }

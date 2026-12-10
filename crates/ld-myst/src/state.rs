@@ -10,6 +10,7 @@ use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
 use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
 use crate::elevator::{self, ROTATION};
+use crate::fortress::{self, DIRECTION};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
@@ -203,6 +204,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         }
         // Mechanical's elevator door: open at one step of the elevator's rotation.
         ("mechan", 7) => table(&[ROTATION], elevator::door_open),
+        // Mechanical's doorways: the big cog shows at one direction of the fortress.
+        ("mechan", 6) => table(&[DIRECTION], fortress::cog_shown),
         _ => None,
     }
 }
