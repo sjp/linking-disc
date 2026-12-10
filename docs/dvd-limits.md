@@ -649,7 +649,9 @@ if the finding is no area's doing), and leaves it whole in later rounds, so a pu
 that does not fit costs states rather than failing the build.
 
 On the real disc, three areas are found (the island's puzzles lowered so far: the
-courtyard boxes, 8 scenes, the dock imager, 7, and the breakers, 2; the cabin's boiler and the tree are
+courtyard boxes, 8 scenes, the dock imager, 7, and the breakers, 2, which with the
+generator lowered take in its card, its close-ups and the rocket's door, 14 scenes
+that play cannot set from one another, so the area is likely kept whole; the cabin's boiler and the tree are
 not one, as save codes keep the pilot light and so share the valve and the tree with
 the island's state), and six groups of scenes with state of their own are regions, among
 them the combination book. The areas do not change the states visited yet, as play
@@ -664,9 +666,12 @@ bridge takes the check past its bound: with the clock's wheels and button lowere
 stops at 10 million states (about 65 s to compile and check, and 3.5 GB, in a release
 build), so the build warns, prunes nothing and keeps all its menus: 4,368, and 4,714 in 6
 titlesets once the cabin's boiler and the tree are lowered too (the check then takes
-about the same time and memory), 4,792 with the cabin safe, and 5,041 with the dock imager,
+about the same time and memory), 4,792 with the cabin safe, 5,041 with the dock imager,
 whose 100 selections and erased recordings, though an area of their own, take the
-check to its bound in about 90 s rather than 55 s (3.6 GB, about the same). With the clock's
+check to its bound in about 90 s rather than 55 s (3.6 GB, about the same), and 5,295
+with the generator, whose buttons, voltage and breakers reach the rocket's cards
+(compiling and checking to the bound in about 55 s, 4.7 GB at the peak of the whole
+build). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
