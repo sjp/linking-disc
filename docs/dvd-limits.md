@@ -657,13 +657,15 @@ round in a release build instead of 69 s, and 1.2 GB instead of 2.9 GB. What sti
 grows as a product is the island's state that save codes or the pages screen keep, with
 the marker switches read with it at the dock's vault: 17 variables, with which every
 island scene is explored (20,480 states each). Play that can raise the clock tower's
-bridge takes the check past its bound. With the clock's time held fixed and the bridge
-raised from the start, island scenes pass 120,000 states each and the check stops at a
-bound of 18 million states (7 GB) without finishing: the eighth marker switch, behind
-the bridge, doubles the group, and the gears, the stairs to Mechanical and its pages
-follow. The time itself cannot be an area: it is shown on five cards across the island
-and on the bridge with that switch, none of which can set it, so it joins the group
-too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
+bridge takes the check past its bound: with the clock's wheels and button lowered, it
+stops at 10 million states (about 65 s to compile and check, and 3.5 GB, in a release
+build), so the build warns, prunes nothing and keeps all 4,368 menus. With the clock's
+time held fixed and the bridge raised from the start, island scenes pass 120,000 states
+each and the check stops at a bound of 18 million states (7 GB) without finishing: the
+eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
+to Mechanical and its pages follow. The time itself cannot be an area: it is shown on
+five cards across the island and on the bridge with that switch, none of which can set
+it, so it joins the group too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
 
 ### Pruning the menus no play reaches
 
