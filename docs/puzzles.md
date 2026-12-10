@@ -600,3 +600,103 @@ erased recording no longer turns on; and in every state play reaches, every sele
 is set, every picture played, and a recording erased only by the second press of the
 erase button at its selection. `ld-vm/tests/real_imager.rs` (ignored) plays the same on
 Myst Island and explores every state play reaches in the forechamber.
+
+## Myst Island: the generator and the circuit breakers
+
+**Original.** The generator room (card 4297, reached from card 4319) has ten buttons in
+two columns of five (hotspots 0 to 4 the left column, top to bottom, 5 to 9 the right),
+each an image switch drawn by its own variable (52 to 61) whose one branch plays a
+click and calls handler 120. The engine finds the button by that variable and toggles
+it: down, it adds the button's weight to the generator's voltage; up, it takes it off,
+starting or stopping the generator's hum at the first and the last (*likely*). Each
+button has its own weight, held in the engine. If after a press the voltage is past a
+limit, also held in the engine, one of the two circuit breakers trips, chosen at
+random, at every such press, up or down (*likely*). The card shows two dials: the
+voltage, as two digits (vars 62, 63) and a needle (96), and the voltage that reaches
+the rocket, the same but nothing past the limit or with a breaker tripped (64, 65, 97)
+(*likely*). The card's `INIT` handler 210 moves the shown voltage towards the real one a
+step at a time, redrawing the needles, and its `EXIT` handler 307 puts it there, so the
+dials are right on the way back (*likely*). Var 49 (the generator running, for the
+hum on cards 4297 and 4319) is the voltage not 0.
+
+The breakers stand on the way from the generator room to the rocket, one near each
+(cards 4417 and 4424). Each has a lever (hotspot 0, a control dragged down with the
+mouse: handlers 141, 142, 143) and is drawn tripped or not by var 93 or 94 (hotspot 2).
+Thrown all the way, a lever resets its breaker if it is the tripped one and the voltage
+is back within the limit; otherwise it plays a failure sound and changes nothing
+(*likely*). The rocket's power, var 44, is none while a breaker is tripped or there is
+no voltage, the right power at one voltage held in the engine, and the wrong power at
+any other (*likely*). The rocket's door (card 4537, hotspot 1, a switch on var 44) opens
+only with the right power, enabling the way in (hotspot 0, to card 4528) (*observed*);
+inside, the rocket's sliders, lever and piano need the right power too
+([handlers.md](handlers.md), handlers 157 to 166). The puzzle gates the rocket and the
+way to Selenitic. The clue is the key plaque the tower rotation shows for the generator
+([the tower rotation](#myst-island-the-tower-rotation)).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1119, the buttons down | a bit per button, in the order of vars 52 to 61 from bit 0 | game | saved game |
+| 1131, the voltage | 0 to 99, the sum of the weights of the buttons down | game | saved game |
+| 1120, the tripped breaker | 0 none, 1 the one nearest the generator room (var 93), 2 the one nearest the rocket (94) | game | saved game |
+| 44, 49, 52 to 65, 93, 94, 96, 97 | computed from 1119, 1131 and 1120, as above | — | computed |
+
+The shown voltage, which the engine moves towards the real one, is not kept: the disc
+shows the voltage itself.
+
+**On the disc.** *Redesign.* The buttons and their weights, the limit and the right
+voltage are the engine's, held in `ld-myst/src/generator.rs` as plain facts. Each
+button toggles as in the game, and the voltage is kept beside the buttons, as the
+engine keeps it, so that the dials and the power read one number rather than the ten
+buttons. The random breaker becomes a fixed choice: the breaker that trips is that of
+the column of the button pressed, the left column's the breaker nearest the generator
+room, the right column's the one nearest the rocket, at every press that leaves the
+voltage past the limit, as in the game. Each lever is a button, shown only while it
+can reset its breaker: with that breaker tripped and the voltage within the limit. The
+failure sound of a lever thrown in vain is left for later.
+
+Drawn together, the ten buttons and the dials would give the generator's card a still
+for each combination of the buttons and the breaker (1,732), and a card that
+pressed every button would read all ten with the voltage, more combinations than a
+scene is tried in. Instead, as decided for combination panels, the generator's card
+draws the buttons at rest (up) and the dials as they are, a look for each voltage, and
+for each voltage within the limit with a breaker tripped (the rocket's dial at 0): 159
+looks. Each button has a close-up, a copy of the card that draws only that button, the
+others and the dials at rest, numbered 42970 to 42979 after the card and the button's
+place from 0. A button's hotspot shows its close-up, on the card or on another
+close-up; on its own close-up it presses the button, which goes down or up and stays
+in view. The ways out of a close-up lead back to the generator's card, to read the
+dials. The generator's card and its close-ups come to 236 menus on the real disc.
+
+The voltage is what the game's buttons give, and the rocket has the right power at
+exactly the combinations the game gives it, 19 of the 1,024, with no breaker tripped;
+going past the limit trips a breaker as in the game, and only that breaker's lever,
+within the limit, resets it. Each breaker can trip, from either column, so both levers
+are needed in some play, as in the game where either may trip. The rocket's door opens
+at the right power, and the rocket's cards (4528 to 4539) are reached; its sliders and
+piano are their own puzzle. The hum, the clicks and the needles moving are left for
+later.
+
+The buttons are in `ld-myst/src/generator.rs`: the buttons as the cases of handler 120
+in the card's copies, which name the button in the handler's variable word (the
+engine finds it by the hotspot's image switch), the levers as the control's buttons
+named by their variable, the card's `INIT` and `EXIT` handlers as changing nothing, the
+computed variables as formulas over 1119 (each button a bit), 1131 and 1120, and the
+close-ups as copies of the card made before the lowering
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/generator.rs` builds a stack shaped like Myst Island's (the way
+outside, the generator with its buttons, dials, needles and handlers, the two breakers
+with their levers, the rocket's door on var 44 and the rocket), lowers it with state,
+compiles it and plays it by key presses: a button's hotspot shows its close-up, where
+it goes down and up and the voltage follows, and the way out goes back to the
+generator's card, which has a look per voltage and breaker; past the limit the breaker
+of the pressed button's column trips, at each press, and neither lever does anything
+until the voltage is within the limit, when only the tripped breaker's resets it, at
+each breaker; the rocket opens only at the right voltage; and in every state play
+reaches, every combination of the buttons is set, with its voltage, and the rocket is
+entered exactly at the combinations of the right voltage with no breaker tripped.
+`ld-vm/tests/real_generator.rs` (ignored) plays the same on Myst Island, trips and
+resets each breaker and opens the rocket; it explores every state play reaches in the
+generator room, and checks the rocket's door with every combination and breaker.
