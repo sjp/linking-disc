@@ -1,16 +1,15 @@
 //! The cabin's boiler and the tree elevator of Myst Island, from the archive extracted
-//! from the real source disc, lowered with state, compiled and played by `ld-vm`: a
-//! match from the safe lights the pilot, the boiler's valve raises the tree a position
-//! per press of its picture, the alcove is entered at the island's level and taken down
-//! to the chamber under the tree and its book room, the valve there brings it back up,
-//! and the pressure release takes it down from the top to the island; and in every
-//! state play reaches around the cabin and the tree, the alcove is entered only with the
-//! pilot lit and at the levels the game allows, save codes keep the pilot, the tree moves as time moves it in the
-//! game, and every position is reached. The matches are in the cabin's safe, whose
-//! combination is not lowered yet, so the test opens the safe's handle straight onto
-//! the matches before lowering. The keys are found by walking and by the buttons'
-//! hotspots, not written down. The archive is not in the repository, so the test is
-//! ignored by default; run it with
+//! from the real source disc, lowered with state, compiled and played by `ld-vm`: the
+//! safe is opened at its combination, a match from it lights the pilot, the boiler's
+//! valve raises the tree a position per press of its picture, the alcove is entered at
+//! the island's level and taken down to the chamber under the tree and its book room,
+//! where the book to Channelwood is, the valve there brings it back up, and the pressure
+//! release takes it down from the top to the island; and in every state play reaches
+//! around the cabin and the tree from the opened safe, the alcove is entered only with
+//! the pilot lit and at the levels the game allows, save codes keep the pilot, the tree
+//! moves as time moves it in the game, and every position is reached. The keys are
+//! found by walking and by the buttons' hotspots, not written down. The archive is not
+//! in the repository, so the test is ignored by default; run it with
 //! `cargo test -p ld-vm --test real_tree -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
 
@@ -25,7 +24,7 @@ use common::Player;
 use ld_cache::fs::sorted_dir_entries;
 use ld_compile::Limits;
 use ld_ir::SceneId;
-use ld_mohawk::{Action, Archive};
+use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack_with_state, start_card};
 use ld_vm::Key;
 
@@ -54,10 +53,10 @@ const TREE_TOP: u16 = 12;
 /// The tree with its alcove at the island's level, where the release stops it.
 const ISLAND: u16 = 4;
 
-/// The cards: the safe and the matches in it, the boiler, the tree from the island,
+/// The cards: the matches in the safe, the boiler, the tree from the island,
 /// the alcove, the view from it up high, the chamber under the tree, the valve there,
-/// the book room, and the way out of the alcove onto the island.
-const SAFE: u16 = 4100;
+/// the book room and the book to Channelwood in it, and the way out of the alcove onto
+/// the island.
 const MATCHES: SceneId = SceneId(4103);
 const BOILER: SceneId = SceneId(4098);
 const TREE_OUTSIDE: SceneId = SceneId(4601);
@@ -66,13 +65,13 @@ const LOOKOUT: SceneId = SceneId(4632);
 const CHAMBER: SceneId = SceneId(4641);
 const BASEMENT: SceneId = SceneId(4642);
 const BOOK_ROOM: SceneId = SceneId(4647);
+const BOOK: SceneId = SceneId(4649);
 const ISLAND_SIDE: SceneId = SceneId(4628);
 
-/// The hotspots: the safe's handle; the side of the matchbox and the match; the pilot
+/// The hotspots: the side of the matchbox and the match; the pilot
 /// and the boiler's wheels; the way into the alcove and the tree's picture from the
 /// island; the release, the lookout, the way out and the tree's picture in the alcove;
 /// the basement's wheels, way into the alcove and tree's picture.
-const HANDLE: usize = 0;
 const STRIKE: u32 = 2;
 const TAKE_MATCH: u32 = 4;
 const PILOT_HOTSPOT: u32 = 2;
@@ -89,20 +88,14 @@ const BASEMENT_OPEN_WHEEL: u32 = 2;
 const BASEMENT_INTO_ALCOVE: u32 = 3;
 const BASEMENT_TREE: u32 = 7;
 
-/// Myst Island, with the safe's handle opening onto the matches, lowered with state,
-/// compiled and started, or `None` without the archive.
+/// Myst Island lowered with state, compiled and started, or `None` without the archive.
 fn player() -> Option<Player> {
     let Some(path) = myst_archive() else {
         eprintln!("skipped: no extracted myst.dat under work/extract");
         return None;
     };
     let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
-    let mut stack = Stack::read("myst", &mut archive).unwrap();
-    let handle = &mut stack.cards.get_mut(&SAFE).unwrap().hotspots[HANDLE];
-    handle.record.kind = 0;
-    handle.record.destination = u16::try_from(MATCHES.0).unwrap();
-    handle.record.payload.clear();
-    handle.action = Ok(Action::None);
+    let stack = Stack::read("myst", &mut archive).unwrap();
     let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
     let lowering = lower_stack_with_state(&stack, &graph, &mut archive).unwrap();
     // Some scenes have more menus than a titleset holds until the menus no play
@@ -132,7 +125,7 @@ impl Player {
         self.value(TREE)
     }
 
-    /// Takes a match from the safe, strikes it and lights the pilot with it.
+    /// Opens the safe, takes a match from it, strikes it and lights the pilot with it.
     fn light_pilot(&mut self) {
         self.walk_to(MATCHES);
         self.use_hotspot(TAKE_MATCH);
@@ -198,7 +191,8 @@ fn the_tree_takes_the_player_to_the_book_room_and_back() {
     p.use_hotspot(WAY_OUT);
     assert_eq!(p.scene(), CHAMBER);
     p.walk_to(BOOK_ROOM);
-    println!("to the book room: {} keys", p.keys.len());
+    p.walk_to(BOOK);
+    println!("from the safe to Channelwood's book: {} keys", p.keys.len());
     // The valve under the tree brings it back up to the island.
     p.walk_to(BASEMENT);
     p.set_valve(BASEMENT_SHUT_WHEEL, BASEMENT_OPEN_WHEEL, VALVE_OPEN);
@@ -226,8 +220,8 @@ fn the_alcove_needs_the_pilot_and_every_position_is_reached() {
     let Some(mut p) = player() else {
         return;
     };
-    p.walk_to(BOILER);
-    // The cabin, the walk to the tree, and the tree's cards.
+    // From the opened safe: the cabin, the walk to the tree, and the tree's cards.
+    p.walk_to(MATCHES);
     let around = |s: SceneId| {
         let id = s.0;
         (4097..=4103).contains(&id) || (4184..=4200).contains(&id) || (4560..=4660).contains(&id)
