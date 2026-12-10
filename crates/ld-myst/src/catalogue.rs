@@ -36,7 +36,8 @@ pub enum Kind {
     /// Holds a value of its own, which lives as long as the [`Life`] says.
     Stored(Life),
     /// Holds a value of its own but always reads as the constant (the Selenitic sound
-    /// lock's sliders read 1 so that their image is drawn).
+    /// lock's sliders read 1 so that their image is drawn). The disc, which draws such a
+    /// slider at its value itself, reads the value.
     StoredReadsAs(Life, u16),
     /// Holds nothing: the engine computes it from other state when it is read.
     Computed,
@@ -442,35 +443,35 @@ const SELENITIC: &[Variable] = &[
     Variable {
         number: 20,
         name: "sound lock slider 1",
-        kind: Kind::StoredReadsAs(Age, 1),
+        kind: Kind::StoredReadsAs(Card, 1),
         values: 10,
         initial: 0,
     },
     Variable {
         number: 21,
         name: "sound lock slider 2",
-        kind: Kind::StoredReadsAs(Age, 1),
+        kind: Kind::StoredReadsAs(Card, 1),
         values: 10,
         initial: 0,
     },
     Variable {
         number: 22,
         name: "sound lock slider 3",
-        kind: Kind::StoredReadsAs(Age, 1),
+        kind: Kind::StoredReadsAs(Card, 1),
         values: 10,
         initial: 0,
     },
     Variable {
         number: 23,
         name: "sound lock slider 4",
-        kind: Kind::StoredReadsAs(Age, 1),
+        kind: Kind::StoredReadsAs(Card, 1),
         values: 10,
         initial: 0,
     },
     Variable {
         number: 24,
         name: "sound lock slider 5",
-        kind: Kind::StoredReadsAs(Age, 1),
+        kind: Kind::StoredReadsAs(Card, 1),
         values: 10,
         initial: 0,
     },
@@ -522,6 +523,7 @@ const SELENITIC: &[Variable] = &[
     computed(1134, "receiver left arrow light, source 4", 3, 0),
     computed(1135, "receiver right arrow light, source 5", 3, 0),
     computed(1136, "receiver left arrow light, source 5", 3, 0),
+    stored(1137, "sound lock sliders at the answer", Card, 32, 4),
 ];
 
 /// Stoneship (`stone`).

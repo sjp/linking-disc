@@ -43,6 +43,7 @@ mod pages;
 mod receiver;
 mod rocket;
 mod safe;
+mod sound_lock;
 mod stack;
 mod state;
 mod tower;

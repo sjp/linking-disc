@@ -33,6 +33,7 @@ use crate::rocket::{
     open_book_cases, slider_buttons,
 };
 use crate::safe::{DIAL_HANDLER, DIALS, HANDLE, dial_cases, handle_buttons};
+use crate::sound_lock;
 use crate::stack::Card;
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
@@ -332,6 +333,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Selenitic's receiver: picking a source, its sound, the sigma button and the
         // card's entry change nothing the disc keeps, the source being the card shown.
         ("selen", n) if let Some(cases) = receiver::handler_cases(n) => cases,
+        // Selenitic's sound lock: the card's entry puts the sliders where the disc keeps
+        // them on the lock's cards, and the button's handler is the button's own.
+        ("selen", n) if let Some(cases) = sound_lock::handler_cases(n) => cases,
         _ => return None,
     })
 }
@@ -416,6 +420,9 @@ pub(crate) fn control_buttons(
         // Selenitic's receiver arrows: the angle of the source shown a stop up or down.
         ("selen", receiver::RIGHT) => receiver::arrow_buttons(card, true),
         ("selen", receiver::LEFT) => receiver::arrow_buttons(card, false),
+        // A slider of the sound lock, named by its variable: a note up or down on its
+        // close-up, its close-up elsewhere.
+        ("selen", sound_lock::SLIDER) => sound_lock::SLIDER_PANEL.buttons(card, variable),
         _ => None,
     }
 }
@@ -496,10 +503,12 @@ pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlBut
 /// The buttons that a puzzle's redesign gives a hotspot in place of its script, by
 /// archive, card and hotspot; `None` for any other: Mechanical's elevator's middle
 /// button at the top, which starts the escape's countdown and then rides down, and the
-/// code lock's button, which opens the staircase at the answer.
+/// code lock's button, which opens the staircase at the answer; Selenitic's sound lock's
+/// button, which shows the door open at the answer.
 pub(crate) fn hotspot_buttons(stack: &str, card: u16, index: u16) -> Option<Vec<ControlButton>> {
     match stack {
         "mechan" => escape::buttons(card, index).or_else(|| code_lock::buttons(card, index)),
+        "selen" => sound_lock::buttons(card, index),
         _ => None,
     }
 }

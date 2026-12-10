@@ -443,7 +443,7 @@ impl<'a> StateModel<'a> {
     /// The IR variable of a stored number, made the first time it is asked for.
     fn stored(&mut self, card: &Card, number: u16) -> Option<VariableId> {
         let entry = lookup(&self.stack.name, number)?;
-        let Kind::Stored(life) = entry.kind else {
+        let (Kind::Stored(life) | Kind::StoredReadsAs(life, _)) = entry.kind else {
             return None;
         };
         let (id, stored) = if number == SCRATCH {
@@ -498,9 +498,9 @@ impl<'a> StateModel<'a> {
             return fixed(0);
         };
         match entry.kind {
-            Kind::Constant(value) | Kind::StoredReadsAs(_, value) => fixed(value),
+            Kind::Constant(value) => fixed(value),
             Kind::Parameter => fixed(0),
-            Kind::Stored(_) => {
+            Kind::Stored(_) | Kind::StoredReadsAs(..) => {
                 let id = self.stored(card, number).expect("a stored entry");
                 Read {
                     values: self.stored[&id].values,

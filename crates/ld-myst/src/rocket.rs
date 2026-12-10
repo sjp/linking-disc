@@ -24,6 +24,7 @@ use crate::actions::{Band, Case, ControlButton, When, Write};
 use crate::clock::{not_all, one};
 use crate::generator::POWERED;
 use crate::handlers::{control_handlers, control_words};
+use crate::safe::controls_at_rest;
 use crate::variants::SCRATCH;
 use crate::{Card, Hotspot, Stack};
 
@@ -74,47 +75,172 @@ const BOOK_OPEN: u16 = 2;
 /// Enabled, in a hotspot's flags.
 const ENABLED: u16 = 2;
 
-/// A slider's buttons on `card`, by the slider's number: on its own close-up a note up
-/// (the upper half of its track) and a note down (the lower half), stopping at the
-/// ends, each keeping whether the slider is at the engine's note; elsewhere a button
-/// that shows its close-up. `None` for any other number.
-pub(crate) fn slider_buttons(card: u16, slider: u16) -> Option<Vec<ControlButton>> {
-    let place = SLIDERS.iter().position(|&s| s == slider)?;
-    let bit = 1 << place;
-    let answer = ANSWER[place];
-    let step = |index: u16, write: Write, to: fn(u16) -> u16| {
-        let cases = (0..NOTES)
-            .map(|note| {
-                let after = to(note);
-                let mut writes = vec![write];
-                if after == answer && note != answer {
-                    writes.push(Write::AddBit(MATCHED, bit));
-                } else if note == answer && after != answer {
-                    writes.push(Write::Subtract(MATCHED, bit));
-                }
-                Case::new(vec![(slider, one(note))], writes)
-            })
-            .collect();
-        ControlButton {
-            band: Band { index, of: 2 },
-            cases,
+/// A panel of sliders, each stepped a note at a time on a close-up of its own, a copy
+/// of the panel's card that draws only that slider, where the upper half of the
+/// slider's track steps it a note up and the lower half a note down, stopping at the
+/// ends; on the panel and the other close-ups the slider's hotspot shows its close-up,
+/// and the ways out of a close-up lead back to the panel. Beside the sliders the panel
+/// keeps which of them are at the engine's notes, a bit for each, so that its check
+/// reads one number rather than every slider's note together, more combinations than a
+/// card is tried in.
+pub(crate) struct SliderPanel {
+    /// The panel's card.
+    pub(crate) panel: u16,
+    /// A slider, by its mouse-down, drag and mouse-up handlers.
+    pub(crate) handlers: [u16; 3],
+    /// The sliders, left to right, each a note from 0, the top of its scale.
+    pub(crate) sliders: &'static [u16],
+    /// The notes of a slider's scale.
+    pub(crate) notes: u16,
+    /// The notes the engine compares the sliders with, left to right.
+    pub(crate) answer: &'static [u16],
+    /// The sliders at the engine's notes: a bit for each, in the order of `sliders`.
+    pub(crate) matched: u16,
+    /// The close-ups of the sliders, left to right.
+    pub(crate) close_ups: &'static [u16],
+    /// The height at which the disc draws each note of a slider whose scale runs from
+    /// one height to another.
+    pub(crate) heights: fn(u16, u16) -> Vec<u16>,
+}
+
+/// The rocket's sliders.
+pub(crate) const SLIDER_PANEL: SliderPanel = SliderPanel {
+    panel: PANEL,
+    handlers: SLIDER,
+    sliders: &SLIDERS,
+    notes: NOTES,
+    answer: &ANSWER,
+    matched: MATCHED,
+    close_ups: &CLOSE_UPS,
+    heights: note_heights,
+};
+
+impl SliderPanel {
+    /// [`SliderPanel::matched`] with every slider at its note.
+    pub(crate) fn all_matched(&self) -> u16 {
+        (1 << self.sliders.len()) - 1
+    }
+
+    /// Whether a catalogue number is one of the sliders, drawn at its note.
+    pub(crate) fn is_slider(&self, number: u16) -> bool {
+        self.sliders.contains(&number)
+    }
+
+    /// A slider's buttons on `card`, by the slider's number: on its own close-up a
+    /// note up (the upper half of its track) and a note down (the lower half),
+    /// stopping at the ends, each keeping whether the slider is at the engine's note;
+    /// elsewhere a button that shows its close-up. `None` for any other number.
+    pub(crate) fn buttons(&self, card: u16, slider: u16) -> Option<Vec<ControlButton>> {
+        let place = self.sliders.iter().position(|&s| s == slider)?;
+        let bit = 1 << place;
+        let answer = self.answer[place];
+        let last = self.notes - 1;
+        let step = |index: u16, write: Write, to: &dyn Fn(u16) -> u16| {
+            let cases = (0..self.notes)
+                .map(|note| {
+                    let after = to(note);
+                    let mut writes = vec![write];
+                    if after == answer && note != answer {
+                        writes.push(Write::AddBit(self.matched, bit));
+                    } else if note == answer && after != answer {
+                        writes.push(Write::Subtract(self.matched, bit));
+                    }
+                    Case::new(vec![(slider, one(note))], writes)
+                })
+                .collect();
+            ControlButton {
+                band: Band { index, of: 2 },
+                cases,
+            }
+        };
+        Some(if card == self.close_ups[place] {
+            vec![
+                step(0, Write::Subtract(slider, 1), &|n| n.saturating_sub(1)),
+                step(1, Write::Add(slider, 1), &|n| (n + 1).min(last)),
+            ]
+        } else {
+            vec![ControlButton {
+                band: Band::WHOLE,
+                cases: vec![Case {
+                    when: Vec::new(),
+                    writes: Vec::new(),
+                    to: Some(self.close_ups[place]),
+                }],
+            }]
+        })
+    }
+
+    /// The sliders a card of the panel draws at rest: the panel's card all of them, a
+    /// close-up the others; `None` for any other card.
+    pub(crate) fn at_rest(&self, card: u16) -> Option<Vec<u16>> {
+        controls_at_rest(card, self.panel, self.sliders, self.close_ups)
+    }
+
+    /// `out` with the panel's card of `stack` and the close-ups of its sliders, if the
+    /// card has the sliders: on every card each slider's hotspot names its slider in
+    /// its image switch's variable and covers the slider's whole track. Whether it
+    /// had them.
+    pub(crate) fn add_close_ups(&self, stack: &Stack, out: &mut Stack) -> bool {
+        let Some(panel) = stack.cards.get(&self.panel) else {
+            return false;
+        };
+        if !panel
+            .hotspots
+            .iter()
+            .any(|h| handlers_of(h) == Some(self.handlers))
+        {
+            return false;
         }
-    };
-    Some(if card == CLOSE_UPS[place] {
-        vec![
-            step(0, Write::Subtract(slider, 1), |n| n.saturating_sub(1)),
-            step(1, Write::Add(slider, 1), |n| (n + 1).min(NOTES - 1)),
-        ]
-    } else {
-        vec![ControlButton {
-            band: Band::WHOLE,
-            cases: vec![Case {
-                when: Vec::new(),
-                writes: Vec::new(),
-                to: Some(CLOSE_UPS[place]),
-            }],
-        }]
-    })
+        out.cards.insert(self.panel, self.copy(panel, None));
+        for (place, &id) in self.close_ups.iter().enumerate() {
+            let mut card = self.copy(panel, Some(place));
+            card.id = id;
+            out.cards.insert(id, card);
+        }
+        true
+    }
+
+    /// The panel's card, or the close-up of the slider at `place`.
+    fn copy(&self, panel: &Card, place: Option<usize>) -> Card {
+        let mut card = panel.clone();
+        let mut sliders = self.sliders.iter();
+        for hotspot in &mut card.hotspots {
+            if handlers_of(hotspot) != Some(self.handlers) {
+                continue;
+            }
+            let Some(&slider) = sliders.next() else {
+                break;
+            };
+            let Some((top, bottom)) = scale(hotspot) else {
+                continue;
+            };
+            let rect = &mut hotspot.record.rect;
+            let half = (rect.bottom - rect.top) / 2;
+            let (top, bottom) = (
+                i16::try_from(top).unwrap_or(i16::MAX),
+                i16::try_from(bottom).unwrap_or(i16::MAX),
+            );
+            *rect = Rect {
+                top: top - half,
+                bottom: bottom + half,
+                ..*rect
+            };
+            if let Ok(Action::Switch { rest, .. }) = &mut hotspot.action
+                && let Some(variable) = rest.first_mut()
+            {
+                *variable = slider;
+            }
+        }
+        if place.is_some() {
+            lead_back(&mut card, self.panel);
+        }
+        card
+    }
+}
+
+/// A rocket slider's buttons on `card`, by the slider's number.
+pub(crate) fn slider_buttons(card: u16, slider: u16) -> Option<Vec<ControlButton>> {
+    SLIDER_PANEL.buttons(card, slider)
 }
 
 /// The lever on `card`, while the book is put away: with the rocket powered and every
@@ -160,23 +286,7 @@ pub(crate) fn key_buttons(card: u16) -> Vec<ControlButton> {
 /// The sliders a card of the panel draws at rest: the panel's card all five, a close-up
 /// the other four; `None` for any other card.
 pub(crate) fn at_rest(card: u16) -> Option<Vec<u16>> {
-    if card == PANEL {
-        return Some(SLIDERS.to_vec());
-    }
-    let place = CLOSE_UPS.iter().position(|&c| c == card)?;
-    Some(
-        SLIDERS
-            .iter()
-            .enumerate()
-            .filter(|&(i, _)| i != place)
-            .map(|(_, &s)| s)
-            .collect(),
-    )
-}
-
-/// Whether a catalogue number of Myst Island is a slider, drawn at its note.
-pub(crate) fn is_slider(number: u16) -> bool {
-    SLIDERS.contains(&number)
+    SLIDER_PANEL.at_rest(card)
 }
 
 /// The height, as the engine keeps it, at which the disc draws each note of a slider
@@ -217,21 +327,7 @@ pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
         return None;
     }
     let mut out = stack.clone();
-    let mut changed = false;
-    if let Some(panel) = stack.cards.get(&PANEL)
-        && panel
-            .hotspots
-            .iter()
-            .any(|h| handlers_of(h) == Some(SLIDER))
-    {
-        out.cards.insert(PANEL, panel_copy(panel, None));
-        for (place, &id) in CLOSE_UPS.iter().enumerate() {
-            let mut card = panel_copy(panel, Some(place));
-            card.id = id;
-            out.cards.insert(id, card);
-        }
-        changed = true;
-    }
+    let mut changed = SLIDER_PANEL.add_close_ups(stack, &mut out);
     if let Some(piano) = stack.cards.get(&PIANO)
         && let Some(halves) = keyboard_halves(piano)
     {
@@ -256,43 +352,6 @@ fn lead_back(card: &mut Card, to: u16) {
             hotspot.record.destination = to;
         }
     }
-}
-
-/// The panel's card, or the close-up of the slider at `place`.
-fn panel_copy(panel: &Card, place: Option<usize>) -> Card {
-    let mut card = panel.clone();
-    let mut sliders = SLIDERS.iter();
-    for hotspot in &mut card.hotspots {
-        if handlers_of(hotspot) != Some(SLIDER) {
-            continue;
-        }
-        let Some(&slider) = sliders.next() else {
-            break;
-        };
-        let Some((top, bottom)) = scale(hotspot) else {
-            continue;
-        };
-        let rect = &mut hotspot.record.rect;
-        let half = (rect.bottom - rect.top) / 2;
-        let (top, bottom) = (
-            i16::try_from(top).unwrap_or(i16::MAX),
-            i16::try_from(bottom).unwrap_or(i16::MAX),
-        );
-        *rect = Rect {
-            top: top - half,
-            bottom: bottom + half,
-            ..*rect
-        };
-        if let Ok(Action::Switch { rest, .. }) = &mut hotspot.action
-            && let Some(variable) = rest.first_mut()
-        {
-            *variable = slider;
-        }
-    }
-    if place.is_some() {
-        lead_back(&mut card, PANEL);
-    }
-    card
 }
 
 /// The keys of each half of the piano's keyboard, by hotspot index: those left of its

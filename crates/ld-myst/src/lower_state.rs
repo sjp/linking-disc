@@ -33,8 +33,9 @@ use crate::nav::{
 use crate::observatory;
 use crate::pages::pages;
 use crate::receiver;
-use crate::rocket;
+use crate::rocket::{self, SliderPanel};
 use crate::safe;
+use crate::sound_lock;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
 use crate::tree::{MATCH_HOTSPOT, MATCHBOX_CARD};
@@ -115,7 +116,8 @@ type BookCard = (u16, (i32, i32));
 /// card of the panel (its own and the close-ups of its controls) draws only its own
 /// control, the others at their initial values, where drawing them all would give a
 /// look for each combination. Myst Island's cabin safe, generator, rocket and
-/// observatory, and Mechanical's code lock; `None` where a card is no such card.
+/// observatory, Mechanical's code lock and Selenitic's sound lock; `None` where a card
+/// is no such card.
 fn at_rest(stack: &str, card: u16) -> Vec<Option<Vec<u16>>> {
     match stack {
         "myst" => vec![
@@ -125,7 +127,18 @@ fn at_rest(stack: &str, card: u16) -> Vec<Option<Vec<u16>>> {
             observatory::at_rest(card),
         ],
         "mechan" => vec![code_lock::at_rest(card)],
+        "selen" => vec![sound_lock::at_rest(card)],
         _ => Vec::new(),
+    }
+}
+
+/// The panels of sliders drawn at their notes, by archive: Myst Island's rocket and
+/// Selenitic's sound lock.
+fn slider_panel(stack: &str) -> Option<&'static SliderPanel> {
+    match stack {
+        "myst" => Some(&rocket::SLIDER_PANEL),
+        "selen" => Some(&sound_lock::SLIDER_PANEL),
+        _ => None,
     }
 }
 
@@ -382,7 +395,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         };
         let Some(variable) = self.model.variable(card, number) else {
             return match lookup(&self.stack.name, number).map(|v| v.kind) {
-                Some(Kind::Constant(_) | Kind::StoredReadsAs(..)) => Ok(None),
+                Some(Kind::Constant(_)) => Ok(None),
                 _ => Err(Left::Unknown),
             };
         };
@@ -1165,10 +1178,11 @@ enum LookPlace {
     },
 }
 
-/// The place of a slider of the rocket, on `variable`, whose image list has `entries`
-/// and whose control words follow it in `rest`: its knob (the list's second entry, as
-/// the engine draws it at rest) at the height of each note, at the left of `rect`.
+/// The place of a slider of `panel`, on `variable`, whose image list has `entries` and
+/// whose control words follow it in `rest`: its knob (the list's second entry, as the
+/// engine draws it at rest) at the height of each note, at the left of `rect`.
 fn slider_place(
+    panel: &SliderPanel,
     variable: u16,
     entries: &[ListEntry],
     rest: &[u16],
@@ -1179,7 +1193,7 @@ fn slider_place(
     let words = control_words(rest)?;
     let (width, height) = (i32::from(right - left), i32::from(bottom - top));
     let left = i32::from(rect.left);
-    let at = rocket::note_heights(*words.get(3)?, *words.get(4)?)
+    let at = (panel.heights)(*words.get(3)?, *words.get(4)?)
         .into_iter()
         .map(|centre| {
             let top = i32::from(centre) - height / 2;
@@ -1250,9 +1264,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 && !entries.is_empty()
                 && (hotspot.record.flags & DRAWS_IMAGES != 0 || drawn_by_init.contains(&var))
             {
-                if stack == "myst"
-                    && rocket::is_slider(var)
-                    && let Some(place) = slider_place(var, &entries, rest, hotspot.record.rect)
+                if let Some(panel) = slider_panel(stack)
+                    && panel.is_slider(var)
+                    && let Some(place) =
+                        slider_place(panel, var, &entries, rest, hotspot.record.rect)
                 {
                     places.push(place);
                     continue;
@@ -1687,6 +1702,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_parts.as_ref().unwrap_or(stack);
     let with_sources = receiver::with_cards(stack);
     let stack = with_sources.as_ref().unwrap_or(stack);
+    let with_notes = sound_lock::with_close_ups(stack);
+    let stack = with_notes.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,
