@@ -511,7 +511,7 @@ frame); on release the handle runs back to the top.
 
 ### Redesigns
 
-- **Channelwood water routing**: model the tank valve and six pipe valves as seven variables (8–14) and recompute the water-flow variables 3, 4, 7, 15, 19–29, 31 and 32 from them (and var 6) after every valve or pipe bridge change, so that elevators, the pump bridge, sounds and pictures follow.
+- **Channelwood water routing**: the tank valve and six pipe valves are seven variables (8–14), and the water-flow variables 3, 4, 7, 15, 19–29, 31 and 32 are read through formulas over them (and var 6) wherever a card reads them, so that elevators, the pump bridge, sounds and pictures follow ([puzzles.md](puzzles.md#channelwood-the-water)).
 
 ### Not understood
 

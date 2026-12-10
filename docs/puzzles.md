@@ -1046,3 +1046,106 @@ and shuts alone without raising the ship, the answer raises it, another box sink
 and afloat, the dock leads onto it and on to the Stoneship book in its cabin.
 `ld-compile/tests/real_savecode.rs` checks that a code with the ship afloat comes back
 with the answer's boxes open.
+
+## Channelwood: the water
+
+**Original.** A windmill fills a tank above the age's walkways. A valve wheel under the
+tank (card 3280, hotspot 0, a switch on var 8) opens it (handler 104) or shuts it
+(122), and six pipe valves in a tree of pipes each send the water one way or the other
+at a fork. Each pipe valve is seen from three cards (3326–3328, 3690–3692, 3729–3731,
+3768–3770, 3807–3809, 3846–3848), each with a handle (hotspot 0, a control of kind 12)
+dragged from side to side (handlers 110, 111, 113–116) and let go (112), which leaves
+the valve on the side of its travel the handle was let go in; the card's `INIT` handler
+202 names the valve by its variable word, vars 9 to 14 in that order (*observed*:
+handlers and words; *likely*: what they do). The engine keeps the seven valves as bits
+of one value and computes about twenty variables from it whenever they are read: where
+the water runs, for the pictures and sounds of the pipes (vars 19 to 29, 31 and 32), and
+whether it reaches what it works (vars 3, 4, 7 and 15) (*likely*).
+
+The pipes form a tree, as the engine leads the water (*likely*). From the open tank
+each pipe valve sends it on, by its side, to another valve or to an end of the pipes.
+There are seven ends: the second elevator (var 3), the first (var 15), the pipe bridge,
+over which the water goes on to the book room's elevator (var 4) while the bridge is
+out (var 6, cranked on card 3225 by handler 101 and a toggle), two pipes into the fork
+that feeds the pump (var 7), one down a tree and one into the water, which work
+nothing. Each valve setting sends the water to exactly one end. Each sound variable
+says whether water runs in one pipe of the tree (var 19 the tank's outlet, 20 to 29 the
+pipes that leave the valves); var 31 says by which of its two pipes the water reaches
+the pump's fork (2 or 1) or that it does not (0), and var 32 whether there is no water
+at the pipe bridge (0), water stopped there (1) or running over it (2). Which way each
+valve sends the water is held by the engine; the disc has it as a plain table in
+`ld-myst/src/water.rs`, and this page does not spell it out.
+
+Levers do the work. Pulled all the way down (drag handler 108), a lever runs the
+mouse-up script of a hotspot the player cannot click, which its card's `INIT` handler
+201 names (*observed*: the target is always that hotspot). That script is a switch on
+the water at the lever: without it, a dry sound (129); with it, the pump raises or
+lowers the pump bridge (card 3161, var 1 toggled, after the movie of handler 100),
+which then leads on from that card; an elevator rides to its other end (handler 127,
+then a change of card): the first between cards 3246 and 3247, also setting var 2 (up
+or down), the second between 3252 and 3256, and the book room's between 3259 and 3262.
+The spiral stair's upper door (3385) works the same way, without water: its lever
+toggles var 16, and the way into the stairs from the upper walkway (card 3459) is
+open while var 33, computed from it, is not 0. Levers on other cards (handler 107 on 3248, 3251, 3254, 3257, 3260 and
+3265; 125 on 3271) only make a sound. An elevator's car is stepped into from the
+walkway once its door is opened (handler 102, to the card of its second argument),
+the hotspot enabled by the script that opens the door; on card 3230 the door's script
+sets no variable. The puzzle gates the upper walkways, Sirrus's and Achenar's rooms
+and the book room with the book back to Myst Island.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 8, the tank valve | 0 shut, 1 open | the age: reset on entering it (as decided) | engine (a bit of the valves) |
+| 9 to 14, the pipe valves | 0, 1: the side the water goes | the age | engine (a bit each) |
+| 6, the pipe bridge | 0 in, 1 out | the age | saved game |
+| 1, the pump bridge | 0 down, 1 raised | the age | saved game |
+| 2, the first elevator | 0 down, 1 up | the age | saved game |
+| 3, 4, 7, 15, 19 to 29, 31, 32 | computed from 8 to 14, and for 4 and 32 from 6 | — | computed |
+
+The disc keeps the seven valves as seven variables of two values, 7 bits; the
+computed variables take none.
+
+**On the disc.** *Direct*, with the drags as presses. The tank valve's wheel opens and
+shuts the tank, and each pipe valve's handle, from any of its three views, is one
+button that flips its valve: a handle has only two places to be left in. The computed
+variables are read through their formulas wherever a card reads them, as conditions on
+the valves and the pipe bridge, so a card's pictures follow the water without any
+recomputing after a change. A working lever is a button on the lever's rectangle that
+does what the hotspot its card names does: with the water at it, raise or lower the
+pump bridge or ride the elevator; without it, the lever has no button, as pulling it
+then only makes a sound. A lever that does nothing but sound has none. Stepping into
+an elevator goes to its car while its door is open; the door of the book room's
+elevator from below (card 3230) is taken as enabling the step in, as opening it changes
+nothing but the picture. Var 33, which the game reads as 2 for a moment after the
+upper door opens, is read as 1 for every open door, the same picture and way into the
+stairs. The movies and sounds are left for later.
+
+Each valve is set one press at a time, as letting go of a handle sets it, and the
+levers work in exactly the settings in which the engine's water reaches them, so the
+upper walkways and the rooms behind the elevators are reached as in the game, through
+the same settings, and nothing more is reached.
+
+The pipes are in `ld-myst/src/water.rs`, as a plain table of where each valve sends
+the water and which pipe each computed variable stands for; `state.rs` reads the
+computed variables through it; `actions.rs` gives the tank's handlers, the valve
+handles' buttons by the valve `INIT` 202 names, the dead levers' no buttons, and the
+working levers as running the hotspot `INIT` 201 names, which `lower_state.rs` lowers
+on the lever ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/water.rs` builds a stack shaped like Channelwood's (a junction
+leading to the tank valve, a view of each pipe valve with its handle named by `INIT`
+202, the pipe bridge's crank, the pump's lever and the bridge raised beyond it, a dead
+lever and both ends of the three elevators, each lever running a hotspot named by
+`INIT` 201) and plays it by key presses: the tank opens and shuts and each valve's
+handle flips it; with the tank shut no lever works; the valves set for each elevator
+ride it, the first recording that it is up; the book room's works only with the pipe
+bridge out; the pump bridge rises with the water from either side of the fork, and
+leads on; the dead lever has no button; and in every state play reaches, every
+setting of the valves is reached and no lever works without the water at it.
+`ld-vm/tests/real_water.rs` (ignored) plays Channelwood from the real disc: the tank and
+each valve from every view of its handle open and shut, and with the water sent to
+each end of the pipes in turn, walking only where the water as set lets play go, the
+pump's lever and those at one end of each elevator work exactly when the water is at
+them, and each elevator then rides.

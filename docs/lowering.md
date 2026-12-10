@@ -137,6 +137,12 @@ computed ones.
 | 34–36, 45, 51 | the imager's selection (1108), whether it is on (1109) and the recordings erased (1110): [puzzles.md](puzzles.md#myst-island-the-dock-imager) |
 | 73–83, 88 | the observatory's month (1126), day (1127), the year's centuries and years (1134, 1135), hour (1136) and minute (1137): [puzzles.md](puzzles.md#myst-island-the-observatory) |
 
+| Channelwood var | Computed from |
+|---|---|
+| 3, 7, 15, 19–29, 31 | the tank valve and the pipe valves (vars 8–14), by where they send the water |
+| 4, 32 | the same and the pipe bridge (var 6): [puzzles.md](puzzles.md#channelwood-the-water) |
+| 33 | the spiral stair's upper door (var 16), 1 while it is open |
+
 The others need a puzzle's answer or its redesign: the fireplace (23). The safe's digits (67–69) are kept as stored state of the safe's card
 ([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
 
@@ -211,7 +217,8 @@ the ship, while var 10 is not 0; 217: the tree's alcove, while var 72 is within 
 handler's two arguments). A hover area, and the target of an `INIT` handler that
 gives it buttons, is always enabled, as is Myst Island's match (card 4103, hotspot 4),
 which only the matchbox's lid enables, by a script that changes nothing but the
-picture (`OPENED` in `lower_state.rs`). Scripts of the card's hotspots that turn it on or off
+picture (`OPENED` in `lower_state.rs`), and Channelwood's step into the book room's
+elevator from below (card 3230, hotspot 2), which only its door's script enables. Scripts of the card's hotspots that turn it on or off
 (opcodes 19, 20, 23) tie it to the variable the same script sets: a hotspot disabled in
 the data is enabled for the values that the scripts turning it on set, and one enabled
 in the data for every value but those that the scripts turning it off set. A hotspot
@@ -278,6 +285,9 @@ listed in a book, as putting it in ends the game.
 | 158–160, 163–166, 157/161/162 (the rocket's sliders, lever, book and piano keys) | as [puzzles.md](puzzles.md#myst-island-the-rocket) gives them, a slider named by the image switch word of the card's copies; 219, 220 (the scratch value set to 0, above), 308 and 205, which only place the sliders and stop sounds, none |
 | 129–132, 134–137, 170–177, 192–197 (the observatory's sliders and buttons), 133 (its go button) | as [puzzles.md](puzzles.md#myst-island-the-observatory) gives them; 214, which only places the sliders and blinks the go button, none |
 | 105 (after a courtyard box is opened or shut) | the boxes open (1107) at the engine's answer: the ship afloat (var 10 = 1); at any other: sunk (0) ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)); 201, which only remembers the box's sound, none |
+| Channelwood 104, 122 (the tank valve) | opens it (var 8 = 1) and shuts it (0) |
+| Channelwood 102 (stepping into an elevator) | goes to the card of its second argument |
+| Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -302,7 +312,15 @@ its reset lever (138, 139, 140): one button that sets them back
 156): one button each that turns the gas valve a step (`Add` and `Subtract`, clamped);
 and the tree's pressure release (128, 167, 168): one button that lets the tree sink a
 position down to the island
-([puzzles.md](puzzles.md#myst-island-the-cabin-boiler-and-the-tree)). Buttons of one
+([puzzles.md](puzzles.md#myst-island-the-cabin-boiler-and-the-tree)). On Channelwood a
+control may be named by the card's `INIT` handler with a variable word: a pipe valve's
+handle (111, 110, 112 and its other views' 114, 113, 112 and 116, 115, 112), which
+`INIT` 202 names with its valve, is one button that flips the valve. A lever whose drag
+handler is 108 runs the hotspot that the card's `INIT` 201 names, which the player
+cannot click: the lever gets that hotspot's buttons, lowered as a click on it would be,
+on the lever's rectangle (the pump bridge, the elevators and the stair door, each
+working only with the water at it); levers whose drag is 107 or 125 only make a sound
+and get none ([puzzles.md](puzzles.md#channelwood-the-water)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
