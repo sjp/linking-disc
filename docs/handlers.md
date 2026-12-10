@@ -308,7 +308,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 | Marker switches | 4184, 4188, 4018, 4143, 4218, 4220, 4247, 4249, 4292, 4178, 4730, 4550 | (common toggle) | var 2 to 9 | direct: plain toggles |
 | Dock vault and white page | 4143 | 113, 114, 198 | var 2 to 9, 41; engine: vault state, held page | direct: conditional sets on a synthetic vault variable |
 | Tower rotation | 4378; tower 4431 to 4479 | 106, 107, 108, 202 | engine: angle (var 13 to 16 computed) | redesign: angle turned by holding the mouse, snapping only near positions whose switch is on |
-| Library journals | 4047, 4060, 4068, 4080 | 101, 102, 200, 301 | engine: page | direct: page forward and back buttons on a page counter |
+| Library journals | 4047, 4060, 4068, 4080 | 101, 102, 200, 301 | engine: page | direct: page forward and back buttons on a page counter, by one, by five and to the ends as the combination book's ([puzzles.md](puzzles.md#myst-island-the-library-journals)) |
 | Combination book | 4059 | 100, 180, 190, 191, 200, 301 | engine: page | redesign: 150 pages turned by holding, with acceleration |
 | Fireplace grid | 4162, 4166 | 103, 104, 211 | engine: six rows of eight bits (var 23 computed) | direct: 48 toggles and one check against the engine's pattern |
 | Fireplace and library pages, red and blue books, the trapped endings | 4166, 4361, 4363, 4368, 4371, 4739, 4741 | 115, 300 | var 24, 25, 102, 103, 46, 47, 106; engine: held page, page bits, ending | direct: conditional sets on held page and page bits |

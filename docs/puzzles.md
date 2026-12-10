@@ -236,6 +236,60 @@ it. `ld-vm/tests/real_book.rs` (ignored) plays the same on Myst Island: it walks
 book, reaches every spread from the first by keys alone, each with its own image, and
 finds the book at the first spread again after closing it and coming back.
 
+## Myst Island: the library journals
+
+**Original.** Four journals lie on the library's shelves, each a card of its own (4047,
+4060, 4068, 4080) showing a whole picture of the open journal, its pages written from
+edge to edge; they hold clues to the island's puzzles and to the ages. Each card's
+`INIT` handler is the combination book's (200): it opens the journal at its first
+page and tells the engine how many pages it has (12, 8, 13 and 14) and the image of the
+first, the others following it, with two page-turn sounds; the first page is the
+card's own picture (*observed*: the images are the same). Its `EXIT` handler (301) does
+nothing. Clicking the left page (hotspot 0, handler 101) turns one page back unless the
+journal is at its first, and the right page (hotspot 1, handler 102) one page forward
+unless it is at its last, each drawing the new page over the whole card and playing one
+of the two sounds. Clicking anywhere else (hotspot 2) closes the journal, back to the
+shelf.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1130, the book's page | 0 to the journal's pages − 1, the page shown | the card's own: the first page on entering the card | engine |
+
+The combination book and the journals share the engine's page, as one book is open at
+a time; its 150 values are the combination book's.
+
+**On the disc.** *Direct*, with the combination book's buttons: each page is cut
+across into three buttons, on the right page, from the top, forward one page, forward
+five, and to the last; on the left page, back one, back five, and to the first. Five
+pages stop at the journal's own last page and at the first. A page's buttons are shown
+only while the journal is not at its end on that side, as the clicks do nothing there.
+The buttons by one are the game's clicks; those by five and to the ends are shortcuts
+over the same pages, in the same order, so every page is reached from the first and
+nothing else is. The page is the card's own value, so a journal opens at its first page
+each time its card is entered, as the `INIT` handler opens it.
+
+The card shows a still for each page: the page's image drawn over the card's picture,
+the first being the picture itself. The page-turn sounds are left for later.
+
+The buttons are in `ld-myst/src/book.rs`, given to a hotspot whose click script is one
+handler call ([lowering.md › Actions](lowering.md#actions)), and the pages drawn from
+handler 200's arguments as the combination book's spreads are
+([lowering.md › Looks](lowering.md#looks)).
+
+**Tests.** `ld-vm/tests/journals.rs` builds a stack shaped like Myst Island's (a shelf,
+and two journals of 12 and 4 pages, each with its two page hotspots, its way back to
+the shelf and its `INIT` and `EXIT` handlers), lowers it with state, compiles it and
+plays it by key presses: the buttons turn by one, by five (stopping at the journal's
+last page and the first) and to the first or the last, and are not shown at the end
+they would turn past; every page of each journal is reached from the first, one at a
+time and in every state play reaches, and each shows its own image; and a journal opens
+at its first page after leaving it, also after reading the other.
+`ld-vm/tests/real_journals.rs` (ignored) plays the same on Myst Island: it walks to
+each journal, reaches every page from the first by keys alone, each with its own image,
+and finds the journal at the first page again after closing it and coming back.
+
 ## Myst Island: the clock tower
 
 **Original.** The clock tower stands in the water off the shore (card 4003), which

@@ -164,7 +164,10 @@ marker switches the tower's positions are lined up with (image switches on vars 
 two arguments are the number of spreads and the first spread's image, the others
 following it, each drawn whole with its top-left corner at (157, 113), where it lines
 up with the first spread on the card's picture
-([puzzles.md](puzzles.md#myst-island-the-combination-book)).
+([puzzles.md](puzzles.md#myst-island-the-combination-book)). On the library's journals
+(4047, 4060, 4068, 4080) the same handler draws the page shown, by the same variable, at
+(0, 0): each page is a whole picture, the first the card's own
+([puzzles.md](puzzles.md#myst-island-the-library-journals)).
 
 A combination panel shows its controls at rest until its own close-ups are lowered
 (as decided for the panels): on Mechanical's code lock (card 6267), the four shapes
@@ -197,6 +200,7 @@ own image in place is dropped.
 | the target of an `INIT` handler that gives it buttons | as a control's: Myst Island's 216, the tree's picture ([Actions](#actions)) |
 | plain, or a script that goes to a card | one, to the card |
 | a script that changes state | one for each thing it does: [Actions](#actions) |
+| a script of one handler call that a redesign gives buttons | as a control's: Myst Island's journals, 101 and 102 ([Actions](#actions)) |
 | a switch on a variable | one per thing its branches do (the same card, or the same effects and card), shown for the values whose branch does it |
 | "destination or card" (opcodes 2, 12, 13) | one to the destination, for 0, and one to the card |
 | zoom in (17) and zoom out (18) | below |
@@ -308,7 +312,13 @@ which a lit match lights; the courtyard boxes' (183, 184), which show the box, g
 as the disc always shows it. An `INIT` handler may give buttons to the hotspot it names
 as its target, which the game does not let the player use: Myst Island's 216, on each
 card that shows the tree, gives the tree's picture one that moves the tree a position
-with the boiler's pressure, as time does in the game.
+with the boiler's pressure, as time does in the game. A hotspot whose click script is a
+single handler call may get buttons in the same way: on Myst Island the journals' left
+and right pages (101 and 102), with the combination book's three buttons each, by the
+journal's pages (the first argument of the card's `INIT` handler 200); as the page's
+clamp stops at the combination book's last page, five pages forward go to a journal's
+last (`Set`) from the pages within five of it
+([puzzles.md](puzzles.md#myst-island-the-library-journals)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
@@ -421,17 +431,17 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 | Cards lowered | 330 |
 | Scenes (with 10 zoom copies) | 340 |
 | Dead ends left out | 2 (below) |
-| Buttons | 1,639 |
-| … shown under a condition | 442 |
+| Buttons | 1,667 |
+| … shown under a condition | 470 |
 | Most hotspots with buttons on one scene | 31 |
 | Variables | 71 |
-| Scenes with variants | 156 |
-| Variants | 3,828 |
-| Distinct stills | 4,114 |
-| … composited | 3,780 |
+| Scenes with variants | 160 |
+| Variants | 3,863 |
+| Distinct stills | 4,149 |
+| … composited | 3,823 |
 | Zip-mode hotspots | 105 |
-| Actions lowered | 275 |
-| … left for puzzles | 56 (fireplace grid 48, library journals 8) |
+| Actions lowered | 283 |
+| … left for puzzles | 48 (fireplace grid 48) |
 | … left as links to other ages | 9 (the Selenitic book on the rocket's panel and its five close-ups, the Stoneship book in the ship's cabin, and two others) |
 | … left as unknown | 0 |
 | Hotspots never enabled | 7 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2; the observatory's go button on the close-ups of its parts) |
@@ -445,7 +455,7 @@ courtyard boxes (1107), the imager (1108–1110), the clock (1111, 1112), the ge
 (1113–1116), the gas valve (1118), the generator (1119, 1131), the breakers (1120), the
 rocket's sliders (1121–1125), whether the rocket is powered (1132) and which sliders are
 at their notes (1133), the observatory's date and time (1126, 1127, 1134–1137), the sky
-shown (1138) and the parts at each clue's date (1139–1141), the combination book's page
+shown (1138) and the parts at each clue's date (1139–1141), the page of the combination book and the journals
 (1130) and the scratch value of the cards that keep one.
 
 The dock's marker switch (4143, var 4) is the switch seen in playback: a button
@@ -475,9 +485,9 @@ The cards differ from the stateless lowering's 240:
   observatory's date.
 
 Against the [count](#state-variants), the 286 cards have at most 11,396 stills, the
-combination panel among them (4162) left out; the lowering gives them 3,497 distinct
+combination panel among them (4162) left out; the lowering gives them 3,540 distinct
 stills (a zoom copy's stills are its card's). Every other card matches the count
-exactly. The difference, 7,899 stills:
+exactly. The difference, 7,856 stills:
 
 | Cards | Lowered | Counted | Why |
 |---|---:|---:|---|
@@ -487,12 +497,11 @@ exactly. The difference, 7,899 stills:
 | 4100 (safe) | 2 | 2,000 | the redesign draws the dials at rest on the safe's card, and each on a close-up of its own (41001–41003, 20 stills each with the handle) |
 | 4113 (gears) | 2 | 540 | the gears and the weight are drawn by movies held at a frame, so the card's own images show only whether the gears are open |
 | 4709, 4698 (imager) | 203 | 430 | the panel's 200 (a selection, lit or not) and the imager's 3; the count also draws the imager's movies (51, 45) |
-| 4047, 4060, 4068, 4080 (journals) | 4 | 47 | pages drawn by the book handlers |
 | 4500 (observatory) | 684 | 32 | the count takes the date as 16 dates; the redesign draws the digits at rest on the panel's card with the view of each of four dates by the lights (8 stills), and each part's digits on a close-up of its own (45000–45005, 24 to 220 stills each) |
 | 4097, 4098 (boiler) | 38 | 96 | combinations the pilot light and gas valve cannot give together |
 | 4601, 4632 (tree) | 17 | 22 | positions whose entries draw the same |
 
-The first seven rows are puzzle state; each puzzle's lowering adds its stills, or, for
+The first six rows are puzzle state; each puzzle's lowering adds its stills, or, for
 a redesign, the stills it keeps. The last two are combinations the state cannot give,
 or entries that draw the same.
 

@@ -241,7 +241,7 @@ to 1002 (below).
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
 | 1121–1125 | rocket sliders, left to right | stored, 36 notes each, 0 at the top (the engine keeps the height, 62 positions, from which it works out the note) | 35, the bottom (where the engine puts a slider never moved) | handlers 158–160, 219 | card: the rocket's panel and the close-ups of its sliders |
 | 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored; the disc keeps the month and the day, and the year and the time as 1134–1137 ([puzzles.md](puzzles.md#myst-island-the-observatory)) | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | card: the observatory's panel and the close-ups of its parts |
-| 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card |
+| 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card: the combination book and the four journals |
 | 1131 | generator voltage | stored, 100 (the sum of the weights of the buttons down) | 0 | handler 120 | age |
 | 1132 | rocket powered | stored, 2: the voltage right and no breaker tripped (not the engine's: kept beside the generator for save codes) | 0 | handlers 120, 142 | progress: keeps the way to Selenitic open |
 | 1133 | rocket sliders at their notes | stored, 32: a bit per slider, in the order of 1121–1125 from bit 0 (not the engine's: kept beside the sliders so that the lever reads one number) | 0 | handlers 158–160 | card: as the sliders |
