@@ -174,6 +174,19 @@ impl Player {
     /// As [`walk_to`](Self::walk_to), but never pressing a button that changes one of
     /// `keep`; `false`, with nothing pressed, if there is no such way.
     pub fn try_walk_keeping(&mut self, scene: SceneId, keep: &[u32]) -> bool {
+        self.find_way(scene, keep, false)
+    }
+
+    /// As [`try_walk_keeping`](Self::try_walk_keeping), but pressing Enter also on
+    /// buttons that change other variables than a scene's own, such as an elevator's
+    /// floor on the way, as long as they change none of `keep`.
+    pub fn try_ride_keeping(&mut self, scene: SceneId, keep: &[u32]) -> bool {
+        self.find_way(scene, keep, true)
+    }
+
+    /// Goes to `scene` by the fewest keys, never pressing a button that changes one of
+    /// `keep`, nor, unless `rides`, one that changes more than a scene's own variables.
+    fn find_way(&mut self, scene: SceneId, keep: &[u32], rides: bool) -> bool {
         let vm = self.vm();
         let touches = |state: &State| {
             let menu = self.program.menu(state.menu).unwrap();
@@ -195,7 +208,9 @@ impl Player {
                 break;
             }
             for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
-                if key == Key::Enter && (!self.changes_nothing(&state) || touches(&state)) {
+                if key == Key::Enter
+                    && ((!rides && !self.changes_nothing(&state)) || touches(&state))
+                {
                     continue;
                 }
                 let next = vm.press(state, key).unwrap();
