@@ -683,7 +683,13 @@ courtyard boxes, whose cards take 32 and reach the ship's cards and Stoneship (a
 130 s, 3.9 GB at the peak of the whole build; 4,213 menus not reached), and 7,073 with
 the library journals, whose pages take 51 more (about 133 s, 3.9 GB at the peak;
 4,217 menus not reached; their page is the combination book's variable, local to the
-book cards, and the game's state takes 143 of the 192 bits). With the clock's
+book cards, and the game's state takes 143 of the 192 bits), and 7,284 with Channelwood's
+water, whose valves, levers and the cards behind them reached take 211 more (about 40 s
+to compile and check, 4.8 GB at the peak of the whole build; 6,086 menus not reached,
+Channelwood's among them: its valves are the age's state, which takes no bits of the
+island's, as the age resets on entry, and the game's state still takes 143 of the 192
+bits, but the exploration spends its ten million states before reaching most of the
+age). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
