@@ -678,9 +678,12 @@ build), 6,113 in 8 titlesets with the rocket, whose panel and the close-ups of i
 sliders take 816 of them (about 51 s, 3.6 GB at the peak; 2,552 menus not reached), and
 7,012 in 9 titlesets with the observatory, whose panel and the close-ups of the parts of
 its date take 899 more (about 137 s, 3.7 GB at the peak; 4,251 menus not reached, the
-exploration spending its ten million states on more variables), and 7,022 with the
+exploration spending its ten million states on more variables), 7,022 with the
 courtyard boxes, whose cards take 32 and reach the ship's cards and Stoneship (about
-130 s, 3.9 GB at the peak of the whole build; 4,213 menus not reached). With the clock's
+130 s, 3.9 GB at the peak of the whole build; 4,213 menus not reached), and 7,073 with
+the library journals, whose pages take 51 more (about 133 s, 3.9 GB at the peak;
+4,217 menus not reached; their page is the combination book's variable, local to the
+book cards, and the game's state takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
