@@ -410,71 +410,74 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 
 | | Count |
 |---|---:|
-| Cards lowered | 266 |
-| Scenes (with 10 zoom copies) | 276 |
-| Dead ends left out | 39 (below) |
-| Buttons | 875 |
-| … shown under a condition | 63 |
+| Cards lowered | 286 |
+| Scenes (with 10 zoom copies) | 296 |
+| Dead ends left out | 19 (below) |
+| Buttons | 970 |
+| … shown under a condition | 109 |
 | Most hotspots with buttons on one scene | 31 |
-| Variables | 40 |
-| Scenes with variants | 111 |
-| Variants | 2,031 |
-| Distinct stills | 2,292 |
-| … composited | 2,002 |
-| Zip-mode hotspots | 97 |
-| Actions lowered | 33 |
-| … left for puzzles | 113 (fireplace grid 48, courtyard boxes and ship 16, observatory 13, generator 10, library journals 8, imager 6, cabin safe 4, clock tower wheels and bridge 3, boiler and tree 2, circuit breakers 2, match and pilot light 1) |
-| … left as links to other ages | 0 |
+| Variables | 46 |
+| Scenes with variants | 120 |
+| Variants | 2,531 |
+| Distinct stills | 2,812 |
+| … composited | 2,507 |
+| Zip-mode hotspots | 102 |
+| Actions lowered | 56 |
+| … left for puzzles | 107 (fireplace grid 48, courtyard boxes and ship 16, observatory 13, generator 10, library journals 8, imager 6, cabin safe 4, circuit breakers 2) |
+| … left as links to other ages | 2 |
 | … left as unknown | 0 |
 | Hotspots never enabled | 1 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2) |
-| States with no button | 0 |
+| States with no button | 40 (all on the tree's alcove, 4630, where the way out, var 95, is read apart from the tree's position it is computed from: combinations of the two that the tree cannot give) |
 
 The variables: the library bookcase (0), the marker switches (2–9), the ship (10), the
-cabin door (11), the clock bridge (12), the gears (40), the dock vault (41), the
-observatory lights (71), the tree (72), the pilot light (98), the ending (106), the
-safe's handle (308), the held page and the books (1000–1002), the tower (1100), the
-courtyard boxes (1107), the clock (1111, 1112), the gas valve (1118), the breakers (1120), the
-combination book's page (1130) and the scratch value of 11 cards.
+cabin door (11), the clock bridge (12), the gears (40), the dock vault (41), the match
+(70), the observatory lights (71), the tree (72), the pilot light (98), the ending (106),
+the safe's handle (308), the held page and the books (1000–1002), the tower (1100), the
+courtyard boxes (1107), the clock (1111, 1112), the gears and their weight
+(1113–1116), the gas valve (1118), the breakers (1120), the combination book's page
+(1130) and the scratch value of 12 cards.
 
 The dock's marker switch (4143, var 4) is the switch seen in playback: a button
 toggles it and shows the scene again, and the scene has a variant for each value.
 With the seven other switches on, toggling it off also opens the vault (113), and the
 white page can be taken from it.
 
-The 39 dead ends are the cards behind puzzles not lowered yet, whose state keeps its
-initial value: the clock tower's bridge and gears (4009–4018, 4111, 4113: the clock's
-wheels), the ship (4022–4034: the courtyard boxes), the stairs inside the gears
-(4286–4290: the gears, var 40, which are lowered but behind the bridge), the rocket (4528–4539: the generator), the tree's
-alcove and its floors (4630–4650: the boiler) and the losing cards of the books (4739,
-4741: the fireplace page). Each puzzle's lowering reaches its cards.
+The 19 dead ends are the cards behind puzzles not lowered yet, whose state keeps its
+initial value: the ship (4022–4034: the courtyard boxes), the rocket (4528–4539: the
+generator) and the losing cards of the books (4739, 4741: the fireplace page). Each
+puzzle's lowering reaches its cards. The matchbox (4103) is behind the cabin's safe,
+which is not lowered either: it is not reached, so on this disc the pilot stays out and
+the tree at the bottom, though its cards are lowered.
 
 The cards differ from the stateless lowering's 240:
 
-- 51 more are reached, behind a branch other than the one for 0, a hotspot enabled
-  under a condition or an action: the library's books and shelf (4035–4091, 4377),
-  the covers of the red and blue books (4362, 4363, 4370, 4371), the tower's keys
-  (4447–4450), the observatory's zoomed views (4490–4498) and the dock forechamber
-  (4670–4710).
-- 25 are no longer reached: the ship, the rocket and the tree, above.
+- 63 more are reached, behind a branch other than the one for 0, a hotspot enabled
+  under a condition or an action: the clock tower's bridge and gears (4009–4018, 4111,
+  4113) and the stairs inside the gears (4286–4290), the library's books and shelf
+  (4035–4091, 4377), the covers of the red and blue books (4362, 4363, 4370, 4371),
+  the tower's keys (4447–4450), the observatory's zoomed views (4490–4498) and the dock
+  forechamber (4670–4710).
+- 17 are no longer reached: the ship and the rocket, above.
 
-Against the [count](#state-variants), the 266 cards have at most 10,337 stills, the
-combination panel among them (4162) left out; the lowering gives them 2,295 distinct
+Against the [count](#state-variants), the 286 cards have at most 11,396 stills, the
+combination panel among them (4162) left out; the lowering gives them 2,815 distinct
 stills (a zoom copy's stills are its card's). Every other card matches the count
-exactly. The difference, 8,042 stills:
+exactly. The difference, 8,581 stills:
 
 | Cards | Lowered | Counted | Why |
 |---|---:|---:|---|
 | 4297 (generator) | 1 | 3,072 | buttons, dials and breakers computed from state that needs the generator's puzzle (52–65, 96, 97) |
 | 4378 (tower map) | 160 | 2,560 | the redesign draws only the four buildings the tower's positions are lined up with, and neither the blinking tower nor the label |
 | 4100 (safe) | 2 | 2,000 | the digits (67–69) are computed from the combination |
+| 4113 (gears) | 2 | 540 | the gears and the weight are drawn by movies held at a frame, so the card's own images show only whether the gears are open |
 | 4709, 4698 (imager) | 2 | 430 | drawn by handlers, and computed from the imager's state (34–36, 45, 51) |
 | 4047, 4060, 4068, 4080 (journals) | 4 | 47 | pages drawn by the book handlers |
 | 4500 (observatory) | 2 | 32 | the date's digits (73–83, 88) and the view |
 | 4670, 4676, 4682, 4688, 4694 (dock forechamber) | 5 | 15 | the image block reads the imager's state (34) |
 | 4097, 4098 (boiler) | 38 | 96 | combinations the pilot light and gas valve cannot give together |
-| 4601 (tree) | 9 | 13 | positions whose entries draw the same |
+| 4601, 4632 (tree) | 17 | 22 | positions whose entries draw the same |
 
-The first seven rows are puzzle state; each puzzle's lowering adds its stills, or, for
+The first eight rows are puzzle state; each puzzle's lowering adds its stills, or, for
 a redesign, the stills it keeps. The last two are combinations the state cannot give,
 or entries that draw the same.
 

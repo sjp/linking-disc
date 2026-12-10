@@ -648,8 +648,9 @@ build's check explores the disc again with that area's state kept whole (every a
 if the finding is no area's doing), and leaves it whole in later rounds, so a puzzle
 that does not fit costs states rather than failing the build.
 
-On the real disc, five areas are found (the island's puzzles lowered so far, from 2 to
-8 scenes each), and six groups of scenes with state of their own are regions, among
+On the real disc, three areas are found (the island's puzzles lowered so far, from 2 to
+10 scenes each: the cabin's boiler with the tree's cards, the courtyard boxes and the
+breakers), and six groups of scenes with state of their own are regions, among
 them the combination book. The areas do not change the states visited yet, as play
 does not leave those puzzles in another position than it found them; the regions take
 the check from 4,865,709 states to 3,260,680, with the same menus, in about 23 s per
@@ -659,7 +660,9 @@ the marker switches read with it at the dock's vault: 17 variables, with which e
 island scene is explored (20,480 states each). Play that can raise the clock tower's
 bridge takes the check past its bound: with the clock's wheels and button lowered, it
 stops at 10 million states (about 65 s to compile and check, and 3.5 GB, in a release
-build), so the build warns, prunes nothing and keeps all 4,368 menus. With the clock's
+build), so the build warns, prunes nothing and keeps all its menus: 4,368, and 4,710 in 6
+titlesets once the cabin's boiler and the tree are lowered too (the check then takes
+about the same time and memory). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
