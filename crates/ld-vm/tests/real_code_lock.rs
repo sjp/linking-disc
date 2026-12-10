@@ -1,10 +1,11 @@
 //! Mechanical's code lock, from the archive extracted from the real source disc, lowered
 //! with state, compiled and played by `ld-vm`: the wheels turn a symbol per press and
 //! show their close-ups, the lock's button goes back to the lock's card at wrong symbols
-//! and at the engine's answer opens the staircase and shows it, and pressed again shuts
-//! it; and in every state play reaches on the lock's cards with the staircase shut,
-//! every symbol of every wheel is shown on its close-up, every combination is set, and
-//! the staircase opens only at the answer. The keys are found by walking and by the
+//! and at the engine's answer opens the staircase and shows it, the wheels start again
+//! at their first symbol once the lock is left, and the button pressed again shuts the
+//! staircase; and in every state play reaches on the lock's cards with the staircase
+//! shut, every symbol of every wheel is shown on its close-up, every combination is set,
+//! and the staircase opens only at the answer. The keys are found by walking and by the
 //! buttons' hotspots, not written down. The archive is not in the repository, so the
 //! test is ignored by default; run it with
 //! `cargo test -p ld-vm --test real_code_lock -- --ignored --nocapture`
@@ -150,6 +151,7 @@ fn the_lock_opens_the_staircase_at_the_answer_and_shuts_it() {
     println!("to the staircase: {} keys", p.keys.len());
     assert!(p.try_ride_keeping(MYST_BOOK, &keep), "down the staircase");
     p.go_to_lock();
+    assert_eq!(p.wheels(), [0, 0, 0, 0], "the wheels start again");
     p.use_hotspot(BUTTON);
     assert_eq!(p.staircase(), 0, "the button shuts the staircase again");
     p.replays();

@@ -251,10 +251,10 @@ fn the_wheels_turn_and_show_their_close_ups() {
         assert_eq!(close_up.variants.len(), 9, "wheel {place}");
     }
     assert!(p.disc.scene(scene(LOCK)).unwrap().variants.is_empty());
-    // The wheels are the age's: leaving the lock keeps them.
+    // Leaving the lock sets the wheels back to their first symbol.
     p.walk_to(scene(LANDING));
     p.walk_to(scene(LOCK));
-    assert_eq!(p.wheels(), [2, 0, 0, 0]);
+    assert_eq!(p.wheels(), [0, 0, 0, 0]);
     p.replays();
 }
 
