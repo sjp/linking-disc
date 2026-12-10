@@ -693,7 +693,13 @@ titlesets with Mechanical's elevator rotation, whose room's ten steps and the
 elevator's car, shaft and the fortress's top beyond its door take 18 more, Mechanical
 going from 123 scenes to 132 (about 37 s to compile and check, 4.8 GB at the peak of
 the whole build; 6,081 menus not reached; the step is the age's own state, so the
-game's state still takes 143 of the 192 bits). With the clock's
+game's state still takes 143 of the 192 bits), and 7,378 with Mechanical's fortress
+rotation, whose speed lever lets the lowering reach the islands at the stairs' foot in
+the other three directions, Mechanical going from 132 scenes to 195, in 273 menus (about 37 s to compile and check, 4.8 GB at the peak of the whole build; 6,154
+menus not reached; play reaches 129 of Mechanical's scenes, not the rotation room nor
+those islands, which it reaches only through the escape from the elevator, not lowered
+yet; the direction is the age's
+own state, so the game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
