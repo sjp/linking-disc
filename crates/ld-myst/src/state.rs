@@ -8,6 +8,7 @@ use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariab
 
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
+use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
 use crate::{Card, Kind, Life, Stack, VariableIndex, catalogue, lookup};
@@ -50,6 +51,9 @@ const COURTYARD_BOXES: u16 = 1107;
 const REDESIGNED: &[(&str, u16, u16)] = &[
     // The tower: no position or one of the four, instead of an angle in degrees.
     ("myst", TOWER, TOWER_VALUES),
+    // The imager's erase: whether the first press has been made, instead of the step
+    // of a ticking sequence.
+    ("myst", imager::ARMED, imager::ARMED_VALUES),
 ];
 
 /// The number of values the disc keeps for a stored catalogue number.
@@ -118,6 +122,13 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("myst", 14) => table(&[TOWER], tower::key_plaque),
         ("myst", 15) => table(&[TOWER, GEARS_OPEN, SHIP_AFLOAT], tower::window_view),
         ("myst", 16) => table(&[TOWER], tower::ladder_view),
+        // The imager: what the dock's cards show over it, the digits' images, whether
+        // it shows the water, and its picture.
+        ("myst", 34) => table(&[SELECTION, ON, ERASED], imager::shown),
+        ("myst", 35) => table(&[SELECTION], imager::left_digit),
+        ("myst", 36) => table(&[SELECTION], imager::right_digit),
+        ("myst", 45) => table(&[SELECTION, ON, ERASED], imager::showing_water),
+        ("myst", 51) => table(&[SELECTION, ERASED], imager::picture_var),
         // The breakers.
         ("myst", 93) => table(&[1120], |s| u16::from(s[0] == 1)),
         ("myst", 94) => table(&[1120], |s| u16::from(s[0] == 2)),

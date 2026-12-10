@@ -26,6 +26,7 @@ mod checkpoints;
 mod clock;
 mod error;
 mod handlers;
+mod imager;
 mod links;
 mod lower;
 mod lower_state;

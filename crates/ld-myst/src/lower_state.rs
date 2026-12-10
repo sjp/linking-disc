@@ -21,6 +21,7 @@ use crate::actions::{
 use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
 use crate::handlers::{HOVER_KIND, control_handlers};
+use crate::imager;
 use crate::links::link_target;
 use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
@@ -1476,7 +1477,8 @@ struct SceneButton {
 /// read.
 ///
 /// Myst Island's cabin safe gets a close-up of each dial, a copy of its card with an
-/// ID of its own (`docs/puzzles.md`, the cabin safe).
+/// ID of its own (`docs/puzzles.md`, the cabin safe), and the dock imager's panel draws
+/// its erase button lit by the step of the erase (`docs/puzzles.md`, the dock imager).
 ///
 /// Scene IDs are card IDs, with the card zoomed into from in the upper 16 bits for the
 /// copies of a zoomed card; button IDs are the hotspot's position in the card's `RLST`,
@@ -1503,6 +1505,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
 ) -> Result<Lowering, Error> {
     let with_close_ups = safe::with_close_ups(stack);
     let stack = with_close_ups.as_ref().unwrap_or(stack);
+    let with_erase_light = imager::with_erase_light(stack);
+    let stack = with_erase_light.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

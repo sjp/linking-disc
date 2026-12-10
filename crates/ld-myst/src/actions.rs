@@ -13,6 +13,10 @@ use crate::clock::{
     MINUTE_WHEEL, RESET_LEVER, RIGHT_LEVER, TOP_GEAR, clock_button_cases, lever_buttons,
     reset_buttons, wheel_buttons,
 };
+use crate::imager::{
+    DIGIT_HANDLER, ERASE, ERASE_STOP, IMAGER_EXIT, IMAGER_INIT, PLAY, digit_cases, erase_cases,
+    play_cases,
+};
 use crate::safe::{DIAL_HANDLER, DIALS, HANDLE, dial_cases, handle_buttons};
 use crate::state::{BLUE_PAGES, BOOKS_GONE, ENDING, HELD_PAGE, RED_PAGES, WHITE_PAGE};
 use crate::tower::{MAP_CONTROL, turn_cases};
@@ -261,6 +265,14 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("myst", GEARS_INIT | GEARS_EXIT) => Vec::new(),
         // A dial of the cabin safe, named by the variable word: a digit on.
         ("myst", DIAL_HANDLER) if DIALS.contains(&entry.var) => dial_cases(entry.var),
+        // The imager's digit buttons, by the digit's variable word and the way.
+        ("myst", DIGIT_HANDLER) => digit_cases(entry.var, entry.args.first() == Some(&1))?,
+        // The imager's play button, and its erase button: a first press lights it, a
+        // second erases. The handler before the erase stops the game's ticking, and
+        // the imager's card entry and exit only start and stop movies.
+        ("myst", PLAY) => play_cases(),
+        ("myst", ERASE) => erase_cases(),
+        ("myst", ERASE_STOP | IMAGER_INIT | IMAGER_EXIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -346,7 +358,6 @@ const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[101, 102, 200], "library journals"),
     ("myst", &[103, 211], "fireplace grid"),
     ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
-    ("myst", &[109, 117, 118, 199, 208], "imager"),
     ("myst", &[120, 210, 307], "generator"),
     (
         "myst",
