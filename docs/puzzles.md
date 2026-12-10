@@ -905,3 +905,90 @@ the go button over every value of the counts, the digits against the engine's, a
 the viewer's place in the sky. `ld-vm/tests/real_observatory.rs` (ignored) plays the
 same on Myst Island: each part to both ends, the setting forgotten off the panel, and
 each clue's date set and shown, with a minute off it showing the start's sky.
+
+## Myst Island: the courtyard boxes and the ship
+
+**Original.** Eight boxes stand around the courtyard, each seen close up on a card of
+its own (4257, 4260, 4263, 4266, 4269, 4272, 4275, 4278), reached from the courtyard's
+cards and left by the way back. Each box carries a symbol (*observed*, from the images):
+var 26 a cross (card 4275), 27 a leaf (4272), 28 an arrow (4269), 29 an eye (4266), 30 a
+snake (4263), 31 a beetle (4260), 32 an anchor (4257) and 33 a bird (4278). A box shows
+only while the pointer is over it: a hover area (hotspot 0, or 2 on 4266 and 4278)
+whose enter handler 183 sets the card's scratch value (var 105) to 1, plays the box's
+sound and redraws the box, and whose leave handler 184 sets it back to 0 and redraws
+it (*observed*: the hover's handlers; *likely*: what they do). The box (hotspot 1, or 3)
+draws an image list on its variable: nothing while the box is not shown (0), the box
+shut (1), or open with its symbol lit (2); the engine computes the variable from the
+scratch value and the box's bit of the boxes open, which it keeps for the whole game
+(*likely*). A click plays a sound, toggles the box's variable, which flips its bit
+(*observed*: opcode 0 on var 26 to 33), and calls handler 105 with the card. 105
+compares the boxes open with an answer the engine holds: if they match and the ship is
+sunk, it raises the ship (var 10 to 1); if they do not and the ship is afloat, it sinks
+it (var 10 to 0) (*likely*). The answer is the leaf, the snake and the beetle open, the
+other five shut (*likely*: the three are the constellations that the observatory shows
+at the dates the clues name). The box cards' `INIT` sets the scratch value to 0 and
+calls handler 201, which only remembers the box's sound.
+
+The ship afloat changes the pictures of the dock and of cards that look out to sea
+(4134, 4149, 4209 and others), and lets the dock lead onto it: on card 4149 the `INIT`
+handler 204 enables hotspot 2, the way onto the ship (card 4024), only while var 10 is
+set. From the deck, the ship's cards (4022 to 4034) lead to its cabin, where the
+Stoneship book links to Stoneship (card 4034). The puzzle gates Stoneship. On card 4134
+the same handler names a hotspot that is already enabled, so the ship is reached only
+from 4149 ([handlers.md](handlers.md#not-understood)).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1107, the boxes open | 0 to 255, a bit per box, var 26 bit 0 to var 33 bit 7 | game | engine |
+| 26 to 33, the boxes | 0 not shown, 1 shut, 2 open: computed from 105 and 1107 | — | — |
+| 105 on each box card, the box shown | 0, 1 | the card's own: 0 on entering it | engine |
+| 10, the ship afloat | 0 sunk, 1 afloat | progress: save codes keep it | saved game |
+
+The disc keeps 1107 and var 10 as the game does; the scratch value of the box cards is
+not kept, as the disc always shows the box.
+
+**On the disc.** *Direct*, with the hover dropped. A remote has no pointer to hover
+with, so each box is always shown: its variable reads 1 or 2 from its bit of 1107, and
+its card has a still for the box shut and one for it open. The box is a button that
+flips its bit and then sets var 10 to 1 if the boxes open are the answer and to 0 if
+they are not, which leaves the ship where the engine's raising only when sunk and
+sinking only when afloat leaves it. A button cannot branch, so the box gives one button
+for each way it can go: shut or open, and whether the flip makes the answer, each shown
+in the states it holds for. A box the answer needs open makes it only by opening, and
+any other only by shutting, so each card has three looks: two stills, one of them with
+two sets of buttons. The dock's way onto the ship
+is shown while var 10 is set, as handler 204 enables it. The sounds are left for later.
+
+The boxes open and shut one press at a time, as clicks do, and the ship is afloat after
+every press exactly when the engine's check would leave it afloat, so the ship, its
+cards and Stoneship are reached as in the game, and nothing else is.
+
+Save codes keep var 10 but not the boxes; loading a code with the ship afloat opens
+the answer's boxes, so that the game is where it was, as with the generator for the
+rocket's power: shutting one sinks the ship, as in the game.
+
+Writing var 10, which save codes keep, the box cards read 1107 with the island's
+shared state: the boxes are no longer an area of their own in the whole game's check
+([dvd-limits.md](dvd-limits.md#taking-the-state-apart)).
+
+The boxes are in `ld-myst/src/courtyard.rs`, with the answer as a plain fact: a toggle
+of a box's number as the flip of its bit, handler 105 as the check, the hover as giving
+no button and 201 as changing nothing; `state.rs` reads the boxes from 1107 alone
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/courtyard.rs` builds a stack shaped like Myst Island's (a
+courtyard card leading to the eight box cards, each with its hover, its box and its
+handlers, and the dock with the way onto the ship that 204 enables, and the ship's deck)
+and plays it by key presses: each box card draws its box shut or open with no look for
+it hidden, and each box opens and shuts; the ship stays sunk with two of the answer's
+boxes open and rises with the third, the dock then leading onto it; another box open
+sinks it, shut again it rises, and one of the answer's shut sinks it; and in every state
+play reaches, the ship is afloat exactly while the boxes open are the answer, every set
+of boxes open is reached, and the dock leads onto the ship only then.
+`ld-vm/tests/real_courtyard.rs` (ignored) plays the same on Myst Island: each box opens
+and shuts alone without raising the ship, the answer raises it, another box sinks it,
+and afloat, the dock leads onto it and on to the Stoneship book in its cabin.
+`ld-compile/tests/real_savecode.rs` checks that a code with the ship afloat comes back
+with the answer's boxes open.

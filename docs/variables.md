@@ -191,7 +191,7 @@ to 1002 (below).
 | 17–22 | fireplace rows | parameter | — | handler 103's row word; the rows are 1101–1106 | — |
 | 23 | fireplace pattern right | computed, 2 | 0 | 1101–1106 equal the engine's answer | — |
 | 24, 25 | blue, red fireplace page present | computed, 2 | 1 | the page not in its book and not held | — |
-| 26–33 | courtyard boxes | computed, 3 | 0 | 0 while var 105 is 0 (box not shown), else 1 shut or 2 open from a bit of 1107; opcode 0 flips the bit | — |
+| 26–33 | courtyard boxes | computed, 3 | 0 | 0 while var 105 is 0 (box not shown), else 1 shut or 2 open from a bit of 1107; opcode 0 flips the bit. The disc always shows the box: 1 or 2 ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)) | — |
 | 34 | imager recording sound | computed, 3 | 2 | 1108–1110: the mountain or water recording, if not erased and on | — |
 | 35, 36 | imager digits | computed, 10 | 5, 6 | 1108: the image of each digit, the digit less one and 9 for 0 | — |
 | 37 | clock wheels picture | computed, 9 | 0 | 1111, 1112 | — |
@@ -230,7 +230,7 @@ to 1002 (below).
 | 310 | imager erase step | stored, 12; 2 on the disc, the erase button lit ([puzzles.md](puzzles.md#myst-island-the-dock-imager)) | 0 | `INIT` of card 4709, handlers 118, 199 | card |
 | 1100 | tower position | stored, 360 (degrees); the disc keeps 5, none or one of the four ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)) | 0 | handlers 106, 108, 202 | age |
 | 1101–1106 | fireplace rows | stored, 256 each (eight buttons) | 0 | handler 103; `INIT` 211 clears them | card |
-| 1107 | courtyard boxes open | stored, 256 (eight boxes) | 0 | opcode 0 on var 26–33 | age |
+| 1107 | courtyard boxes open | stored, 256 (eight boxes, var 26 bit 0) | 0 | opcode 0 on var 26–33 | age |
 | 1108 | imager selection | stored, 100 | 67 | handler 109 | age |
 | 1109 | imager on | stored, 2 | 1 | handlers 109, 117 | age |
 | 1110 | imager recordings erased | stored, 16 (four recordings, a bit each in the order of var 51's pictures from bit 0) | 0 | handler 118 | age |

@@ -312,7 +312,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 | Combination book | 4059 | 100, 180, 190, 191, 200, 301 | engine: page | redesign: 150 pages turned by holding, with acceleration |
 | Fireplace grid | 4162, 4166 | 103, 104, 211 | engine: six rows of eight bits (var 23 computed) | direct: 48 toggles and one check against the engine's pattern |
 | Fireplace and library pages, red and blue books, the trapped endings | 4166, 4361, 4363, 4368, 4371, 4739, 4741 | 115, 300 | var 24, 25, 102, 103, 46, 47, 106; engine: held page, page bits, ending | direct: conditional sets on held page and page bits |
-| Courtyard boxes and ship | 4257 to 4278 (8 cards), 4149 | 105, 183, 184, 201, 204 | var 26 to 33, 10, 105; engine: open boxes | direct: toggles and one check; the hover that shows a box becomes always shown |
+| Courtyard boxes and ship | 4257 to 4278 (8 cards), 4149 | 105, 183, 184, 201, 204 | var 26 to 33, 10, 105; engine: open boxes | direct: toggles and one check; the hover that shows a box becomes always shown ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)) |
 | Library elevator and bookcase | 4379, 4383, 4451, 4452, 4366, 4373 | 119, 209 | var 0, 303 | direct: movies |
 | Clock tower wheels and bridge | 4006 | 116, 186, 187, 188, 189 | engine: hour, minute, bridge (var 12, 37, 43) | direct: one step per press instead of holding, then the button |
 | Clock tower gears and weight | 4113 | 126, 127, 138, 139, 140, 144, 145, 212, 302 | engine: three gear positions, weight, gears open (var 40) | redesign: the middle gear keeps turning while a lever is held; limited weight |

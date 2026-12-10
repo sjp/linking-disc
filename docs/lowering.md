@@ -126,7 +126,7 @@ computed ones.
 | 1 | the bookcase (var 0) and whether the books are gone (ending 4) |
 | 13–16 | the tower's position (1100), and for 15 also the gears open (var 40) and the ship afloat (var 10): [puzzles.md](puzzles.md#myst-island-the-tower-rotation) |
 | 24, 25, 102, 103 | the page not in its book, not held, and the books not gone |
-| 26–33 | the card's scratch value (box shown) and the box's bit of 1107 (*guess*: var 26 is bit 0) |
+| 26–33 | the box's bit of 1107 (var 26 bit 0), the box always shown: [puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship) |
 | 37 | the clock's hour and minute step, each modulo 3 |
 | 43 | the clock's hour × 12 + minute step |
 | 48 | the dock switch (var 4) against the ship (var 10) |
@@ -229,7 +229,7 @@ button to the card with the effects run first. A case with neither gives no butt
 | Entry | Lowers to |
 |---|---|
 | set a variable (opcode 1) | `Set` |
-| toggle a variable (0) | `Toggle`, on a variable of 2 values |
+| toggle a variable (0) | `Toggle`, on a variable of 2 values; on a courtyard box (Myst Island 26–33), `Add` of its bit to 1107 while it is shut and `Subtract` while it is open |
 | take a page (3) | below |
 | link to another age (40) | a move to the scene the link arrives in, when the age is on the disc ([The whole game](#the-whole-game)); otherwise nothing: the hotspot is left as a link to another age |
 | go to another stack (41) | nothing: the hotspot is left as a link to another age |
@@ -273,6 +273,7 @@ listed in a book, as putting it in ends the game.
 | 120 (the generator's buttons) | as [puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers) gives them, the button named by the variable word of the card's copies; 210 and 307, which only move the needles, none |
 | 158–160, 163–166, 157/161/162 (the rocket's sliders, lever, book and piano keys) | as [puzzles.md](puzzles.md#myst-island-the-rocket) gives them, a slider named by the image switch word of the card's copies; 219, 220 (the scratch value set to 0, above), 308 and 205, which only place the sliders and stop sounds, none |
 | 129–132, 134–137, 170–177, 192–197 (the observatory's sliders and buttons), 133 (its go button) | as [puzzles.md](puzzles.md#myst-island-the-observatory) gives them; 214, which only places the sliders and blinks the go button, none |
+| 105 (after a courtyard box is opened or shut) | the boxes open (1107) at the engine's answer: the ship afloat (var 10 = 1); at any other: sunk (0) ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)); 201, which only remembers the box's sound, none |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -303,7 +304,8 @@ hotspot that do the same are one button only within one band.
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
 gets buttons in the same way for its two handlers together: on Myst Island the side of
 the matchbox (181, 182), which strikes a held match, and the boiler's pilot (185, 147),
-which a lit match lights. An `INIT` handler may give buttons to the hotspot it names
+which a lit match lights; the courtyard boxes' (183, 184), which show the box, give none,
+as the disc always shows it. An `INIT` handler may give buttons to the hotspot it names
 as its target, which the game does not let the player use: Myst Island's 216, on each
 card that shows the tree, gives the tree's picture one that moves the tree a position
 with the boiler's pressure, as time does in the game.
@@ -416,21 +418,21 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 
 | | Count |
 |---|---:|
-| Cards lowered | 320 |
-| Scenes (with 10 zoom copies) | 330 |
-| Dead ends left out | 12 (below) |
-| Buttons | 1,577 |
-| … shown under a condition | 408 |
+| Cards lowered | 330 |
+| Scenes (with 10 zoom copies) | 340 |
+| Dead ends left out | 2 (below) |
+| Buttons | 1,639 |
+| … shown under a condition | 442 |
 | Most hotspots with buttons on one scene | 31 |
-| Variables | 78 |
-| Scenes with variants | 154 |
-| Variants | 3,826 |
-| Distinct stills | 4,102 |
-| … composited | 3,778 |
-| Zip-mode hotspots | 102 |
-| Actions lowered | 257 |
-| … left for puzzles | 72 (fireplace grid 48, courtyard boxes and ship 16, library journals 8) |
-| … left as links to other ages | 8 (the Selenitic book on the rocket's panel and its five close-ups, and two others) |
+| Variables | 71 |
+| Scenes with variants | 156 |
+| Variants | 3,828 |
+| Distinct stills | 4,114 |
+| … composited | 3,780 |
+| Zip-mode hotspots | 105 |
+| Actions lowered | 275 |
+| … left for puzzles | 56 (fireplace grid 48, library journals 8) |
+| … left as links to other ages | 9 (the Selenitic book on the rocket's panel and its five close-ups, the Stoneship book in the ship's cabin, and two others) |
 | … left as unknown | 0 |
 | Hotspots never enabled | 7 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2; the observatory's go button on the close-ups of its parts) |
 | States with no button | 40 (all on the tree's alcove, 4630, where the way out, var 95, is read apart from the tree's position it is computed from: combinations of the two that the tree cannot give) |
@@ -451,10 +453,10 @@ toggles it and shows the scene again, and the scene has a variant for each value
 With the seven other switches on, toggling it off also opens the vault (113), and the
 white page can be taken from it.
 
-The 12 dead ends are the cards behind puzzles not lowered yet, whose state keeps its
-initial value: the ship (4022–4034: the courtyard boxes) and the losing cards of the
-books (4739, 4741: the fireplace page). Each puzzle's lowering reaches its cards. The
-matchbox (4103), behind the cabin's safe, is reached since the safe is lowered, with a
+The 2 dead ends are the cards behind a puzzle not lowered yet, whose state keeps its
+initial value: the losing cards of the books (4739, 4741: the fireplace page). Each
+puzzle's lowering reaches its cards. The ship (4022–4034) is reached since the
+courtyard boxes are lowered, and the matchbox (4103), behind the cabin's safe, is reached since the safe is lowered, with a
 close-up of each dial (41001 to 41003), and the rocket (4528–4539) since the generator
 is, with a close-up of each button (42970 to 42979); the rocket's panel has a close-up
 of each slider (45300 to 45304) and its piano two halves (45320, 45321), and the
@@ -471,7 +473,6 @@ The cards differ from the stateless lowering's 240:
 - 26 are the close-ups the lowering adds, of the safe's dials, the generator's
   buttons, the rocket's sliders, the halves of its piano and the parts of the
   observatory's date.
-- 10 are no longer reached: the ship, above.
 
 Against the [count](#state-variants), the 286 cards have at most 11,396 stills, the
 combination panel among them (4162) left out; the lowering gives them 3,497 distinct
