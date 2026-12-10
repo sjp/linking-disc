@@ -596,7 +596,7 @@ and handlers that enable a hotspot when a variable is set.
 | Fortress rotation | 6156 (and cards that read vars 5, 6) | 109–114, 124, 205 | var 5 (direction 0–3), var 6; engine: speed and brake levers | redesign: two levers drive a physics simulation that settles on one of four directions; replace with buttons that turn the fortress to the next direction |
 | Fortress simulator | 6044 | 115–120, 206, 209 | engine only | media (no state; Phase 4): same physics as the fortress, shown only; one movie per direction, or leave out |
 | Elevator ride and escape at the top | 6119, 6120, 6327, 6150, 6151, 6156 | 121, 122, 123, 126 | var 13 (floor 0–2), var 14 (0 idle, 1 counting, 2 too late), var 23 (in cabin) | redesign: the player must press the button and step out within about five seconds; replace with a "press and step out" choice that leaves the elevator in the middle |
-| Staircase code lock | 6267 | 125 | vars 16–19 (shapes), var 15 (computed: already open, right or wrong), var 4 | direct, if var 15 becomes a condition on vars 16–19 and var 4; the answer is held in engine code, not in the data |
+| Staircase code lock | 6267 | 125 | vars 16–19 (shapes), var 15 (computed: already open, right or wrong), var 4 | redesign: a button per wheel and the lock's button with var 15's cases over vars 16–19 and var 4; the card draws the wheels at rest and each wheel has a close-up; the answer is held in engine code, not in the data |
 | Linking book to Myst | 6262 | none (opcode 40) | – | direct |
 
 ### Redesigns
@@ -604,6 +604,7 @@ and handlers that enable a hotspot when a variable is set.
 - **Mechanical elevator rotation**: the speed-and-time lever is a button that advances the rotation one step of ten, the cog drawn at rest (its movie is for later), and var 7 is read through a formula over var 11 ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)).
 - **Mechanical fortress rotation**: the speed lever is a button that turns the fortress to the next of its four directions, going round, and the brake does nothing of its own; the gears' movie and the direction's sound are for later. The simulator (115–120, 206, 209) keeps nothing: its levers get no button, and it is to show only its start-up movie. Var 6 is read through a formula over var 5 ([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)).
 - **Mechanical elevator escape**: at the top, after the middle button is pressed, offer "stay" (the middle button again: ride to the middle, card 6327, var 13 = 1, var 14 = 2) and "step out" (the doorway: the elevator leaves, var 13 = 1, var 14 = 0 as the doorway's script sets it, card 6151) without a timer ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)).
+- **Mechanical code lock**: each wheel is a button that turns it a symbol, and the lock's button opens the staircase at the answer (var 4 = 1, card 6264), shows the lock again at any other symbols, and shuts the staircase once open, in place of the switch on var 15; the lock's card shows the wheels at rest and each wheel has a close-up of its own (62671–62674); handler 125's movie is for later ([puzzles.md](puzzles.md#mechanical-the-code-lock)).
 
 ### Not understood
 

@@ -148,7 +148,9 @@ computed ones.
 | 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
 | 6 | the fortress's direction (var 5), 1 at the direction at which the doorways show the big cog: [puzzles.md](puzzles.md#mechanical-the-fortress-rotation) |
 
-The others need a puzzle's answer or its redesign: the fireplace (23). The safe's digits (67–69) are kept as stored state of the safe's card
+The others need a puzzle's answer or its redesign: the fireplace (23). Mechanical's
+lock result (15) is not read, as the code lock's button is the redesign's
+([puzzles.md](puzzles.md#mechanical-the-code-lock)). The safe's digits (67–69) are kept as stored state of the safe's card
 ([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
 
 ### Looks
@@ -180,10 +182,11 @@ up with the first spread on the card's picture
 (0, 0): each page is a whole picture, the first the card's own
 ([puzzles.md](puzzles.md#myst-island-the-library-journals)).
 
-A combination panel shows its controls at rest until its own close-ups are lowered
-(as decided for the panels): on Mechanical's code lock (card 6267), the four shapes
-(vars 16–19) are drawn at their initial values, where each combination would be a look
-of its own (10,000).
+A combination panel's card and the close-ups of its controls each draw only their own
+control, the others at their initial values, where drawing them all would give a look
+for each combination (`at_rest` in `lower_state.rs`, as decided for the panels): Myst
+Island's cabin safe, generator, rocket and observatory, and Mechanical's code lock
+(card 6267, whose four wheels would give 10,000 looks).
 
 Every combination of the values of the reads is tried, at most 65,536 per card. Reads
 that share stored state (the clock's wheels and time, the gas valve's picture and the
@@ -245,7 +248,7 @@ button to the card with the effects run first. A case with neither gives no butt
 | Entry | Lowers to |
 |---|---|
 | set a variable (opcode 1) | `Set` |
-| toggle a variable (0) | `Toggle`, on a variable of 2 values; on a courtyard box (Myst Island 26–33), `Add` of its bit to 1107 while it is shut and `Subtract` while it is open |
+| toggle a variable (0) | `Toggle`, on a variable of 2 values; on a courtyard box (Myst Island 26–33), `Add` of its bit to 1107 while it is shut and `Subtract` while it is open; on a wheel of Mechanical's code lock (16–19), `Add` of 1, going round |
 | take a page (3) | below |
 | link to another age (40) | a move to the scene the link arrives in, when the age is on the disc ([The whole game](#the-whole-game)); otherwise nothing: the hotspot is left as a link to another age |
 | go to another stack (41) | nothing: the hotspot is left as a link to another age |
@@ -355,7 +358,9 @@ also give a hotspot buttons in place of its script, by card and hotspot
 (`hotspot_buttons` in `actions.rs`): on Mechanical the elevator's middle button at the
 top (card 6120, hotspot 2), one button that starts the escape's countdown and, while it
 counts, rides down to the middle of the shaft
-([puzzles.md](puzzles.md#mechanical-the-elevator-escape)).
+([puzzles.md](puzzles.md#mechanical-the-elevator-escape)), and the code lock's button
+(card 6267 and its close-ups, hotspot 4), one button that opens the staircase at the
+answer and shuts it once open ([puzzles.md](puzzles.md#mechanical-the-code-lock)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
@@ -446,9 +451,7 @@ Selenitic 1,050,081, Channelwood 11,945, D'ni 933), and pruning leaves out of Ch
 117 of its 261 scenes; Myst Island alone passes 30 million states. Most scenes not
 reached are behind puzzles not yet lowered (such as Selenitic's sound receiver and
 lock, Mechanical's rotations and Channelwood's water), and the ages themselves are
-reached from Myst Island only through its puzzles. Mechanical's
-code lock (card 6267) is drawn with its four wheels at rest (`AT_REST` in
-`lower_state.rs`), since drawing each combination gave it 10,000 looks.
+reached from Myst Island only through its puzzles.
 
 ### Report
 

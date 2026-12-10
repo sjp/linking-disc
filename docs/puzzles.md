@@ -1366,3 +1366,79 @@ middle, and both outcomes are reached. `ld-vm/tests/real_escape.rs` (ignored) pl
 Mechanical from the real disc: up to the top, the middle button, and each of the two
 choices, with the floor and the countdown the game leaves; having stepped out, play
 reaches the rotation room and calls the elevator back up.
+
+## Mechanical: the code lock
+
+**Original.** Down from the fortress, a lock (card 6267, reached from 6245 and 6250)
+keeps the staircase to the book back to Myst Island (6262) shut. It has four wheels
+(hotspots 0 to 3, left to right), each of whose scripts plays a click and an animation
+of the wheel and toggles its variable (16 to 19), which the engine takes as turning the
+wheel one symbol of ten on, going round from the last to the first (*likely*); the card
+draws each wheel's symbol with an image switch on its variable (hotspots 8 to 11)
+(*observed*). The button below them (hotspot 4) is a switch on var 15, which the engine
+computes: 0 with the staircase already open (var 4), 1 with it shut and the wheels at
+the symbols the engine holds, 2 at any others (*likely*). With the staircase open the
+button shuts it (var 4 toggled) and the card stays; at the answer it plays the
+staircase's opening (handler 125, a movie), opens it (var 4 toggled) and goes to the
+view of the staircase (6264); at any other symbols it only clicks. The view of the
+staircase draws it open or shut by var 4, and the way down from 6245 (hotspot 2) is a
+switch on it. The answer is held by the engine; the disc has it as a plain fact in
+`ld-myst/src/code_lock.rs`, and this page does not spell it out. The lock gates the
+book back to Myst Island, the age's way home.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 16 to 19, the wheels, left to right | 0 to 9 each | the age: reset on entering it (as decided) | saved game |
+| 4, the staircase open | 0, 1 | the visit | saved game |
+| 15, the lock's result | 0 to 2 | — | computed from vars 4 and 16 to 19 |
+
+The disc keeps each wheel as a variable of ten values, 4 bits each of the age's own
+state, and var 4 as a switch; var 15 is not read, as the lock's button is the
+redesign's.
+
+**On the disc.** *Redesign.* Each wheel is a button that turns it one symbol on, going
+round, as a click does (the toggle of a wheel's variable is carried as a turn). The
+lock's button is carried as one button in place of its script: with the staircase
+shut and the wheels at the answer it opens the staircase and shows it (var 4 = 1, to
+6264); at any other symbols it shows the lock's card again, as the button springs
+back; with the staircase open it shuts it (var 4 = 0) and stays. The check is the
+engine's.
+
+Drawn together, the four wheels would give the lock's card a still for each of their
+10,000 combinations. Instead, as decided for combination panels, the lock's card shows
+the wheels at rest (at their first symbol), and each wheel has a close-up: a copy of
+the lock's card, with the same buttons, that draws only that wheel, the others at
+rest, with a still for each of its ten symbols. Pressing a wheel, on the lock's card or
+on any close-up, turns it and shows its close-up; the button and the ways out work from
+every one of them. The wheels are the age's, as in the game, so they keep what has been
+set while the player goes elsewhere in the age. The lock's card and its close-ups come
+to 92 menus on the real disc. The clicks, the wheels' animations and the staircase's
+movie are left for later.
+
+The symbols are the original's, set one press at a time, and the button opens the
+staircase at the same answer and at no other, and shuts it as in the game, so the
+staircase and the book are reached exactly as in the game. The close-ups are new cards
+for the disc, numbered 62671 to 62674 after the lock's card and the wheel's place; play
+reaches them only from the lock.
+
+The close-ups are made in `ld-myst/src/code_lock.rs` as copies of the lock's card
+before the lowering, as the safe's are (`safe::with_copies`), whose wheel hotspots also
+show their close-up; the wheels are lowered as the toggles' cases (`toggle_cases` in
+`actions.rs`) and the button as the buttons the redesign gives the hotspot in place of
+its script (`hotspot_buttons`) ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/code_lock.rs` builds a stack shaped like Mechanical's (the
+landing, the lock with its wheels, their symbols and its button as a switch on the
+lock's result, the view of the staircase with its way down by var 4, and the room at
+its foot) and plays it by key presses: each wheel turns a symbol per press, going
+round, and shows its close-up, which has a still per symbol of its wheel; the wheels
+keep their symbols once the lock is left; the button goes back to the lock's card at
+wrong symbols, opens the staircase and shows it at the engine's answer, and shuts it
+when pressed again; and in every state play reaches on the lock's cards with the
+staircase shut, every symbol of every wheel is shown on its close-up, every
+combination is set, and the staircase opens only at the answer.
+`ld-vm/tests/real_code_lock.rs` (ignored) plays the same on Mechanical from the real
+disc: the book back to Myst Island is out of reach until the lock opens the staircase
+at the answer, and reached once it does.
