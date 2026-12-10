@@ -135,8 +135,9 @@ computed ones.
 | 99, 305, 307 | the pilot light (var 98) and the gas valve (1118) |
 
 The others need a puzzle's answer or its redesign: the fireplace (23), the imager (34–36,
-45, 51), the rocket's power (44), the generator (52–65, 96, 97), the safe's digits
-(67–69) and the observatory (73–83, 88).
+45, 51), the rocket's power (44), the generator (52–65, 96, 97) and the observatory
+(73–83, 88). The safe's digits (67–69) are kept as stored state of the safe's card
+([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
 
 ### Looks
 
@@ -423,7 +424,7 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 | … composited | 2,507 |
 | Zip-mode hotspots | 102 |
 | Actions lowered | 56 |
-| … left for puzzles | 107 (fireplace grid 48, courtyard boxes and ship 16, observatory 13, generator 10, library journals 8, imager 6, cabin safe 4, circuit breakers 2) |
+| … left for puzzles | 103 (fireplace grid 48, courtyard boxes and ship 16, observatory 13, generator 10, library journals 8, imager 6, circuit breakers 2) |
 | … left as links to other ages | 2 |
 | … left as unknown | 0 |
 | Hotspots never enabled | 1 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2) |
@@ -445,9 +446,8 @@ white page can be taken from it.
 The 19 dead ends are the cards behind puzzles not lowered yet, whose state keeps its
 initial value: the ship (4022–4034: the courtyard boxes), the rocket (4528–4539: the
 generator) and the losing cards of the books (4739, 4741: the fireplace page). Each
-puzzle's lowering reaches its cards. The matchbox (4103) is behind the cabin's safe,
-which is not lowered either: it is not reached, so on this disc the pilot stays out and
-the tree at the bottom, though its cards are lowered.
+puzzle's lowering reaches its cards. The matchbox (4103), behind the cabin's safe, is
+reached since the safe is lowered, with a close-up of each dial (41001 to 41003).
 
 The cards differ from the stateless lowering's 240:
 
@@ -468,7 +468,7 @@ exactly. The difference, 8,581 stills:
 |---|---:|---:|---|
 | 4297 (generator) | 1 | 3,072 | buttons, dials and breakers computed from state that needs the generator's puzzle (52–65, 96, 97) |
 | 4378 (tower map) | 160 | 2,560 | the redesign draws only the four buildings the tower's positions are lined up with, and neither the blinking tower nor the label |
-| 4100 (safe) | 2 | 2,000 | the digits (67–69) are computed from the combination |
+| 4100 (safe) | 2 | 2,000 | the redesign draws the dials at rest on the safe's card, and each on a close-up of its own (41001–41003, 20 stills each with the handle) |
 | 4113 (gears) | 2 | 540 | the gears and the weight are drawn by movies held at a frame, so the card's own images show only whether the gears are open |
 | 4709, 4698 (imager) | 2 | 430 | drawn by handlers, and computed from the imager's state (34–36, 45, 51) |
 | 4047, 4060, 4068, 4080 (journals) | 4 | 47 | pages drawn by the book handlers |

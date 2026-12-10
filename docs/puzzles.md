@@ -342,10 +342,79 @@ stairs, and shuts them again with the reset lever; and it checks every press of 
 in every state reachable on the gears' card (66 positions of the gears and the weight
 while shut).
 
+## Myst Island: the cabin safe
+
+**Original.** The safe stands in the cabin (card 4100, reached from the cabin's door,
+4099). Its three dials (hotspots 3, 2 and 1, left to right) each call handler 121 with
+the dial's variable word (67, 68, 69), which turns that dial one digit on, going round
+from 9 to 0, with a click (*observed*); the card draws each dial's digit with an image
+switch on its variable (hotspots 8, 7, 6) (*observed*). The engine keeps the three
+digits as one number from 0 to 999, the left dial its hundreds, and computes vars 67 to
+69 from it (*likely*). The handle (hotspot 0) is a control dragged down with the mouse
+(handlers 122, 123, 124): pulled all the way with the dials at the combination the
+engine holds, 7, 2, 4 left to right, the safe opens onto the matchbox (card 4103);
+pulled at any other, the handle springs back and nothing opens (*likely*). An image
+switch on var 308 draws the handle down while the matchbox card goes back to the safe.
+Leaving by the back of the card (hotspot 5) goes to the cabin's door. The clue to the
+combination is the key plaque the tower rotation shows for the cabin
+([the tower rotation](#myst-island-the-tower-rotation)). The safe gates the matches,
+and with them the boiler's pilot, the tree and the way to Channelwood
+([the cabin boiler and the tree](#myst-island-the-cabin-boiler-and-the-tree)).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 67, 68, 69, the dials, left to right | 0 to 9 each | the safe's card and its close-ups: 0 each time play comes to them from another card | engine |
+| 308, the handle drawn down | 0, 1 | the card's own | engine |
+
+The game keeps the combination as one number for the whole game; the disc keeps the
+three digits, as the dials show them, and only on the safe's cards, as decided for
+dials that sit on one card: they start at 0 each time the safe is entered, and the
+player sets them again on each visit.
+
+**On the disc.** *Redesign.* Each dial is a button that turns it one digit on, going
+round, as a click does; the handle is a button that, with the dials at the
+combination, opens the safe onto the matches, and at any other shows the safe's card
+again, as the handle springs back. The check is the engine's.
+
+Drawn together, the three dials would give the safe's card a still for each of the
+1,000 combinations. Instead, as decided for combination panels, the safe's card shows
+the dials at rest (at 0), and each dial has a close-up: a copy of the safe's card, with
+the same buttons, that draws only that dial, the others at rest, with a still for each
+of its ten digits. Pressing a dial, on the safe's card or on any close-up, turns it and
+shows its close-up; the handle and the way back work from every one of them. The four
+cards keep the dials between them, so moving from one close-up to another keeps what
+has been set, and leaving for any other card sets them back to 0. The safe's card and
+its close-ups come to 77 menus on the real disc rather than about 2,000. The click and
+the handle's frames and sounds are left for later.
+
+The digits are the original's, set one press at a time, and the handle opens the safe
+at the same combination and at no other, so the matches are reached exactly as in the
+game. The close-ups are new cards for the disc, numbered 41001 to 41003 after the
+safe's card and the dial's place; play reaches them only from the safe.
+
+The close-ups are made in `ld-myst/src/safe.rs` as copies of the safe's card before the
+lowering, whose dial hotspots also show their close-up; the dials are lowered as the
+handler's cases (handler 121) and the handle as the control's buttons
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/safe.rs` builds a stack shaped like Myst Island's (the cabin's
+door, the safe with its handle, dials and digits, and the matches) and plays it by key
+presses: each dial turns a digit per press, going round, and shows its close-up, which
+has a still per digit of its dial; the handle goes back to the safe at a wrong
+combination and opens onto the matches at the engine's, where a match is taken; the
+dials are back at 0 once the safe is left; and in every state play reaches, every
+combination is set on the safe's cards and the matches are reached from them only at
+the engine's. `ld-vm/tests/real_safe.rs` (ignored) plays the same on Myst Island,
+exploring every state play reaches on the safe's cards; `real_tree.rs` opens the safe
+on its way to the pilot, the tree and Channelwood's book.
+
 ## Myst Island: the cabin boiler and the tree
 
 **Original.** The matches are in the cabin's safe (card 4100), whose handle, pulled with
-the dial at the combination held in the engine, opens onto the matchbox (card 4103).
+the dials at the combination held in the engine, opens onto the matchbox (card 4103)
+([the cabin safe](#myst-island-the-cabin-safe)).
 Opening the box's lid (hotspot 5) enables the match's hotspot (4), which takes a match
 while none is held (var 70 to 0) (*observed*); moving the pointer off the side of the
 box (hover area 2, handler 182 on leaving) strikes a held match, which burns for a
@@ -427,10 +496,6 @@ the pilot light, the way to Channelwood: with it lit, the valve and the tree are
 play, so after loading a code the way down is open as it was, the valve shut and the
 tree at the bottom.
 
-The cabin's safe is not lowered yet, so on the real disc play does not reach the
-matches, and the pilot, the tree and the alcove stay where a new game has them; the
-valve wheels turn.
-
 The buttons are in `ld-myst/src/tree.rs`: the valve wheels and the release as the
 controls' buttons, the box and the pilot as the hover areas' buttons, and the tree's
 as the buttons handler 216 gives the picture it names
@@ -448,6 +513,6 @@ valve there; the release takes the tree down from the top to the island and no l
 and in every state play reaches, the alcove is entered only at the island or the
 bottom and with the pilot lit, the tree moves one position as the game moves it, and
 every position is reached, inside the alcove too, the lookout from 6 up.
-`ld-vm/tests/real_tree.rs` (ignored) plays the same on Myst Island, with the safe's
-handle opening straight onto the matches before lowering, and checks every state play
-reaches around the cabin and the tree.
+`ld-vm/tests/real_tree.rs` (ignored) plays the same on Myst Island, opening the safe
+for the match and walking on from the book room to the book to Channelwood, and checks
+every state play reaches around the cabin and the tree from the opened safe.
