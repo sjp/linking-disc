@@ -24,6 +24,7 @@ mod book;
 mod catalogue;
 mod checkpoints;
 mod clock;
+mod courtyard;
 mod error;
 mod generator;
 mod handlers;

@@ -8,6 +8,7 @@ use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariab
 
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
+use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
@@ -44,8 +45,6 @@ pub(crate) const WHITE_PAGE: u16 = 13;
 /// The red and blue books' pages, one bit per page.
 pub(crate) const RED_PAGES: u16 = 1001;
 pub(crate) const BLUE_PAGES: u16 = 1002;
-/// Myst Island's courtyard boxes, one bit per box.
-const COURTYARD_BOXES: u16 = 1107;
 
 /// Stored state that the disc keeps in fewer values than the game, because a redesign
 /// for the remote keeps only the values that matter, by archive and number: the range
@@ -80,8 +79,9 @@ pub(crate) enum Formula {
     PagePresent { book: u16, mask: u16, page: u16 },
     /// 1 while a bit (`mask`) of a stored value that holds a set of flags is set.
     Bit { source: u16, mask: u16 },
-    /// A courtyard box: 0 while the card's scratch value is 0 (the box not shown),
-    /// else 1 shut or 2 open, by the box's bit of the boxes' state.
+    /// A courtyard box: 1 shut or 2 open, by the box's bit of the boxes open. The game
+    /// reads 0 while the box is not shown (the card's scratch value 0, until the
+    /// pointer is over it); the disc always shows it.
     CourtyardBox { mask: u16 },
 }
 
@@ -108,8 +108,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             mask: 1 << 5,
             page: 12,
         }),
-        ("myst", n @ 26..=33) => Some(Formula::CourtyardBox {
-            mask: 1 << (n - 26),
+        ("myst", n @ courtyard::FIRST_BOX..=courtyard::LAST_BOX) => Some(Formula::CourtyardBox {
+            mask: courtyard::bit(n),
         }),
         // The clock tower's control wheels: the hour and the minute step, each modulo 3.
         ("myst", 37) => table(&[1111, 1112], |s| 3 * (s[1] % 3) + s[0] % 3),
@@ -351,13 +351,6 @@ pub(crate) enum Source {
     Stored(VariableId),
     /// A computed value.
     Computed(Formula),
-    /// A courtyard box, on its card.
-    Box {
-        /// The card, whose scratch value says whether the box is shown.
-        card: u16,
-        /// The box's bit of the boxes' state.
-        mask: u16,
-    },
 }
 
 /// A read of a catalogue number on a card.
@@ -382,7 +375,7 @@ impl Read {
 }
 
 /// The same read, wherever it is: the number, and the card for state each card keeps
-/// for itself (the scratch value, and what is computed from it).
+/// for itself (the scratch value).
 pub(crate) type ReadKey = (u16, Option<u16>);
 
 /// A stored value the lowering has made an IR variable for.
@@ -419,12 +412,7 @@ impl<'a> StateModel<'a> {
 
     /// The key of a read of `number` on `card`.
     pub(crate) fn key(&self, card: u16, number: u16) -> ReadKey {
-        let scoped = number == SCRATCH
-            || matches!(
-                formula(&self.stack.name, number),
-                Some(Formula::CourtyardBox { .. })
-            );
-        (number, scoped.then_some(card))
+        (number, (number == SCRATCH).then_some(card))
     }
 
     /// The IR variable of a stored number, made the first time it is asked for.
@@ -501,25 +489,21 @@ impl<'a> StateModel<'a> {
                         Formula::Table { sources, .. } => sources.to_vec(),
                         Formula::PagePresent { book, .. } => vec![ENDING, book, HELD_PAGE],
                         Formula::Bit { source, .. } => vec![source],
-                        Formula::CourtyardBox { .. } => vec![SCRATCH, COURTYARD_BOXES],
+                        Formula::CourtyardBox { .. } => vec![COURTYARD_BOXES],
                     };
                     for source in sources {
                         self.stored(card, source)
                             .expect("a formula reads stored state");
                     }
-                    if let Formula::CourtyardBox { mask } = f {
-                        return Read {
-                            values: entry.values,
-                            initial: entry.initial,
-                            source: Source::Box {
-                                card: card.id,
-                                mask,
-                            },
-                        };
-                    }
+                    // A courtyard box is shown from the start, shut, where the game
+                    // hides it until the pointer is over it.
+                    let initial = match f {
+                        Formula::CourtyardBox { .. } => courtyard::SHUT_BOX,
+                        _ => entry.initial,
+                    };
                     Read {
                         values: entry.values,
-                        initial: entry.initial,
+                        initial,
                         source: Source::Computed(f),
                     }
                 }
@@ -638,23 +622,16 @@ impl<'a> StateModel<'a> {
                     }
                 }))
             }
-            Source::Box { card, mask } => {
-                let shown = self
-                    .stored_in(Some(card), SCRATCH, &BTreeSet::from([0]))
-                    .not();
+            Source::Computed(Formula::CourtyardBox { mask }) => {
                 let open = Tri::When(Condition::AnyBits {
                     variable: self.id(None, COURTYARD_BOXES),
                     mask,
                 });
                 Tri::any(set.iter().map(|&v| match v {
-                    0 => shown.clone().not(),
-                    1 => Tri::all([shown.clone(), open.clone().not()]),
-                    2 => Tri::all([shown.clone(), open.clone()]),
+                    1 => open.clone().not(),
+                    2 => open.clone(),
                     _ => Tri::Never,
                 }))
-            }
-            Source::Computed(Formula::CourtyardBox { .. }) => {
-                unreachable!("a courtyard box is read as Source::Box")
             }
         }
     }
@@ -722,11 +699,8 @@ impl<'a> StateModel<'a> {
                 self.id(None, book),
                 self.id(None, HELD_PAGE),
             ],
-            Source::Box { card, .. } => {
-                vec![self.id(Some(card), SCRATCH), self.id(None, COURTYARD_BOXES)]
-            }
             Source::Computed(Formula::CourtyardBox { .. }) => {
-                unreachable!("a courtyard box is read as Source::Box")
+                vec![self.id(None, COURTYARD_BOXES)]
             }
         }
     }
@@ -746,6 +720,9 @@ impl StateModel<'_> {
             Source::Computed(Formula::Bit { source, mask }) => {
                 Some(u16::from(value(self.id(None, source)) & mask != 0))
             }
+            Source::Computed(Formula::CourtyardBox { mask }) => {
+                Some(1 + u16::from(value(self.id(None, COURTYARD_BOXES)) & mask != 0))
+            }
             _ => None,
         }
     }
@@ -758,13 +735,6 @@ impl StateModel<'_> {
                     && value(self.id(None, book)) & mask == 0
                     && value(self.id(None, HELD_PAGE)) != page,
             ),
-            Source::Box { card, mask } => {
-                if value(self.id(Some(card), SCRATCH)) == 0 {
-                    0
-                } else {
-                    1 + u16::from(value(self.id(None, COURTYARD_BOXES)) & mask != 0)
-                }
-            }
             _ => self.eval(read, value).expect("a read of stored state"),
         }
     }

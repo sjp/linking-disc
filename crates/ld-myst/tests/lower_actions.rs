@@ -36,6 +36,7 @@ const RED_PAGES: u16 = 1001;
 
 /// The handler word of a hotspot script entry calls the age handler of that number.
 const FIREPLACE_BUTTON: u16 = 103;
+const JOURNAL_PAGE_BACK: u16 = 101;
 const UNKNOWN_HANDLER: u16 = 250;
 
 const ENABLED: u16 = 2;
@@ -153,7 +154,13 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
                 0,
                 &script(&[(UNKNOWN_HANDLER, 0, &[])]),
             )
-            .hotspot(13, 0, rect(7), 0, &[183, 184]),
+            .hotspot(
+                5,
+                ENABLED,
+                rect(7),
+                0,
+                &script(&[(JOURNAL_PAGE_BACK, 0, &[])]),
+            ),
         None,
         None,
     );
@@ -557,8 +564,8 @@ fn hotspots_of_puzzles_links_and_unknown_handlers_are_left_and_reported() {
     assert_eq!(
         left,
         [
-            ("courtyard boxes and ship", 1),
             ("fireplace grid", 1),
+            ("library journals", 1),
             ("links to other ages", 1)
         ]
     );

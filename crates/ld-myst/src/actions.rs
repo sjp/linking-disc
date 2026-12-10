@@ -13,6 +13,7 @@ use crate::clock::{
     MINUTE_WHEEL, RESET_LEVER, RIGHT_LEVER, TOP_GEAR, clock_button_cases, lever_buttons,
     reset_buttons, wheel_buttons,
 };
+use crate::courtyard;
 use crate::generator::{
     BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
 };
@@ -298,6 +299,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // disc keeps on the panel's cards from the date play starts at.
         ("myst", observatory::GO) => observatory::go_cases(),
         ("myst", observatory::PANEL_INIT) => Vec::new(),
+        // After a courtyard box is opened or shut: the ship afloat exactly while the
+        // boxes open are the engine's answer. A box card's entry only remembers the
+        // box's sound.
+        ("myst", courtyard::CHECK) => courtyard::check_cases(),
+        ("myst", courtyard::BOX_INIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -382,6 +388,8 @@ pub(crate) fn hover_buttons(stack: &str, handlers: [u16; 2]) -> Option<Vec<Contr
         // The side of the matchbox strikes a match; the pilot is lit by a lit one.
         ("myst", MATCHBOX) => Some(strike_buttons()),
         ("myst", PILOT_LIGHT) => Some(pilot_buttons()),
+        // A courtyard box shows while the pointer is over it; the disc always shows it.
+        ("myst", courtyard::HOVER) => Some(Vec::new()),
         _ => None,
     }
 }
@@ -397,11 +405,19 @@ pub(crate) fn target_buttons(stack: &str, handler: u16) -> Option<Vec<ControlBut
     }
 }
 
+/// The cases of a toggle (opcode 0) of a computed catalogue number that the lowering
+/// carries to the disc, `None` for any other number: a courtyard box opens or shuts.
+pub(crate) fn toggle_cases(stack: &str, number: u16) -> Option<Vec<Case>> {
+    match stack {
+        "myst" => courtyard::toggle_cases(number),
+        _ => None,
+    }
+}
+
 /// The puzzles that the handlers left to them belong to, by archive and handler.
 const PUZZLES: &[(&str, &[u16], &str)] = &[
     ("myst", &[101, 102, 200], "library journals"),
     ("myst", &[103, 211], "fireplace grid"),
-    ("myst", &[105, 183, 184, 201], "courtyard boxes and ship"),
 ];
 
 /// The puzzle a handler that the lowering does not carry belongs to.

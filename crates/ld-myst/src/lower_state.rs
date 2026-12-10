@@ -16,7 +16,7 @@ use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode,
 
 use crate::actions::{
     Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hover_buttons,
-    puzzle_of, take_from_vault, take_page, target_buttons, vault_page,
+    puzzle_of, take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
 };
 use crate::book::{BOOK_CARD, BOOK_INIT, BOOK_PAGE, SPREAD_AT};
 use crate::checkpoints::checkpoints;
@@ -400,7 +400,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 entry.var,
                 *entry.args.first().ok_or(Left::Unknown)?,
             )),
-            Opcode::ToggleVariable => one(Write::Toggle(entry.var)),
+            Opcode::ToggleVariable => {
+                toggle_cases(stack, entry.var).or_else(|| one(Write::Toggle(entry.var)))
+            }
             Opcode::TakePage => {
                 let (_, read) = self.read(card, entry.var);
                 if let Some(page) = self.model.page_of(&read) {
