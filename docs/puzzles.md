@@ -89,9 +89,8 @@ seven off it stays shut, and in every state play reaches it is open only with th
 switch off and the seven others on; and each way out shuts it and turns the dock switch
 back on, with the page still held if it was taken. `ld-vm/tests/real_vault.rs`
 (ignored) plays the same on Myst Island, finding the keys by walking to each switch
-rather than writing them down; until the clock tower's puzzle is lowered, it copies the
-clock tower's switch onto card 4003, the shore in front of the clock tower, before
-lowering.
+rather than writing them down, and raising the clock tower's bridge with the clock's
+wheels and button to reach the clock tower's switch.
 
 ## Myst Island: the tower rotation
 

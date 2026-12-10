@@ -3,10 +3,9 @@
 //! vault opens when the dock switch is turned off while the seven other switches are
 //! on, and its page can then be taken; it stays shut otherwise; and leaving the dock
 //! shuts it and turns the dock switch back on. The keys are found by walking to each
-//! switch, not written down. The clock tower's switch is behind the clock tower's
-//! puzzle, which the lowering does not carry yet, so the test copies the switch's
-//! hotspot onto the card in front of the clock tower before lowering. The archive is
-//! not in the repository, so the test is ignored by default; run it with
+//! switch, not written down; the clock tower's switch is across the bridge, which the
+//! test raises by setting the clock and pressing its button. The archive is not in the
+//! repository, so the test is ignored by default; run it with
 //! `cargo test -p ld-vm --test real_vault -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
 
@@ -39,10 +38,22 @@ const DOCK_VAULT: u32 = 41;
 const HELD_PAGE: u32 = 1000;
 const WHITE_PAGE: u16 = 13;
 
-/// The clock tower's switch: its card and hotspot, and the card in front of the clock
-/// tower, on the shore, that its copy is put on.
-const CLOCK_TOWER_SWITCH: (u16, u16) = (4018, 3);
-const SHORE: u16 = 4003;
+/// The bridge to the clock tower raised, and the clock's hour and minute.
+const BRIDGE: u32 = 12;
+const HOUR: u32 = 1111;
+const MINUTE: u32 = 1112;
+
+/// The clock's wheels and button: their card, the hour and the minute wheels' and the
+/// button's hotspots, and the time, in hours and five-minute steps, that raises the
+/// bridge.
+const WHEELS: SceneId = SceneId(4006);
+const HOUR_WHEEL: u32 = 2;
+const MINUTE_WHEEL: u32 = 1;
+const CLOCK_BUTTON: u32 = 0;
+const BRIDGE_TIME: (u16, u16) = (2, 8);
+
+/// The clock tower's switch: the variable, its card across the bridge and its hotspot.
+const CLOCK_TOWER_SWITCH: (u32, u32, u32) = (3, 4018, 3);
 
 /// The marker switches but the dock's and the clock tower's: the variable, a card that
 /// shows it and the hotspot that flips it there.
@@ -62,30 +73,18 @@ const PAGE_HOTSPOT: u32 = 2;
 /// The dock's ways out that the vault's state does not hide.
 const WAYS_OUT: [u32; 3] = [1, 5, 6];
 
-/// The flag of a hotspot enabled when its card is shown.
-const ENABLED: u16 = 2;
-
 const SHUT: u16 = 0;
 const OPEN_EMPTY: u16 = 1;
 const OPEN_WITH_PAGE: u16 = 2;
 
-/// Myst Island, with the clock tower's switch copied onto the shore, lowered with state,
-/// compiled and started, with the clock tower's switch as [`SWITCHES`] gives the others,
-/// or `None` without the archive.
-fn player() -> Option<(Player, (u32, u32, u32))> {
+/// Myst Island lowered with state, compiled and started, or `None` without the archive.
+fn player() -> Option<Player> {
     let Some(path) = myst_archive() else {
         eprintln!("skipped: no extracted myst.dat under work/extract");
         return None;
     };
     let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
-    let mut stack = Stack::read("myst", &mut archive).unwrap();
-    let (card, index) = CLOCK_TOWER_SWITCH;
-    let mut copy = stack.cards[&card].hotspots[usize::from(index)].clone();
-    let shore = stack.cards.get_mut(&SHORE).unwrap();
-    let copy_index = u16::try_from(shore.hotspots.len()).unwrap();
-    copy.record.index = copy_index;
-    copy.record.flags |= ENABLED;
-    shore.hotspots.push(copy);
+    let stack = Stack::read("myst", &mut archive).unwrap();
     let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
     let disc = lower_stack_with_state(&stack, &graph, &mut archive)
         .unwrap()
@@ -97,8 +96,7 @@ fn player() -> Option<(Player, (u32, u32, u32))> {
         menus_per_titleset: 4096,
         ..Limits::NATIVE
     };
-    let clock_tower = (3, SHORE.into(), copy_index.into());
-    Some((Player::new(disc, &limits), clock_tower))
+    Some(Player::new(disc, &limits))
 }
 
 impl Player {
@@ -117,6 +115,26 @@ impl Player {
         assert_eq!(self.value(DOCK_SWITCH), 1 - before);
     }
 
+    /// Steps the wheel of `hotspot` until `number` shows `value`.
+    fn set_wheel(&mut self, hotspot: u32, number: u32, value: u16) {
+        for _ in 0..12 {
+            if self.value(number) == value {
+                return;
+            }
+            self.use_hotspot(hotspot);
+        }
+        panic!("the wheel never shows {value}");
+    }
+
+    /// Raises the bridge to the clock tower: sets the clock and presses its button.
+    fn raise_bridge(&mut self) {
+        self.walk_to(WHEELS);
+        self.set_wheel(HOUR_WHEEL, HOUR, BRIDGE_TIME.0);
+        self.set_wheel(MINUTE_WHEEL, MINUTE, BRIDGE_TIME.1);
+        self.use_hotspot(CLOCK_BUTTON);
+        assert_eq!(self.value(BRIDGE), 1);
+    }
+
     fn vault(&self) -> u16 {
         self.value(DOCK_VAULT)
     }
@@ -125,7 +143,7 @@ impl Player {
 #[test]
 #[ignore = "needs the archives extracted from the real source disc in work/"]
 fn the_dock_vault_opens_only_with_the_seven_other_switches_on() {
-    let Some((mut p, clock_tower)) = player() else {
+    let Some(mut p) = player() else {
         return;
     };
 
@@ -142,7 +160,8 @@ fn the_dock_vault_opens_only_with_the_seven_other_switches_on() {
 
     // With the seven on, turning the dock switch on then off opens the vault with the
     // page, which can be taken.
-    p.flip_switch(clock_tower);
+    p.raise_bridge();
+    p.flip_switch(CLOCK_TOWER_SWITCH);
     p.flip_dock_switch();
     assert_eq!(p.vault(), SHUT);
     p.flip_dock_switch();
