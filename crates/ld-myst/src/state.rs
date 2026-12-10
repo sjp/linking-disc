@@ -14,6 +14,7 @@ use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
+use crate::water;
 use crate::{Card, Kind, Life, Stack, VariableIndex, catalogue, lookup};
 
 /// The IR variable of catalogue number `number` of the archive `stack`, for every
@@ -184,6 +185,15 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         // The boiler lit, and fully pressurised.
         ("myst", 305) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 0)),
         ("myst", 307) => table(&[98, 1118], |s| u16::from(s[0] == 1 && s[1] > 12)),
+        // Channelwood's spiral stair's upper door: 0 shut, and open 1 (the game reads 2
+        // for a moment after its lever opens it, for the same picture and way through).
+        ("channel", 33) => table(&[16], |s| s[0].min(1)),
+        // Channelwood's water: where it runs, by the valves and the pipe bridge.
+        ("channel", n)
+            if let Some(&(_, sources, eval)) = water::FORMULAS.iter().find(|f| f.0 == n) =>
+        {
+            table(sources, eval)
+        }
         _ => None,
     }
 }

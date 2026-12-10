@@ -37,6 +37,7 @@ use crate::tree::{
     wait_buttons,
 };
 use crate::variants::SCRATCH;
+use crate::water;
 
 /// A condition on the values of catalogue numbers read on the card, all of which must
 /// hold: each number's value is one of its set.
@@ -305,6 +306,13 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // box's sound.
         ("myst", courtyard::CHECK) => courtyard::check_cases(),
         ("myst", courtyard::BOX_INIT) => Vec::new(),
+        // Channelwood's tank valve opens and shuts; stepping into an elevator whose
+        // door is open goes to its car. The card entries of the levers and the valves
+        // only name the hotspot or the valve the card's control works.
+        ("channel", water::TANK_OPEN) => water::tank_cases(true),
+        ("channel", water::TANK_SHUT) => water::tank_cases(false),
+        ("channel", water::STEP_IN) => water::step_in_cases(&entry.args)?,
+        ("channel", water::LEVER_INIT | water::VALVE_INIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -377,6 +385,38 @@ pub(crate) fn control_buttons(
         ("myst", handlers) if observatory::is_control(handlers) => {
             observatory::control_buttons(card, handlers)
         }
+        // Channelwood's levers that do not work from their side, or at all: a sound.
+        ("channel", [_, drag, _]) if water::DEAD_LEVER_DRAGS.contains(&drag) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// The buttons of a control that the card's `INIT` handler `init` names as its target
+/// with the variable word `word`, by archive and the control's mouse-down, drag and
+/// mouse-up handlers; `None` for any other.
+pub(crate) fn named_control_buttons(
+    stack: &str,
+    init: u16,
+    word: u16,
+    handlers: [u16; 3],
+) -> Option<Vec<ControlButton>> {
+    match (stack, init) {
+        // A pipe valve's handle, from any of its views: flips the valve the card names.
+        ("channel", water::VALVE_INIT) if water::VALVE_HANDLES.contains(&handlers) => {
+            water::valve_buttons(word)
+        }
+        _ => None,
+    }
+}
+
+/// The `INIT` handler whose target hotspot a control runs, by archive and the control's
+/// mouse-down, drag and mouse-up handlers: a lever that, pulled all the way, runs the
+/// script of a hotspot the player cannot click. `None` for any other control.
+pub(crate) fn operated_by(stack: &str, handlers: [u16; 3]) -> Option<u16> {
+    match (stack, handlers) {
+        // Channelwood's levers that work the pump bridge, the elevators and the stair
+        // door.
+        ("channel", [_, water::LEVER_DRAG, _]) => Some(water::LEVER_INIT),
         _ => None,
     }
 }

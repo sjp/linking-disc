@@ -16,8 +16,8 @@ use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode,
 
 use crate::actions::{
     Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hover_buttons,
-    puzzle_of, script_buttons, take_from_vault, take_page, target_buttons, toggle_cases,
-    vault_page,
+    named_control_buttons, operated_by, puzzle_of, script_buttons, take_from_vault, take_page,
+    target_buttons, toggle_cases, vault_page,
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
@@ -81,8 +81,9 @@ const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
 /// Hotspots that the disc takes as enabled, by archive, card and hotspot, though the
 /// data enables them only by a script of their card that sets no variable: opening
 /// something whose open state is only a picture. Myst Island's matchbox (`tree.rs`):
-/// the match is taken once the lid is opened.
-const OPENED: &[(&str, u16, u16)] = &[("myst", MATCHBOX_CARD, MATCH_HOTSPOT)];
+/// the match is taken once the lid is opened. Channelwood's book room elevator, from
+/// below (card 3230): its car is stepped into once its door is opened.
+const OPENED: &[(&str, u16, u16)] = &[("myst", MATCHBOX_CARD, MATCH_HOTSPOT), ("channel", 3230, 2)];
 
 /// `INIT` handlers that draw image lists their card does not draw itself, by archive and
 /// handler: the variables whose lists the disc draws. Myst Island's tower map (202) draws
@@ -762,17 +763,30 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     /// carries to the disc.
     fn control_buttons(
         &self,
-        card: u16,
+        card: &Card,
+        index: u16,
         kind: u16,
         action: &HotspotAction,
     ) -> Option<Vec<ControlButton>> {
         match action {
-            HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => control_buttons(
-                &self.stack.name,
-                card,
-                control_handlers(rest)?,
-                *rest.first()?,
-            ),
+            HotspotAction::Switch { rest, .. } if kind != HOVER_KIND => {
+                let handlers = control_handlers(rest)?;
+                // A control that the card's `INIT` names, with a variable word.
+                let named = card
+                    .init
+                    .iter()
+                    .flat_map(|s| &s.entries)
+                    .filter(|e| e.target == Some(index))
+                    .find_map(|e| match e.opcode {
+                        Opcode::Handler(n) => {
+                            named_control_buttons(&self.stack.name, n, e.var, handlers)
+                        }
+                        _ => None,
+                    });
+                named.or_else(|| {
+                    control_buttons(&self.stack.name, card.id, handlers, *rest.first()?)
+                })
+            }
             HotspotAction::Words(words) if kind == HOVER_KIND => {
                 hover_buttons(&self.stack.name, words.as_slice().try_into().ok()?)
             }
@@ -801,6 +815,29 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 Opcode::Handler(n) => target_buttons(&self.stack.name, n),
                 _ => None,
             })
+    }
+
+    /// The hotspot of `card` whose script a control runs, if it is one that does.
+    fn operated<'c>(
+        &self,
+        card: &'c Card,
+        kind: u16,
+        action: &HotspotAction,
+    ) -> Option<&'c crate::Hotspot> {
+        let HotspotAction::Switch { rest, .. } = action else {
+            return None;
+        };
+        if !HANDLER_KINDS.contains(&kind) {
+            return None;
+        }
+        let init = operated_by(&self.stack.name, control_handlers(rest)?)?;
+        let target = card
+            .init
+            .iter()
+            .flat_map(|s| &s.entries)
+            .find(|e| e.opcode == Opcode::Handler(init))?
+            .target?;
+        card.hotspots.iter().find(|h| h.index() == target)
     }
 
     /// Why a control (kinds 10–12) or a hover area (13) is left: the puzzle of the
@@ -838,17 +875,28 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let Ok(action) = &hotspot.action else {
                 continue;
             };
+            // A control that runs another hotspot's script, which the player cannot
+            // click, has that hotspot's buttons, on the control.
+            let operated = self.operated(card, record.kind, action);
+            let (destination, action) = match operated {
+                Some(other) => match &other.action {
+                    Ok(action) => (other.record.destination, action),
+                    Err(_) => continue,
+                },
+                None => (record.destination, action),
+            };
             // A hover area, or a hotspot an `INIT` handler gives buttons, is used
             // whether or not the data enables it.
             let targeted = self.target_buttons(card, hotspot.index());
-            let always_on = targeted.is_some() || record.kind == HOVER_KIND;
-            let control = targeted.is_some()
-                || HANDLER_KINDS.contains(&record.kind)
-                || matches!(action, HotspotAction::Words(_));
+            let always_on = targeted.is_some() || record.kind == HOVER_KIND || operated.is_some();
+            let control = operated.is_none()
+                && (targeted.is_some()
+                    || HANDLER_KINDS.contains(&record.kind)
+                    || matches!(action, HotspotAction::Words(_)));
             let control_buttons = if targeted.is_some() {
                 targeted
             } else if control {
-                match self.control_buttons(card.id, record.kind, action) {
+                match self.control_buttons(card, hotspot.index(), record.kind, action) {
                     Some(buttons) => Some(buttons),
                     None => {
                         plan.left.push(self.control_left(record.kind, action));
@@ -885,7 +933,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     out
                 }
                 HotspotAction::None => whole(
-                    record
+                    operated
+                        .map_or(record, |other| &other.record)
                         .go_to_card()
                         .filter(|to| self.stack.cards.contains_key(to))
                         .map(|to| Branch {
@@ -897,16 +946,14 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         .collect(),
                 ),
                 HotspotAction::Script(_) | HotspotAction::Movie { .. } => {
-                    whole(keep(self.run(card, record.destination, entries(action))))
+                    whole(keep(self.run(card, destination, entries(action))))
                 }
                 HotspotAction::Switch {
                     variable, branches, ..
                 } => {
                     if *variable == NO_VARIABLE {
                         match branches.as_slice() {
-                            [only] => {
-                                whole(keep(self.run(card, record.destination, entries(only))))
-                            }
+                            [only] => whole(keep(self.run(card, destination, entries(only)))),
                             _ => continue,
                         }
                     } else {
@@ -920,7 +967,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                             };
                             let Some(branch) = branch else { continue };
                             let outer = self.guard(card, *variable, BTreeSet::from([value]));
-                            for b in keep(self.run(card, record.destination, entries(branch))) {
+                            for b in keep(self.run(card, destination, entries(branch))) {
                                 if let Some(guard) = and(&outer, &Some(b.guard)) {
                                     out.push(Branch { guard, ..b });
                                 }
