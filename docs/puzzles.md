@@ -341,3 +341,111 @@ the gears by two held pulls of the left lever and a pull of the right, walks to 
 stairs, and shuts them again with the reset lever; and it checks every press of a lever
 in every state reachable on the gears' card (66 positions of the gears and the weight
 while shut).
+
+## Myst Island: the cabin boiler and the tree
+
+**Original.** The matches are in the cabin's safe (card 4100), whose handle, pulled with
+the dial at the combination held in the engine, opens onto the matchbox (card 4103).
+Opening the box's lid (hotspot 5) enables the match's hotspot (4), which takes a match
+while none is held (var 70 to 0) (*observed*); moving the pointer off the side of the
+box (hover area 2, handler 182 on leaving) strikes a held match, which burns for a
+minute and then dies (var 70 to 1, then 2) (*likely*). On the boiler (card 4098),
+moving the pointer off the pilot (hover area 2, handler 147 on leaving) with a lit
+match lights the pilot (var 98) for the rest of the game, and the match goes out
+(*likely*). Leaving the cabin by its door (card 4099, handler 169) drops a held match
+and puts a lit one out (*likely*). Two valve wheels on the boiler (controls 3 and 4:
+handlers 150, 148, 151 to shut and 146, 148, 149 to open) and two in the chamber under
+the tree (card 4642, controls 1 and 2: 155, 152, 156 and 153, 152, 154) turn the same
+gas valve, one step each time the step's sound ends while the wheel is held, from shut
+to fully open in 25 steps (*likely*).
+
+The tree is an elevator (var 72): at 0 its alcove is in the chamber under the island,
+at 4 and 5 level with the island, and it rises to 12. While the pilot is lit the
+valve's position is the boiler's pressure, and while it is out the pressure is nothing.
+As time passes, the tree rises a position at a time while the pressure is above 12,
+sinks while it is below, down to 0, and stays where it is at 12, moving faster the
+further the pressure is from 12; it does not move while a valve wheel is held
+(*likely*). The cards that show the tree (4571, 4586, 4601, 4615, 4630, 4632, 4642,
+4650) draw it by its position, their `INIT` handler 216 naming its picture
+(*observed*). The alcove is entered from the island (card 4601, hotspot 0) only at
+position 4 and from the chamber (4642, hotspot 3) only at 0: `INIT` handler 217
+enables those hotspots within its two arguments (*observed*). Inside (card 4630), the
+way out (hotspot 2, by var 95) leads to the chamber at 0, onto the island at 4 and 5,
+and nowhere at the others; from 6 up, the view out over the island (4632, by 217 again).
+The pressure release inside (control 0: 128, 167, 168), held with the tree at the
+island or above, takes the pressure off, so that the tree sinks to the island and no
+lower; let go, the pressure is back (*likely*). The puzzle gates the chamber and its book
+room (4647 to 4650), with the book to Channelwood: the tree is raised, the valve turned
+down, and the alcove caught at the island as the tree sinks past it. The `INIT` and
+`EXIT` handlers 216, 217, 218 and 304 to 306 keep the tree's pictures, the alcove's
+hotspots and the boiler's fire and gauge movies up to date.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 70, the match | 0 held, 1 lit, 2 none | the visit: none on coming to the island | engine |
+| 98, the pilot light | 0 out, 1 lit | game | saved game |
+| 1118, the gas valve | 0 shut to 25 fully open | game | saved game |
+| 72, the tree | 0 at the bottom to 12 | game | saved game |
+| 95, 99, 305, 307, the way out of the tree, the valve's picture, the boiler lit and fully pressurised | computed from 72, and from 98 and 1118 | — | computed |
+
+The match's minute, the time of the tree's last move and the release's floor are the
+engine's while time passes, and are not kept.
+
+**On the disc.** *Redesign.* The side of the box and the pilot are buttons: the box's
+strikes a held match; the pilot's, while a match is lit, lights the pilot and puts the
+match out. A lit match burns until it lights the pilot or the player leaves the cabin:
+the minute is dropped. The box and the boiler are a few moves apart in the cabin, so a
+player who goes straight there always has time; a count of moves instead would make
+the match part of the state of every card in between, for nothing the puzzle depends
+on. The match's hotspot is taken as enabled: the lid that enables it changes nothing
+but the picture.
+
+Each valve wheel is a button that turns the valve one step, as holding it does once a
+step, shown while the valve can still turn that way. The tree's picture, on each card
+that shows it, is a button that lets time pass for the tree: one position up while the
+pilot is lit and the valve above 12, one down while the pilot is out or the valve below
+12, and no button where the tree would not move (at its end, or in balance). Away from
+the tree, time does not pass for it. The race of the original, turning the valve down
+and reaching the tree before it sinks past the island, becomes: raise the tree to the
+island, turn the valve down in the cabin and come back to the tree, which has waited.
+The release is a button that, with the tree above the island, lets it sink one
+position, stopping at the island; below the island, holding it only lets time pass,
+which the tree's own button does. Between the island and the bottom with the pressure
+in balance, no other button would lead anywhere, and the IR wants one in every state of
+a scene: there the release shows the alcove again. Play cannot reach that state, in
+the game or on the disc: the valves are outside the tree, and the tree leaves the
+island or the bottom, where the alcove is entered, only out of balance.
+
+The tree goes through every position one at a time in the game, and the disc stops at
+each for a press, so play reaches each position, inside the alcove as well, and enters
+the alcove at the same positions as the game, only through a lit pilot and the right
+pressure. The cards show their stills as before, by the tree's position and the boiler's
+state; the fire and gauge movies and the sounds are left for later. A save code keeps
+none of this state: after loading one, the pilot is out again.
+
+The cabin's safe is not lowered yet, so on the real disc play does not reach the
+matches, and the pilot, the tree and the alcove stay where a new game has them; the
+valve wheels turn.
+
+The buttons are in `ld-myst/src/tree.rs`: the valve wheels and the release as the
+controls' buttons, the box and the pilot as the hover areas' buttons, and the tree's
+as the buttons handler 216 gives the picture it names
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/tree.rs` builds a stack shaped like Myst Island's (the cabin,
+the boiler with its pilot, wheels and pictures, the door out, the opened safe, the
+matchbox with its lid, the tree from the island, the alcove with its release, lookout
+and way out, the chamber under the tree with its wheels, and the book room), lowers it
+with state, compiles it and plays it by key presses: a match is taken, struck and
+lights the pilot, and goes out when the player leaves the cabin; the valve turns a
+step at a time; the tree rises and sinks with the pressure, and the alcove is entered at
+the island and ridden down to the chamber and the book room, and back up with the
+valve there; the release takes the tree down from the top to the island and no lower;
+and in every state play reaches, the alcove is entered only at the island or the
+bottom and with the pilot lit, the tree moves one position as the game moves it, and
+every position is reached, inside the alcove too, the lookout from 6 up.
+`ld-vm/tests/real_tree.rs` (ignored) plays the same on Myst Island, with the safe's
+handle opening straight onto the matches before lowering, and checks every state play
+reaches around the cabin and the tree.

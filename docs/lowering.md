@@ -191,7 +191,8 @@ own image in place is dropped.
 | Hotspot | Buttons |
 |---|---|
 | zip mode (flag bit 3) | none: zip mode is never shown ([decision 0003](decisions/0003-reachable-variants.md)) |
-| a control (kinds 10–13) | one per thing its puzzle's cases do, on the part of the hotspot its redesign gives it ([Actions](#actions)), or none: left for its puzzle |
+| a control (kinds 10–12) or a hover area (13) | one per thing its puzzle's cases do, on the part of the hotspot its redesign gives it ([Actions](#actions)), or none: left for its puzzle |
+| the target of an `INIT` handler that gives it buttons | as a control's: Myst Island's 216, the tree's picture ([Actions](#actions)) |
 | plain, or a script that goes to a card | one, to the card |
 | a script that changes state | one for each thing it does: [Actions](#actions) |
 | a switch on a variable | one per thing its branches do (the same card, or the same effects and card), shown for the values whose branch does it |
@@ -201,7 +202,10 @@ own image in place is dropped.
 A hotspot is shown only while it is enabled. It is enabled if its flag bit 1 is set,
 or the card's `INIT` runs a handler that enables it under a condition (Myst Island 204:
 the ship, while var 10 is not 0; 217: the tree's alcove, while var 72 is within the
-handler's two arguments). Scripts of the card's hotspots that turn it on or off
+handler's two arguments). A hover area, and the target of an `INIT` handler that
+gives it buttons, is always enabled, as is Myst Island's match (card 4103, hotspot 4),
+which only the matchbox's lid enables, by a script that changes nothing but the
+picture (`OPENED` in `lower_state.rs`). Scripts of the card's hotspots that turn it on or off
 (opcodes 19, 20, 23) tie it to the variable the same script sets: a hotspot disabled in
 the data is enabled for the values that the scripts turning it on set, and one enabled
 in the data for every value but those that the scripts turning it off set. A hotspot
@@ -282,8 +286,21 @@ gear levers (126, 144, 127 and 126, 145, 127): two buttons each, cut across the 
 that pull it or pull and hold it, turning the gears (`Add`, going round) and letting
 the weight down (`Add`, clamped), or opening the gears at the engine's positions; and
 its reset lever (138, 139, 140): one button that sets them back
-([puzzles.md](puzzles.md#myst-island-the-clock-tower)). Buttons of one hotspot that do
-the same are one button only within one band.
+([puzzles.md](puzzles.md#myst-island-the-clock-tower)); the boiler's valve wheels (146,
+148, 149 and 150, 148, 151) and those under the tree (153, 152, 154 and 155, 152,
+156): one button each that turns the gas valve a step (`Add` and `Subtract`, clamped);
+and the tree's pressure release (128, 167, 168): one button that lets the tree sink a
+position down to the island
+([puzzles.md](puzzles.md#myst-island-the-cabin-boiler-and-the-tree)). Buttons of one
+hotspot that do the same are one button only within one band.
+
+A hover area (kind 13), which the game drives by the pointer entering and leaving it,
+gets buttons in the same way for its two handlers together: on Myst Island the side of
+the matchbox (181, 182), which strikes a held match, and the boiler's pilot (185, 147),
+which a lit match lights. An `INIT` handler may give buttons to the hotspot it names
+as its target, which the game does not let the player use: Myst Island's 216, on each
+card that shows the tree, gives the tree's picture one that moves the tree a position
+with the boiler's pressure, as time does in the game.
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
 the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
