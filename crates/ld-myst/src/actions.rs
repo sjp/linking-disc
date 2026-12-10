@@ -14,6 +14,7 @@ use crate::clock::{
     reset_buttons, wheel_buttons,
 };
 use crate::courtyard;
+use crate::elevator;
 use crate::generator::{
     BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
 };
@@ -313,6 +314,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("channel", water::TANK_SHUT) => water::tank_cases(false),
         ("channel", water::STEP_IN) => water::step_in_cases(&entry.args)?,
         ("channel", water::LEVER_INIT | water::VALVE_INIT) => Vec::new(),
+        // Mechanical's elevator room's entry only puts the cog at rest, where the disc
+        // always shows it.
+        ("mechan", elevator::ROOM_INIT) => Vec::new(),
         _ => return None,
     })
 }
@@ -387,6 +391,8 @@ pub(crate) fn control_buttons(
         }
         // Channelwood's levers that do not work from their side, or at all: a sound.
         ("channel", [_, drag, _]) if water::DEAD_LEVER_DRAGS.contains(&drag) => Some(Vec::new()),
+        // Mechanical's elevator rotation lever: the elevator turns one step.
+        ("mechan", elevator::LEVER) => Some(elevator::lever_buttons()),
         _ => None,
     }
 }

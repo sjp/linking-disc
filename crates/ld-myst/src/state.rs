@@ -9,6 +9,7 @@ use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariab
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
 use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
+use crate::elevator::{self, ROTATION};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
@@ -57,6 +58,12 @@ const REDESIGNED: &[(&str, u16, u16)] = &[
     // of a ticking sequence.
     ("myst", imager::ARMED, imager::ARMED_VALUES),
 ];
+
+/// Stored state that only handlers not lowered yet change, read at its initial value,
+/// by archive and number, so that a card does not wait in a state play cannot give it:
+/// Mechanical's elevator countdown at the top, which only the escape from the elevator
+/// starts (`docs/puzzles.md`, Mechanical: the elevator rotation).
+const HELD: &[(&str, u16)] = &[("mechan", 14)];
 
 /// The number of values the disc keeps for a stored catalogue number.
 fn stored_values(stack: &str, number: u16, catalogued: u16) -> u16 {
@@ -194,6 +201,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         {
             table(sources, eval)
         }
+        // Mechanical's elevator door: open at one step of the elevator's rotation.
+        ("mechan", 7) => table(&[ROTATION], elevator::door_open),
         _ => None,
     }
 }
@@ -471,6 +480,9 @@ impl<'a> StateModel<'a> {
         let stack = self.stack.name.as_str();
         if let Some(&(_, _, value)) = FIXED.iter().find(|r| r.0 == stack && r.1 == number) {
             return fixed(value);
+        }
+        if HELD.contains(&(stack, number)) {
+            return fixed(lookup(stack, number).map_or(0, |v| v.initial));
         }
         if TRANSIENT
             .iter()
