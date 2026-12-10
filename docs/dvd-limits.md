@@ -703,7 +703,14 @@ bits), and 7,382 with the escape from the elevator, whose middle button at the t
 waits with the countdown started and rides down, and whose stepping out opens the way
 to the rotation room (about 38 s to compile and check, 4.8 GB at the peak of the whole
 build; 6,073 menus not reached; the elevator's floor and the countdown are the age's
-own state, so the game's state still takes 143 of the 192 bits). With the clock's
+own state, so the game's state still takes 143 of the 192 bits), and 7,480 with
+Mechanical's code lock, whose card and the close-ups of its four wheels take 92 menus,
+and whose button opens the staircase down to the book back to Myst Island, Mechanical
+going from 195 scenes to 207 (about 34 s to compile and check, 4.8 GB at the peak of
+the whole build; 7,061 menus not reached: the wheels' 10,000 combinations are the
+age's own state, which the exploration takes with the rest of the age's state, and
+it spends its ten million states differently; the wheels share bits with the other
+ages, so the game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
