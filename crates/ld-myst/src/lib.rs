@@ -40,6 +40,7 @@ mod nav;
 mod observatory;
 mod output;
 mod pages;
+mod receiver;
 mod rocket;
 mod safe;
 mod stack;

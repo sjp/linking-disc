@@ -32,6 +32,7 @@ use crate::nav::{
 };
 use crate::observatory;
 use crate::pages::pages;
+use crate::receiver;
 use crate::rocket;
 use crate::safe;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
@@ -89,8 +90,12 @@ const OPENED: &[(&str, u16, u16)] = &[("myst", MATCHBOX_CARD, MATCH_HOTSPOT), ("
 /// `INIT` handlers that draw image lists their card does not draw itself, by archive and
 /// handler: the variables whose lists the disc draws. Myst Island's tower map (202) draws
 /// a building for each marker switch; the disc draws those of the four that the tower's
-/// positions are lined up with (`tower.rs`).
-const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[("myst", 202, &MAP_BUILDINGS)];
+/// positions are lined up with (`tower.rs`). Selenitic's receiver (203) draws the
+/// arrows' lights (`receiver.rs`).
+const HANDLER_DRAWS: &[(&str, u16, &[u16])] = &[
+    ("myst", 202, &MAP_BUILDINGS),
+    ("selen", receiver::RECEIVER_INIT, &receiver::LIGHTS),
+];
 
 /// `INIT` handlers that draw a line by a variable, by archive and handler: the variable,
 /// and the line for each of its values. Myst Island's tower map (202) draws the tower's
@@ -121,6 +126,17 @@ fn at_rest(stack: &str, card: u16) -> Vec<Option<Vec<u16>>> {
         ],
         "mechan" => vec![code_lock::at_rest(card)],
         _ => Vec::new(),
+    }
+}
+
+/// The state a card of a panel keeps for the panel's other cards, though it does not
+/// read it, so that going from one of the panel's cards to another keeps it, by archive
+/// and card: Selenitic's receiver, each of whose cards reads only its own source's
+/// angle.
+fn kept_on(stack: &str, card: u16) -> &'static [u16] {
+    match stack {
+        "selen" => receiver::kept_on(card),
+        _ => &[],
     }
 }
 
@@ -871,6 +887,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     /// The buttons a card's hotspots give.
     fn plan(&mut self, card: &Card) -> CardPlan {
         let mut plan = CardPlan::default();
+        for &number in kept_on(&self.stack.name, card.id) {
+            self.model.variable(card, number);
+        }
         if let Some(init) = &card.init {
             plan.on_enter = self.card_script_effects(card, &init.entries);
         }
@@ -1666,6 +1685,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_sliders.as_ref().unwrap_or(stack);
     let with_parts = observatory::with_close_ups(stack);
     let stack = with_parts.as_ref().unwrap_or(stack);
+    let with_sources = receiver::with_cards(stack);
+    let stack = with_sources.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

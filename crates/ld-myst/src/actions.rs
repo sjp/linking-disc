@@ -26,6 +26,7 @@ use crate::imager::{
     play_cases,
 };
 use crate::observatory;
+use crate::receiver;
 use crate::rocket;
 use crate::rocket::{
     KEY, LEVER, OPEN_BOOK, PANEL_EXIT, PANEL_INIT, PIANO_INIT, SLIDER, key_buttons,
@@ -328,6 +329,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Stepping out of the elevator at the top waits for the countdown, which the
         // disc does not time; the rotation room's call button stops the gears' movie.
         ("mechan", escape::WAIT | escape::STOP_GEARS) => Vec::new(),
+        // Selenitic's receiver: picking a source, its sound, the sigma button and the
+        // card's entry change nothing the disc keeps, the source being the card shown.
+        ("selen", n) if let Some(cases) = receiver::handler_cases(n) => cases,
         _ => return None,
     })
 }
@@ -409,6 +413,9 @@ pub(crate) fn control_buttons(
         ("mechan", fortress::SPEED_LEVER) => Some(fortress::speed_lever_buttons()),
         ("mechan", fortress::BRAKE) => Some(Vec::new()),
         ("mechan", handlers) if fortress::SIMULATOR_LEVERS.contains(&handlers) => Some(Vec::new()),
+        // Selenitic's receiver arrows: the angle of the source shown a stop up or down.
+        ("selen", receiver::RIGHT) => receiver::arrow_buttons(card, true),
+        ("selen", receiver::LEFT) => receiver::arrow_buttons(card, false),
         _ => None,
     }
 }

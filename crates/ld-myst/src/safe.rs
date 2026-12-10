@@ -12,6 +12,7 @@ use ld_mohawk::{Action, Opcode, ScriptEntry};
 
 use crate::actions::{Band, Case, ControlButton, When, Write};
 use crate::clock::{not_all, one};
+use crate::nav::NO_VARIABLE;
 use crate::{Card, Stack};
 
 /// The safe's card.
@@ -145,7 +146,9 @@ pub(crate) fn with_copies(
             if Some(control) == place {
                 continue;
             }
-            if let Ok(Action::Script(script)) = &mut hotspot.action {
+            if let Ok(action) = &mut hotspot.action
+                && let Some(script) = own_script(action)
+            {
                 script.entries.push(ScriptEntry {
                     target: None,
                     opcode: Opcode::ChangeCard,
@@ -165,6 +168,23 @@ pub(crate) fn with_copies(
         out.cards.insert(id, copy);
     }
     Some(out)
+}
+
+/// The script a hotspot runs when clicked: its own, or the only branch of a switch on
+/// no variable (a button that draws a light, say).
+fn own_script(action: &mut Action) -> Option<&mut ld_mohawk::Script> {
+    match action {
+        Action::Script(script) => Some(script),
+        Action::Switch {
+            variable: NO_VARIABLE,
+            branches,
+            ..
+        } => match branches.as_mut_slice() {
+            [Action::Script(script)] => Some(script),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 #[cfg(test)]

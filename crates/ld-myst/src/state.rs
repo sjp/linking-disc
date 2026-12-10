@@ -14,6 +14,7 @@ use crate::fortress::{self, DIRECTION};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
+use crate::receiver;
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
 use crate::water;
@@ -58,6 +59,12 @@ const REDESIGNED: &[(&str, u16, u16)] = &[
     // The imager's erase: whether the first press has been made, instead of the step
     // of a ticking sequence.
     ("myst", imager::ARMED, imager::ARMED_VALUES),
+    // The receiver's angles: a stop of each source's few, instead of tenths of a degree.
+    ("selen", receiver::ANGLES[0], receiver::STOPS),
+    ("selen", receiver::ANGLES[1], receiver::STOPS),
+    ("selen", receiver::ANGLES[2], receiver::STOPS),
+    ("selen", receiver::ANGLES[3], receiver::STOPS),
+    ("selen", receiver::ANGLES[4], receiver::STOPS),
 ];
 
 /// The number of values the disc keeps for a stored catalogue number.
@@ -196,6 +203,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         {
             table(sources, eval)
         }
+        // Selenitic's receiver: each source's angle's digits, and its arrows' lights.
+        ("selen", n) if let Some((_, sources, eval)) = receiver::formula(n) => table(sources, eval),
         // Mechanical's elevator door: open at one step of the elevator's rotation.
         ("mechan", 7) => table(&[ROTATION], elevator::door_open),
         // Mechanical's doorways: the big cog shows at one direction of the fortress.
