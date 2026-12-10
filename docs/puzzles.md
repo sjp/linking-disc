@@ -802,3 +802,106 @@ at against the engine's notes. `ld-vm/tests/real_rocket.rs` (ignored) plays the 
 on Myst Island: it powers the rocket with the generator, sets the sliders, shows and
 opens the book, and checks a note off either way on each slider, the same notes with
 the power taken away, the piano's halves, and a code that keeps the power.
+
+## Myst Island: the observatory
+
+**Original.** The observatory's panel (card 4500, zoomed into from 4497 and 4498) sets
+a date and a time of day, each in a column: the month, the day, the year (0 to 9999)
+and the minute of the day. Each column has a slider dragged up and down along its track
+(hotspots 0 to 3: handlers 170 to 177 grab and let go, 134 to 137 follow the drag) and,
+above and below it, a button held down to step its value back or on, by one and then
+again every half second while held (hotspots 5 to 12: handlers 129 to 132, 192 and 195
+to 197, with 193 and 194 for the drag and the release); the steps stop at the ends of
+the range (*likely*). The setting is shown in lit digits below the viewer (hotspots 13
+to 24, vars 73 to 83 and 88): the month by name, the day and the year without leading
+zeros, and the time on a twelve-hour clock with a morning or afternoon mark. The go
+button (hotspot 4, handler 133) does nothing if the setting is the one already shown;
+otherwise it runs the viewer for a while and then shows, in the viewer (hotspot 27, a
+square of 105 by 106 pixels), a part of a large picture of the sky (images 4503 and
+4504, by the lights, var 71) placed by the setting: the minute of the day moves it
+across the picture and the year, month and day down it, each going round at the edge.
+Entering the panel (`INIT` 214) places the sliders and the viewer by the setting and
+then blinks the go button while the setting differs from the one shown. The engine
+keeps the setting for the whole game; a new game starts at the first day of the first
+month of year 0, at midnight (*likely*). The dates worth setting are those the game's
+clues name; set to one of them, the viewer shows a constellation that the Stoneship
+journal in the library draws (*observed*: the views match the journal's drawings).
+Nothing else reads the setting (*observed*: no handler but 133 and 214 reads it); the
+constellations are a clue to another puzzle.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1126, the month | 0 to 11; 0 at first | the panel's card and the close-ups of its parts | engine |
+| 1127, the day | 1 to 31; 1 at first | as the month | engine |
+| 1134, the year's centuries | 0 to 99; 0 at first (not the engine's, which keeps the year, 1128) | as the month | — |
+| 1135, the years within the century | 0 to 99; 0 at first (not the engine's) | as the month | — |
+| 1136, the hour | 0 to 23; 0 at first (not the engine's, which keeps the minute of the day, 1129) | as the month | — |
+| 1137, the minute within the hour | 0 to 59; 0 at first (not the engine's) | as the month | — |
+| 1138, the sky shown | 0 the start date's, then one for each date the clues name (not the engine's) | as the month | — |
+| 1139 to 1141, the parts at each clue's date | 0 to 6, how many of the six parts are at that date (not the engine's) | as the month | — |
+| 73 to 83, 88, the digits | worked out from the parts | — | — |
+| 1142, the viewer's picture | worked out from the lights and the sky shown (not the engine's) | — | — |
+
+The engine keeps the setting for the whole game; as decided for dials kept on one card,
+the disc keeps it only while play is on the panel, and sets it back to the start date
+each time play comes to the panel. The sliders' image switches (vars 89, 91, 92) read
+as constants.
+
+**On the disc.** *Redesign.* The year and the minute of the day have far too many
+values to be stepped one at a time, or drawn on one card, so the disc keeps the
+setting in six parts, as its digits show them: the month, the day, the year's
+centuries, its years within the century, the hour and the minute. Each part has a
+close-up, a copy of the panel's card that draws only that part's digits, one look for
+each value by the lights; the panel's card draws the digits at rest, at the start date.
+A button over each part's digits (on the year, the hour and the minute, over its two
+digits) shows the part's close-up from the panel's card and from every other close-up.
+On a part's close-up the buttons above and below its column step it back and on by
+one, and the upper and lower halves of its column's slider, which covers its whole
+track on the disc, by ten, stopping at the ends: the part stops at its first or last
+value, and at an end there is no button for the step past it. On the panel's card
+each column's slider and buttons show the close-up of its first part (the centuries
+for the year, the hour for the time). The ways out of a close-up lead back to the
+panel's card (the copy zoomed into from 4497, which shows the same).
+
+The viewer is drawn on the panel's card only. The disc does not compute the sky for
+every date: it holds the view of each date the clues name and of the start date, each
+placed in the sky's picture as the engine places it, by the lights, as views of an
+image list on the viewer's hotspot (var 1142). The panel opens on the start date's view.
+The go button, on the panel's card only, shows the view of the clue's date the setting
+is at, or the start date's view at any other date; pressing it again at the same date
+shows the same. The engine's running of the viewer, the blinking of the go button
+while the setting differs and the sounds are left out. Played together, the six parts
+would make the go button read about two billion combinations; so each step also keeps,
+for each date the clues name, how many parts are at that date (vars 1139 to 1141), and
+the go button reads those three numbers. A step changes the part by the same amount
+from almost every value, so each control is a button for each change to those counts:
+at most seven, and a close-up, with only its own column's controls working, has few
+enough buttons for a menu (36). The dates and the engine's way of placing the view are
+held in `ld-myst/src/observatory.rs` as plain facts.
+
+Nothing the original lets the player reach is lost: the setting gates nothing, and
+each date the clues name shows its constellation. Other dates show the start date's
+sky rather than their own; as nothing reads the setting, nothing new becomes reachable.
+
+The panel and its close-ups are in `ld-myst/src/observatory.rs`: the sliders and
+buttons as the controls' buttons, handler 133 as the go button's cases, `INIT` 214 as
+changing nothing, the digits worked out from the parts (`state.rs`), and the close-ups,
+numbered 45000 to 45005 after the card and the part's place from 0, as copies of the
+card made before the lowering ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/observatory.rs` builds a stack shaped like Myst Island's (the
+two cards the panel is zoomed into from, one of them with a lights switch, and the
+panel with its sliders, buttons, digits, go button, viewer and handlers), lowers it
+with state, compiles it and plays it by key presses: a part's button shows its
+close-up, where the buttons step it by one and the slider's halves by ten and stop at
+the ends, with a look for each value; other columns' controls and the go button do
+nothing on a close-up; the panel's card draws the digits at rest, and leaving the
+panel sets the setting back; and the go button shows the start's sky a minute off
+each clue's date and the clue's own sky at it, each different, by the lights. Unit
+tests in `observatory.rs` check that every step keeps the counts at the clues' dates,
+the go button over every value of the counts, the digits against the engine's, and
+the viewer's place in the sky. `ld-vm/tests/real_observatory.rs` (ignored) plays the
+same on Myst Island: each part to both ends, the setting forgotten off the panel, and
+each clue's date set and shown, with a minute off it showing the start's sky.

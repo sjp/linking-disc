@@ -211,7 +211,7 @@ to 1002 (below).
 | 70 | match | stored, 3: held, lit, none | 2 | scripts, handlers 147, 169, 182 | visit |
 | 71 | observatory lights | stored, 2 | 1 | scripts | age |
 | 72 | tree position | stored, 13 | 0 | the boiler and valve handlers over time (146–156, 128, 168) | age |
-| 73–83, 88 | observatory date and time digits, afternoon | computed, 10 to 12 each | see code | 1126–1129 | — |
+| 73–83, 88 | observatory date and time digits, afternoon | computed, 10 to 12 each (blank 10 where the engine shows no leading digit) | see code | 1126, 1127, 1134–1137, the setting's parts | — |
 | 89, 91, 92, 300 | slider images | constant 1 | 1 | — | — |
 | 93, 94 | breakers tripped | computed, 2 | 0 | 1120 | — |
 | 95 | way out of the tree | computed, 3 | 0 | var 72 | — |
@@ -240,11 +240,15 @@ to 1002 (below).
 | 1119 | generator buttons | stored, 1024 (ten buttons, a bit each in the order of vars 52–61 from bit 0) | 0 | handler 120 | age |
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
 | 1121–1125 | rocket sliders, left to right | stored, 36 notes each, 0 at the top (the engine keeps the height, 62 positions, from which it works out the note) | 35, the bottom (where the engine puts a slider never moved) | handlers 158–160, 219 | card: the rocket's panel and the close-ups of its sliders |
-| 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | age |
+| 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored; the disc keeps the month and the day, and the year and the time as 1134–1137 ([puzzles.md](puzzles.md#myst-island-the-observatory)) | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | card: the observatory's panel and the close-ups of its parts |
 | 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card |
 | 1131 | generator voltage | stored, 100 (the sum of the weights of the buttons down) | 0 | handler 120 | age |
 | 1132 | rocket powered | stored, 2: the voltage right and no breaker tripped (not the engine's: kept beside the generator for save codes) | 0 | handlers 120, 142 | progress: keeps the way to Selenitic open |
 | 1133 | rocket sliders at their notes | stored, 32: a bit per slider, in the order of 1121–1125 from bit 0 (not the engine's: kept beside the sliders so that the lever reads one number) | 0 | handlers 158–160 | card: as the sliders |
+| 1134–1137 | observatory year's centuries (100), years within the century (100), hour (24), minute within the hour (60) | stored (not the engine's: the year and the time in the parts their digits show) | 0 | the observatory's step buttons | card: as 1126 |
+| 1138 | observatory sky shown | stored, 4: the start date's, or one for each date the clues name (not the engine's) | 0 | handler 133 | card: as 1126 |
+| 1139–1141 | observatory parts at each clue's date | stored, 7: how many of the six parts are at that date (not the engine's: kept beside the parts so that the go button reads three numbers) | 0, 1, 0 | the observatory's step buttons | card: as 1126 |
+| 1142 | observatory viewer picture | computed, 8: the lights (71) times 4 plus the sky shown (1138) (not the engine's) | 4 | 71, 1138 | — |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the
 real one), the observatory's slider positions (they follow the settings) and wanted date
@@ -417,11 +421,13 @@ card state on top, about 370.
 It fits in nine registers (144 bits) with all three of these, and one small saving:
 
 1. **The planned redesigns' smaller ranges**: the tower as one of five positions (3 bits
-   instead of 9), the observatory as a small set of dates (about 4 bits instead of 34),
+   instead of 9), the observatory as a small set of dates (about 4 bits instead of 34;
+   as lowered, the setting is kept in six parts on its card, 34 bits, with 2 for the
+   sky shown and 9 for the parts at the clues' dates, card state like the dials below),
    the Selenitic receiver's angles in coarse steps (about 6 bits each instead of 12),
    the imager's erase as one armed flag.
 2. **Dials kept only on their card**: the cabin safe's three digits (12 bits, card
-   4100 and the close-ups of its dials), the rocket's sliders (30, card 4530 and the close-ups of its sliders), the observatory's date (card 4500), the
+   4100 and the close-ups of its dials), the rocket's sliders (30, card 4530 and the close-ups of its sliders), the observatory's date (45, card 4500 and the close-ups of its parts), the
    sound lock's sliders (20, card 1147) and the receiver's source and angles (33, card
    1245) reset to their start when the card is entered, so they share bits with the
    fireplace grid. The player sets a dial again on each visit to it.

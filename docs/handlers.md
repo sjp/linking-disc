@@ -324,7 +324,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 | Circuit breakers | 4417, 4424 | 141, 142, 143 | var 93, 94; engine: tripped breaker, voltage | direct: the lever becomes a button with one condition |
 | Rocket piano | 4532 | 157, 161, 162, 205 | engine: power | redesign: keys as buttons playing their note when powered, in two halves of the keyboard, as a menu holds 36 buttons ([puzzles.md](puzzles.md#myst-island-the-rocket)) |
 | Rocket sliders, lever and Selenitic book | 4530 | 158, 159, 160, 163, 164, 165, 166, 219, 220, 308 | engine: five slider positions; var 105 | redesign: five sliders stepped a note at a time on close-ups of their own, checked against the engine's notes ([puzzles.md](puzzles.md#myst-island-the-rocket)) |
-| Observatory | 4500, 4489, 4490 | 129 to 137, 170 to 177, 192 to 197, 214 | var 71, 73 to 83, 88; engine: date and time, sliders, shown setting | redesign: four sliders and held buttons over a huge range; the view is computed from the date |
+| Observatory | 4500, 4489, 4490 | 129 to 137, 170 to 177, 192 to 197, 214 | var 71, 73 to 83, 88; engine: date and time, sliders, shown setting | redesign: the date and time in six parts, each stepped by one and by ten on a close-up of its own; the go button shows the sky of the dates the clues name, from views made before the disc is built ([puzzles.md](puzzles.md#myst-island-the-observatory)) |
 | Green book (Atrus, ending) | 4168 | 221 | var 302 | direct: movies |
 
 ### Redesigns
@@ -336,7 +336,7 @@ on var 23 and only turns the fireplace (104) when it is 1.
 - **Myst Island imager erase**: replace the timed second press with a fixed confirmation: a first press lights the button, a second erases ([puzzles.md](puzzles.md#myst-island-the-dock-imager)).
 - **Myst Island generator and circuit breakers**: keep the ten buttons as toggles, each pressed on a close-up of its own, and keep the voltage beside them by register arithmetic; replace the random breaker with a fixed choice, the breaker of the pressed button's column; the breaker levers become buttons ([puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers)).
 - **Myst Island rocket sliders**: give each slider its 36 notes, stepped up and down with buttons on a close-up of its own, playing its note; keep the engine's check ([puzzles.md](puzzles.md#myst-island-the-rocket)).
-- **Myst Island observatory**: limit the date and time to step buttons and precompute views for a small set of dates (at least those the game's clues name), or show the setting without a view.
+- **Myst Island observatory**: replace the sliders and held buttons with step buttons, by one and by ten, on a close-up of each part of the date and time, and precompute the views for the dates the game's clues name and the date play starts at; any other date shows the start's view ([puzzles.md](puzzles.md#myst-island-the-observatory)).
 
 ### Not understood
 
