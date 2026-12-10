@@ -710,7 +710,13 @@ going from 195 scenes to 207 (about 38 s to compile and check, 4.7 GB at the pea
 the whole build; 6,984 menus not reached: the wheels are kept only on the lock's cards
 and start again each time the lock is entered, so elsewhere their bits do not tell
 states apart, but the exploration still spends its ten million states differently;
-the game's state still takes 143 of the 192 bits). With the clock's
+the game's state still takes 143 of the 192 bits), and 7,705 with Selenitic's sound
+receiver, whose card and the cards of its other four sources take 223 menus,
+Selenitic going from 147 scenes to 151 (about 34 to 50 s to compile and check in a
+release build, 4.7 GB at the peak of the whole build; 7,207 menus not reached, the
+check reaching none of Selenitic's scenes before its bound; the five angles' 39 stops
+each are kept only on the receiver's cards, so elsewhere their bits do not tell states
+apart; the game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
