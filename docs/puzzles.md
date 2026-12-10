@@ -1212,3 +1212,81 @@ car is entered only at the door's step. `ld-vm/tests/real_elevator.rs` (ignored)
 Mechanical from the real disc: the lever turns the elevator through all ten steps,
 each with its own look of the room, and from the walkway the car is entered at exactly
 one step, the engine's.
+
+## Mechanical: the fortress rotation
+
+**Original.** The fortress stands on a turntable in the middle of the age, with its
+stairs leading down on one side; turning it lines the stairs up with one of the four
+islands around it. In the rotation room at the top (card 6156, reached from 6155) two
+levers stand side by side (hotspots 1 and 2, controls of kind 12). The right one is
+the speed lever (handlers 109, 110 and 111): held down, it speeds up the gears that turn
+the fortress, the further the faster, and springs back on letting go. The left one is
+the brake (112, 113 and 114), which stays where it is left and slows the gears. The
+room's `INIT` handler 205 shows the gears' movie at the fortress's direction and runs
+the simulation for as long as the player stays: the gears run on with the speed they
+were given, the brake slows them, and when they stop the fortress settles on the
+nearest of four directions, which is kept (var 5, 0 to 3) with the direction's sound.
+The gears turn one way only, so each direction follows the one before it and the last
+is followed by the first (*likely*). Inside the fortress, four views of the stairs
+(6137, 6140, 6148 and 6149) each have a switch on var 5 down the stairs to the foot
+of them on the island the fortress faces (6146, 6144, 6145 and 6147, one per
+direction), and the islands' paths lead back up to it. Var 6, which the engine
+computes from var 5, is 1 at the one direction at which the fortress's doorways show
+the big cog (*likely*), and six cards inside the fortress draw the doorway by it; a
+viewer (6237) shows another picture at one direction. Elsewhere in the age a
+simulator (6044) has the same two levers
+(115 to 120) over a hologram of the fortress; its `INIT` handlers 209 and 206 keep its
+start-up movie, play it and run the same simulation on the hologram, keeping nothing.
+The button between the levers (hotspot 3, handler 124) calls the elevator up to the
+top; it belongs to the escape from the elevator. The puzzle opens the three islands
+the stairs do not lead to at the direction the age starts with.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 5, the fortress's direction | 0 to 3 | the visit: reset on entering the age | — |
+| 6, the big cog shown | 0, 1 | — | computed from var 5 |
+| the levers' positions, the gears' speed | lever frames, a speed | — | engine |
+| the simulator's levers and hologram | lever frames, 0 to 3 | — | engine, kept nowhere |
+
+The disc keeps var 5 as a variable of four values, 2 bits of the age's own state; var
+6 and the engine's state take none.
+
+**On the disc.** *Redesign.* The speed lever is one button that turns the fortress to
+the next direction, going round from the last to the first: a pull that brings the
+gears to the next stop. The brake has no button, as it only slows what the speed lever
+starts. Every direction is reached one press at a time, in the game's order, so the
+stairs lead to exactly the islands they lead to in the game. Var 6 is read through
+its formula, a condition on var 5, wherever a card reads it, so the doorways' pictures
+follow the direction without any recomputing. The room has one look: the direction is
+shown in the game only by the gears' movie, which is left for later with the
+direction's sound; the stairs and the views of the fortress show it in the meantime.
+The simulator keeps nothing, so its levers have no button either, and it is to show
+only its start-up movie, also for later; until then it shows its still.
+
+On the disc as on the original, play reaches the rotation room only through the
+escape from the elevator: at the top of the shaft the way to the room is open only
+while the elevator is down in the middle, which only the escape leaves it, and from the
+room the way back down is the call button, which belongs to the escape too. Until the
+escape is lowered, the room, its lever and the islands beyond the stairs are lowered
+and compiled but play does not reach them, and var 5 keeps its initial value.
+
+`ld-myst/src/fortress.rs` holds the direction at which the doorways show the big cog,
+the formula of var 6 and the speed lever's button; `state.rs` reads var 6 through it;
+`actions.rs` gives the speed lever its button, the brake and the simulator's levers
+none, and the room's and the simulator's `INIT` handlers no cases
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/fortress.rs` builds a stack shaped like Mechanical's (a view of
+the stairs with its switch on var 5, the way up to the rotation room with its speed
+lever, brake and `INIT` 205, a doorway drawn by var 6, the four islands at the stairs'
+foot, and the simulator with its levers and `INIT` 209 and 206) and plays it by key
+presses: the speed lever turns the fortress one direction per press and round again,
+and the brake has no button; from each direction, play goes down the stairs to its
+island, back up, and turns the fortress to each other direction, whose island the
+stairs then lead to; the doorway has one look with the cog, at its direction, and one
+without; the simulator's levers have no button and change nothing; and in every state
+play reaches, every direction is reached and the stairs lead only to the island of
+the direction. `ld-vm/tests/real_fortress.rs` (ignored) plays Mechanical from the real
+disc: the simulator's levers have no button and the direction stays as it was.

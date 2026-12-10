@@ -148,6 +148,7 @@ at the top of the fortress, which only the escape from the elevator starts.
 | Mechanical var | Computed from |
 |---|---|
 | 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
+| 6 | the fortress's direction (var 5), 1 at the direction at which the doorways show the big cog: [puzzles.md](puzzles.md#mechanical-the-fortress-rotation) |
 
 The others need a puzzle's answer or its redesign: the fireplace (23). The safe's digits (67–69) are kept as stored state of the safe's card
 ([puzzles.md](puzzles.md#myst-island-the-cabin-safe)).
@@ -295,6 +296,7 @@ listed in a book, as putting it in ends the game.
 | Channelwood 102 (stepping into an elevator) | goes to the card of its second argument |
 | Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
 | Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
+| Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
 adding its bit sets it.
@@ -329,7 +331,11 @@ on the lever's rectangle (the pump bridge, the elevators and the stair door, eac
 working only with the water at it); levers whose drag is 107 or 125 only make a sound
 and get none ([puzzles.md](puzzles.md#channelwood-the-water)). On Mechanical the
 elevator room's lever (106, 107, 108) is one button that turns the elevator a step
-(`Add`, going round) ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)). Buttons of one
+(`Add`, going round) ([puzzles.md](puzzles.md#mechanical-the-elevator-rotation)), and
+the rotation room's speed lever (109, 110, 111) one button that turns the fortress to
+the next direction (`Add`, going round); its brake (112, 113, 114) and the simulator's
+levers (115 to 120) get none
+([puzzles.md](puzzles.md#mechanical-the-fortress-rotation)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
