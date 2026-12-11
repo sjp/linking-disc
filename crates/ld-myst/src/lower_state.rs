@@ -1807,6 +1807,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     }
 
     // The looks of every card, and the effects on state that nothing reads left out.
+    // The game's progress is read by save codes and the pages screen.
     let mut looks: BTreeMap<u16, CardLooks> = BTreeMap::new();
     for &id in plans.keys() {
         looks.insert(id, lowerer.looks(&stack.cards[&id])?);
@@ -1815,6 +1816,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         .reads
         .values()
         .flat_map(|r| lowerer.model.sources_of(r))
+        .chain(lowerer.model.progress())
         .collect();
     for plan in plans.values_mut() {
         plan.on_enter

@@ -556,6 +556,15 @@ impl<'a> StateModel<'a> {
         }
     }
 
+    /// The IR variables made for the game's progress, which save codes and the pages
+    /// screen read wherever play is, whether or not a card reads them.
+    pub(crate) fn progress(&self) -> impl Iterator<Item = VariableId> + '_ {
+        self.stored
+            .iter()
+            .filter(|(_, s)| s.card.is_none() && s.life == Life::Progress)
+            .map(|(&id, _)| id)
+    }
+
     /// The IR variable that holds `number` on `card`, if it is stored state.
     pub(crate) fn variable(&mut self, card: &Card, number: u16) -> Option<VariableId> {
         self.stored(card, number)
