@@ -103,6 +103,44 @@ fn entry_without_marker_is_not_a_hit_and_is_replaced() {
 }
 
 #[test]
+fn concurrent_commits_of_one_key_all_succeed() {
+    let root = temp_root("concurrent");
+    let cache = Cache::new(root.path());
+    let threads = 8;
+    let barrier = std::sync::Barrier::new(threads);
+    let entries: Vec<_> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let pending = cache.begin(&run()).unwrap();
+                    write_outputs(&pending.files_dir(), &["a.txt", "sub/b.bin"]);
+                    // Every thread commits at the same moment.
+                    barrier.wait();
+                    pending.commit().unwrap()
+                })
+            })
+            .collect();
+        workers.into_iter().map(|w| w.join().unwrap()).collect()
+    });
+
+    let entry = cache.lookup(&run()).unwrap().expect("a complete entry");
+    assert!(entries.iter().all(|e| *e == entry));
+    for name in ["a.txt", "sub/b.bin"] {
+        assert_eq!(
+            fs::read_to_string(entry.files_dir().join(name)).unwrap(),
+            format!("contents of {name}\n")
+        );
+    }
+    // Only the entry is left: every other thread's temporary directory is gone.
+    let names: Vec<_> = ld_cache::fs::sorted_dir_entries(&root.join("extract"))
+        .unwrap()
+        .iter()
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, [run().key().to_string()]);
+}
+
+#[test]
 fn manifest_is_byte_identical_across_runs() {
     let manifests: Vec<_> = [["a.txt", "sub/b.bin"], ["sub/b.bin", "a.txt"]]
         .iter()

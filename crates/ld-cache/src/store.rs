@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::IoContext;
 use crate::fs::sorted_dir_entries;
@@ -17,6 +18,10 @@ const MANIFEST_FILE: &str = "manifest.json";
 const COMPLETE_FILE: &str = "complete";
 /// Keys of a file's manifest record that the cache fills in itself.
 const RESERVED_FILE_KEYS: [&str; 2] = ["sha256", "size"];
+
+/// Numbers the temporary directories this process creates, so that threads building
+/// the same entry at once never share one.
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 
 /// Extra details of output files, by path and then by name.
 type FileDetails = BTreeMap<String, BTreeMap<String, Json>>;
@@ -53,9 +58,11 @@ impl Cache {
         let dest = self.entry_dir(run)?;
         let key = run.key();
         let stage_dir = dest.parent().expect("entry has a stage directory");
-        // The process ID keeps concurrent runs of the same stage apart; it only names
-        // the temporary directory and never reaches the output.
-        let tmp = stage_dir.join(format!(".tmp-{key}-{}", std::process::id()));
+        // The process ID and a number counted within the process keep concurrent runs
+        // of the same stage apart, in other processes or other threads; they only name
+        // the temporary directory and never reach the output.
+        let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+        let tmp = stage_dir.join(format!(".tmp-{key}-{}-{n}", std::process::id()));
         if tmp.exists() {
             fs::remove_dir_all(&tmp).at(&tmp)?;
         }
@@ -162,7 +169,7 @@ impl Pending {
     /// Hashes the output files, writes the manifest and the completion marker, and moves
     /// the entry into place.
     ///
-    /// If another process completed the same entry first, its entry is kept (it has the
+    /// If another process or thread completed the same entry first, its entry is kept (it has the
     /// same content) and this one is discarded. An incomplete entry left at the
     /// destination by an older run is replaced.
     pub fn commit(mut self) -> Result<Entry> {
@@ -178,17 +185,26 @@ impl Pending {
         let entry = Entry {
             dir: self.dest.clone(),
         };
-        if entry.is_complete(&self.key)? {
-            return Ok(entry);
-        }
-        if fs::symlink_metadata(&self.dest).is_ok() {
-            fs::remove_dir_all(&self.dest).at(&self.dest)?;
-        }
+        // Renaming onto a complete entry fails, as its directory is not empty: the
+        // entry another process or thread committed first is kept. Only an incomplete
+        // entry is removed, then the rename tried again.
         if let Err(e) = fs::rename(&self.tmp, &self.dest) {
             if entry.is_complete(&self.key)? {
                 return Ok(entry);
             }
-            return Err(e).at(&self.dest);
+            if fs::symlink_metadata(&self.dest).is_err() {
+                return Err(e).at(&self.dest);
+            }
+            match fs::remove_dir_all(&self.dest) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e).at(&self.dest),
+                _ => {}
+            }
+            if let Err(e) = fs::rename(&self.tmp, &self.dest) {
+                if entry.is_complete(&self.key)? {
+                    return Ok(entry);
+                }
+                return Err(e).at(&self.dest);
+            }
         }
         self.committed = true;
         Ok(entry)
