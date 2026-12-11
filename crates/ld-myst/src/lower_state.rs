@@ -39,7 +39,7 @@ use crate::sound_lock;
 use crate::state::{ReadKey, StateModel, Tri, factor, in_set};
 use crate::tower::{MAP_BUILDINGS, TOWER, map_line};
 use crate::tree::{MATCH_HOTSPOT, MATCHBOX_CARD};
-use crate::variants::{IMAGE_SWITCH_KINDS, THIS_HOTSPOT};
+use crate::variants::{IMAGE_SWITCH_KINDS, SCRATCH, THIS_HOTSPOT};
 use crate::{
     Card, Error, HotspotClass, ImageRef, Kind, Lowering, MAX_BUTTONS, NavGraph, Report, Stack,
     Still, StillLayer, StillLine, VariableIndex, lookup,
@@ -690,6 +690,57 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             .collect())
     }
 
+    /// The cases of each entry of card `to`'s `INIT` script that changes state under a
+    /// condition on state the moves into the card can read, in order: the moves into
+    /// the card run them, as the card's entry would, while `on_enter` keeps the entries
+    /// that change state in every state.
+    fn arrival_cases(&mut self, to: &Card) -> Vec<Vec<Case>> {
+        let Some(init) = &to.init else {
+            return Vec::new();
+        };
+        init.entries
+            .iter()
+            .filter_map(|entry| self.cases(to, entry).ok().flatten())
+            .filter(|cases| {
+                let always = matches!(cases.as_slice(), [c] if c.when.is_empty() && c.to.is_none());
+                let own = cases
+                    .iter()
+                    .any(|c| c.when.iter().any(|(n, _)| *n == SCRATCH));
+                !always && !cases.is_empty() && !own
+            })
+            .collect()
+    }
+
+    /// `branch`, which goes to a card of the stack, with the card's arrival cases
+    /// ([`arrival_cases`](Self::arrival_cases)) run after its effects: one branch per
+    /// case that can hold, and one for the states no case covers.
+    fn arrive(&mut self, branch: Branch) -> Result<Vec<Branch>, Left> {
+        let (To::Card(card) | To::ZoomIn(card)) = branch.to else {
+            return Ok(vec![branch]);
+        };
+        let stack = self.stack;
+        let Some(to) = stack.cards.get(&card) else {
+            return Ok(vec![branch]);
+        };
+        let on_arrival = self.arrival_cases(to);
+        let mut partials = vec![Partial {
+            guard: branch.guard,
+            effects: branch.effects,
+            to: Some(branch.to),
+        }];
+        for cases in &on_arrival {
+            partials = self.step(to, &partials, cases)?;
+        }
+        Ok(partials
+            .into_iter()
+            .map(|p| Branch {
+                guard: p.guard,
+                effects: p.effects,
+                to: branch.to,
+            })
+            .collect())
+    }
+
     /// Where a script's card change goes, each under a guard.
     fn moves(
         &mut self,
@@ -1064,9 +1115,15 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     left_card.push((branch, band));
                     continue;
                 }
-                match self.leave(card, branch.clone(), &on_exit) {
-                    Ok(split) => left_card.extend(split.into_iter().map(|b| (b, band))),
-                    Err(_) => left_card.push((branch, band)),
+                let split = match self.leave(card, branch.clone(), &on_exit) {
+                    Ok(split) => split,
+                    Err(_) => vec![branch],
+                };
+                for branch in split {
+                    match self.arrive(branch.clone()) {
+                        Ok(arrived) => left_card.extend(arrived.into_iter().map(|b| (b, band))),
+                        Err(_) => left_card.push((branch, band)),
+                    }
                 }
             }
             for (branch, band) in left_card {
