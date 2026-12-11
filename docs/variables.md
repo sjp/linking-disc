@@ -161,7 +161,7 @@ counts both.
 | No. | Name | Kind, values | Initial | Written by | Life |
 |---:|---|---|---:|---|---|
 | 105 | card scratch | stored, 3 for the scripts (handlers use more, see below) | 0 | scripts and handlers of every age, each card for its own purpose: a door, a blink, a book, a box shown | card |
-| 106 | ending | stored, 5: not decided, Atrus asks for the page, Atrus is away, came without the page, good ending (*guess* for the order) | 0 | D'ni 101, 200; Myst Island 115 (trapped endings) | progress |
+| 106 | ending | stored, 5: not decided, Atrus asks for the page, Atrus is away, came without the page, good ending (*likely*, from card 5014's pictures) | 0 | D'ni 101, 200; Myst Island 115 (trapped endings) | progress |
 | 1000 | held page | stored, 14: none, six blue, six red (library, Selenitic, Mechanical, Stoneship, Channelwood, fireplace), white | 0 | opcode 3, Myst Island 113–115 and var 41, D'ni 101, credits 200 | progress |
 | 1001 | red pages in the book | stored, 128: one bit per age's page (library, Selenitic, Mechanical, Stoneship, Channelwood), the fireplace page, and "complete" | 0 | Myst Island 115, 300; D'ni 200 (all) | progress |
 | 1002 | blue pages in the book | as 1001 | 0 | as 1001 | progress |
@@ -393,7 +393,7 @@ game event), the telescope's angle, the hologram frame and the alarm loop.
 | `credits` | 0 | credit slide | stored, 7 | 0 | handler 200, by time | card |
 | `credits` | 1 | ending music | computed, 2 | 1 | var 106 is not the good ending | — |
 
-Not catalogued: Atrus's away time (the redesign plays it as movies).
+Not catalogued: Atrus's away time (the redesign plays it as movies; until then, the hand's button stands for the wait).
 
 ## Bits
 

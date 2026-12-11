@@ -125,7 +125,7 @@ in: the `Checkpoints`' regions list each age's scenes with its checkpoint. For M
 |---|---:|
 | Red and blue books: the five age pages each (the "complete" bit is given back when all five are in, the fireplace page with the good ending) | 10 |
 | The page held (none, twelve pages, the white page) | 4 |
-| The ending, whole (the states between "not decided" and the good ending can be left for Myst Island through D'ni's Myst book) | 3 |
+| The ending, whole (a code shown in D'ni names its arrival with the ending as it is there) | 3 |
 | The ways to the ages: ship afloat, gears open, Selenitic reachable, Channelwood reachable | 4 |
 | The arrival point: Myst Island's library, the four ages or D'ni | 3 |
 | All | 24 |

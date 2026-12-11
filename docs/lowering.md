@@ -286,7 +286,9 @@ button to the card with the effects run first. A case with neither gives no butt
 A switch's condition, and each case's, is read in the state the hotspot is used in:
 a condition on a variable that an earlier entry has set is turned back into one on the
 state before it (*preimage*). A change to a value that reads as fixed, or to a
-variable that no condition reads, is left out, and a button left with no effects and
+variable that no condition reads, is left out (but not one to the game's progress,
+which save codes and the pages screen read wherever play is: the good ending fills the
+books on D'ni, where nothing reads them), and a button left with no effects and
 no card is dropped. A change to a computed value is left as unknown, unless a handler
 of a puzzle runs in the same script.
 
@@ -333,6 +335,9 @@ listed in a book, as putting it in ends the game.
 | Stoneship 101 (a brother's room's door) | the door open (var 18 = 1) |
 | Stoneship 116 (the compass rose's buttons) | its argument 1: the ship's chamber lit (var 16 = 1); otherwise the power failed (14 = 2) and the chamber dark (16 = 0) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Stoneship 202, 204 (`INIT` of the battery), 203, 205, 206 (`INIT` of the tunnels) | none: the gauge is not drawn, and the alarm is for later |
+| D'ni 200 (`INIT` of Atrus's room, 5014) | the ending not decided (106 = 0): Atrus asks for the page (1) with the white page held (1000 = 13), the bad ending (3) with anything else; run by the moves into the room ([puzzles.md](puzzles.md#dni-the-ending-with-atrus)) |
+| D'ni 101 (Atrus's hand) | Atrus asking (106 = 1): he is away (2) and nothing is held (1000 = 0); away: he is back, the good ending (4), with every bit of both books set (1001 = 1002 = 127) |
+| D'ni 100, 300 (`EXIT` of Atrus's room) | none |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
@@ -411,7 +416,11 @@ that shows the door open with every slider at its note
 ([puzzles.md](puzzles.md#selenitic-the-sound-lock)).
 
 The card's `INIT` effects that hold in every state (entries with no condition) become
-the scene's `on_enter`. The `EXIT` script's entries are followed after those of every
+the scene's `on_enter`. An `INIT` entry that changes state under a condition on state
+shared beyond the card (not its scratch value) is run by every button that goes to the
+card, after the button's own effects and the `EXIT` entries of the card it leaves, as
+an `EXIT` entry is: each case splits the button. On D'ni, entering Atrus's room so
+decides the ending (handler 200); on every other card such entries change nothing. The `EXIT` script's entries are followed after those of every
 button that leaves the scene, as if they came after the button's own: each case of an
 entry splits the button, and the states no case covers keep a button without its
 effects. An `EXIT` entry the lowering does not carry changes nothing. The handlers left for puzzles are listed by puzzle in
@@ -729,9 +738,9 @@ the mixed-radix number: unpacking a field is then one division and one remainder
 the model's assumptions it uses two, as rules that give bits back on loading a code
 (`ld_ir::Checkpoints`, made by `ld-myst`'s `checkpoints.rs`): a book's "complete" bit
 is set when its five age pages are in, and its fireplace-page bit with the good ending.
-It keeps the ending whole (3 bits, not 1), at no cost in length: the player can link
-back to Myst Island from D'ni before the ending is decided, so those states can be at
-an arrival point after all. It does not use "standing in an age needs its way there";
+It keeps the ending whole (3 bits, not 1), at no cost in length: a code shown in
+D'ni names its arrival with the ending as it is there (Atrus asking or away, or the bad
+ending), so those states can be at an arrival point after all. It does not use "standing in an age needs its way there";
 the fields cannot. The arrival point on Myst Island is the library's close view (card
 4396) zoomed into from card 4329, where the engine's zoom out goes after a link.
 

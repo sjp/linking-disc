@@ -830,31 +830,34 @@ good ending. Card 5038, where linking in arrives, plays one of two sounds by var
 
 | Puzzle | Cards | Handlers | State | Translation |
 |---|---|---|---|---|
-| The ending: Atrus and the white page | 5014, 5010, 5013, 5017, and 5002, 5024, 5033, 5036 for where Atrus is | 200, 101 | var 106 (ending); engine: held page, red and blue pages in book, Atrus away time | redesign: the state changes are tied to points in Atrus's movies and to a wait of about a minute, not to clicks; on DVD they become movie cells that end in `Set` commands, and the give-page button may only be offered once he asks |
-| The Myst book on the desk (link home) | 5014, 5013, 5017 | — (opcode 40) | var 1 (from the ending) | direct: a link offered only when var 1 says the book is linkable |
+| The ending: Atrus and the white page | 5014, 5010, 5013, 5017, and 5002, 5024, 5033, 5036 for where Atrus is | 200, 101 | var 106 (ending); engine: held page, red and blue pages in book, Atrus away time | redesign: the state changes are tied to points in Atrus's movies and to a wait of about a minute, not to clicks; on DVD they become movie cells that end in `Set` commands, and the give-page button may only be offered once he asks. Until then, entering the room decides the ending and the hand is a button that gives the page, then stands for the wait ([puzzles.md](puzzles.md#dni-the-ending-with-atrus)) |
+| The Myst book on the desk (link home) | 5014, 5013, 5017 | — (opcode 40) | var 1 (from the ending) | direct: a link offered only when var 1 says the book is linkable ([puzzles.md](puzzles.md#dni-the-ending-with-atrus)) |
 
 ### Redesigns
 
 - **D'ni ending**: play Atrus's scene as a chain of movies chosen by the held
   page and the ending state: asking for the page (with a give-page button during its
   loop), leaving, coming back after the wait, or the bad ending's writing loop; set the
-  ending and the books' pages at the end of each movie.
+  ending and the books' pages at the end of each movie
+  ([puzzles.md](puzzles.md#dni-the-ending-with-atrus): stills for now, the hand a
+  button that gives the page and then stands for the wait).
 
 ### Not understood
 
-- The exact values of the ending state (var 106) are not settled: cards 5010 and 5014
-  have five images for it, so five states, but which number is which is a *guess* from
-  the order the scene goes through.
+- The values of the ending state (var 106) are *likely* 0 not decided, 1 Atrus asks for
+  the page, 2 Atrus is away, 3 came without the page, 4 good ending: card 5014's five
+  images show, in that order, Atrus reading, looking up, the empty desk and writing
+  (twice), and var 1 (the Myst book) and var 0 (Atrus gone) agree.
 - Reading var 2 has a side effect in ScummVM: the first read after entering the age
   clears an engine flag "not seen Atrus yet", and later reads give another value. Only
   the sound of card 5038 reads it.
 - Opcode 26, the first `INIT` entry of cards 5010 and 5014, is not one of this age's
-  handlers and is not explained here.
+  handlers: it stops the sound (`StopSound`, [formats/scripts.md](formats/scripts.md#opcodes)).
 
 ### State for the variable catalogue
 
-- engine: **ending** (var 106 in every age): undecided, came without the page, Atrus asks for the
-  page, Atrus is away, good ending (five values). Written by D'ni 101 and 200; read
+- engine: **ending** (var 106 in every age): undecided, Atrus asks for the page, Atrus
+  is away, came without the page, good ending (five values, in that order). Written by D'ni 101 and 200; read
   in Myst Island (221, the library and fireplace pages) and the credits (var 1).
 - engine: **held page** (shared by every age): none, the white page, or one of the red
   and blue pages. Cleared by D'ni 101 and credits 200.

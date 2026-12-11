@@ -1852,3 +1852,83 @@ compass rose's 32 buttons work, a wrong one making the power fail and leaving no
 and, charged again, the right one lights the chamber; the cabin's way on to the book is
 there only then, and leads to the linking book back to Myst Island; and the compass rose
 has a few looks.
+
+## D'ni: the ending with Atrus
+
+**Original.** D'ni is one room, where Atrus sits writing at his desk (card 5014). Its
+`INIT` (handler 200) starts his scene, which decides the ending the first time the room
+is entered: with the white page held he looks up and asks for it (the ending, var 106,
+becomes 1), and his movie loops on him holding out his hand; with anything else held,
+or nothing, he finds the player came without the page (3, the bad ending) and goes back
+to writing. Once decided, the ending does not change on entering again. While he asks,
+his hand (hotspot 1, handler 101) takes the page, but only once his movie has reached
+the point where he holds it out: the page is then no longer held, Atrus leaves (2), and
+a little over a minute of play later, while the player is in the room, he comes back
+(4, the good ending), having put every page in both brothers' books. In the other
+states the room shows him writing. The room's picture follows the ending (Atrus reading
+before he looks up, asking, the desk empty, writing); four cards across the room show
+him at his desk or not (var 0, computed: 1 while he is away), with a movie of him while
+he is there. The Myst book on the desk (hotspot 0, a switch on var 1, computed from the
+ending: 0 until an ending is decided, 1 after the bad one, 2 after the good one) can be
+zoomed into (5013) and opened (5017) after either; the open book's page (hotspot 0, a
+switch on var 1) links home to Myst Island's library (opcode 40, age 2) only after the
+good ending. Before an ending is decided, or after the bad one, there is no way out of
+D'ni. The trapped endings, a fireplace page given to a brother, are Myst Island's (handler
+115). The `EXIT` handlers 100 and 300 do nothing (*likely*). Card 5038's sound, by var
+2, is for later (*observed*: the scripts and the images; *likely*: the handlers, the
+order of the ending's values and the wait).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 106, the ending | 5: not decided, Atrus asks, Atrus away, without the page, the good ending | the game | saved game; save codes keep it whole |
+| 1000, the page held | 14 | the game | saved game; save codes |
+| 1001, 1002, the red and blue books | 128 each | the game | saved game; save codes keep the five age pages |
+| Atrus's movie time and the time he left | — | the room | engine; not kept on the disc |
+| 0, Atrus gone; 1, the Myst book | 2; 3 | — | computed from 106 |
+
+The disc keeps nothing of its own for the scene: the ending, the page and the books are
+the game's progress, which save codes and the pages screen already carry.
+
+**On the disc.** *Redesign.* The scene is a chain of states of the ending, a still each
+until the movies come (Phase 4), each with its own picture of the room. Entering the
+room decides the ending as the game does: every button into it (from the five cards
+that lead there, and back from the book) carries the decision, asking with the white
+page held and the bad ending without it, only while the ending is not decided. While
+Atrus asks, his hand is a button that gives him the page: the wait for his movie to
+reach the hand is dropped. While he is away, the same button stands for the wait:
+pressing it brings him back, the good ending, with both books set whole; the remote has
+no clock, and a button on the room, rather than a count of moves away from it, lets
+the player wait where the game has them wait. The game sets the books' six pages; the
+disc also sets each book's "complete" bit, which its five age pages imply, so that a
+save code gives the same state back. After either ending the hand gives no button. The
+Myst book on the desk, its close-up and its link follow var 1 as in the game, so the
+link home is offered only after the good ending. The bad ending leaves the player in
+D'ni, where the pause menu still offers save codes and a new game.
+
+Each ending the game reaches is reached by the same choice (the page held when entering
+the room) and no other: the good ending only through the white page given and the
+wait, the bad one only by entering without it, and the link home only after the good
+one.
+
+`ld-myst/src/atrus.rs` holds handler 200's and 101's cases and the formulas of vars 0
+and 1. The lowering runs an `INIT` entry that changes state under a condition on every
+move into its card ([lowering.md › Actions](lowering.md#actions)), and keeps changes to
+the game's progress even where no card of the age reads them.
+
+**Tests.** `ld-vm/tests/ending.rs` builds a stack shaped like D'ni (the arrival, the
+way to the room, a view across the room by var 0, the room with its picture by the
+ending, its `INIT` and `EXIT`, the book on the desk and the hand, the book's close-up
+and the open book with its link), lowered with a small Myst Island library to link to,
+and plays it by key presses, starting with the white page held, nothing or a red page:
+with the white page Atrus asks on entering, still asks after leaving and coming back,
+takes the page from the hand's button and is away (gone from the view across the room
+too), and the same button brings him back, the good ending, both books whole, after
+which the book on the desk links home; without it, entering gives the bad ending, the
+book opens but links nowhere and the ending stays; and in every state play reaches, the
+endings are those of the page held and the library is reached only after the good
+ending. `ld-vm/tests/real_ending.rs` (ignored) plays D'ni and Myst Island from the real
+disc, starting at D'ni's arrival: the good ending with the white page, ending at the
+library through the Myst book, and the bad ending without it, where the open book has
+no link.
