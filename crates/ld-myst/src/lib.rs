@@ -36,6 +36,7 @@ mod imager;
 mod links;
 mod lower;
 mod lower_state;
+mod maze;
 mod nav;
 mod observatory;
 mod output;

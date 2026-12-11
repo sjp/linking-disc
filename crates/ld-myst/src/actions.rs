@@ -25,6 +25,7 @@ use crate::imager::{
     DIGIT_HANDLER, ERASE, ERASE_STOP, IMAGER_EXIT, IMAGER_INIT, PLAY, digit_cases, erase_cases,
     play_cases,
 };
+use crate::maze;
 use crate::observatory;
 use crate::receiver;
 use crate::rocket;
@@ -336,6 +337,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Selenitic's sound lock: the card's entry puts the sliders where the disc keeps
         // them on the lock's cards, and the button's handler is the button's own.
         ("selen", n) if let Some(cases) = sound_lock::handler_cases(n) => cases,
+        // Selenitic's maze runner: a move goes where the engine's table says, and the
+        // door button opens onto the station at the entry or the exit.
+        ("selen", n) if let Some(cases) = maze::handler_cases(n, entry) => cases,
         _ => return None,
     })
 }
