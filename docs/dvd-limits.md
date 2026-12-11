@@ -749,7 +749,16 @@ Myst Island going from 340 scenes to 393 with the grid, its two halves, a close-
 button and the hidden room (about 37 s to compile and check in a release build, up to 59 s while the other
 standard's stills encode, 4.6 GB at the peak of the whole build; 7,972 menus not
 reached, the check again stopping at its bound; the six rows are the grid's own and
-reset as play enters it, so the game's state takes 146 of the 192 bits). With the clock's
+reset as play enters it, so the game's state takes 146 of the 192 bits), and 9,019 with
+every age's pages and the hotspots no puzzle lowered (Stoneship's chests of drawers and
+its cabin door, Channelwood's bed drawer and holoprojector, Mechanical's thrones), less
+the hotspots wholly under an earlier one, Stoneship going from 181 scenes to 182 (about
+160 s to compile and check in a release build, and 257 s for the other standard, on a
+machine that was encoding stills about four times slower than for the figures above, so
+these times are not comparable with them; 4.7 GB at the peak of the whole build; 8,114
+menus not reached, the check again stopping at its bound; the drawer open and the bed
+drawer are card state and the recording and the thrones' panels the ages' own, so the
+game's state still takes 146 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
