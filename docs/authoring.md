@@ -392,7 +392,13 @@ code: every archive the pipeline extracts and an empty `QTW` folder, with six My
 Island cards in `MYST.DAT` (generated geometric pictures, one of them a compressed
 Windows bitmap, go-to-card hotspots, one navigation script, cursor lists and hot
 points) and two Stoneship cards in `STONE.DAT`, with a link from the island to
-Stoneship's arrival and one back to the dock. The image is the same on every machine, so it is a known input,
+Stoneship's arrival and one back to the dock. It has game state and a small puzzle:
+a lever on one island card floats the ship (the game's "ship afloat", a progress
+variable), which that card's picture shows, and the link to Stoneship works only while
+the ship is afloat; Stoneship's arrival is a checkpoint, so the disc has save codes,
+the pause menu's code screens and the title menu's keypad. `ld-vm/tests/walkthrough.rs`
+plays it through by a key script with a save code on the way, as the real game's
+walkthrough does. The image is the same on every machine, so it is a known input,
 `synthetic-test`, and builds without `--allow-unknown-input`. Write it with
 
 ```sh

@@ -4,15 +4,18 @@
 //! The image has every Mohawk archive the pipeline extracts, at the top of the volume,
 //! and the `QTW` movie directory (empty). `MYST.DAT` has six cards with generated
 //! geometric pictures, hotspot lists with plain go-to-card records, one navigation
-//! script and a link to Stoneship, cursor lists and cursor hot points. `STONE.DAT` has
-//! two cards: the one a link to the age arrives on, and one with a link back to Myst
-//! Island's dock. The other archives each hold one small resource so that they read as
-//! archives, with no cards.
+//! script and a link to Stoneship, cursor lists and cursor hot points. It also has a
+//! small puzzle on game state: a lever on one card floats the ship (the game's "ship
+//! afloat" variable, kept in save codes), shown by that card's picture, and the link to
+//! Stoneship works only while the ship is afloat. `STONE.DAT` has two cards: the one a
+//! link to the age arrives on, which is the save codes' checkpoint, and one with a link
+//! back to Myst Island's dock. The other archives each hold one small resource so that
+//! they read as archives, with no cards.
 //!
 //! The bytes are a pure function of the code: [`game_iso`] gives the same image on
 //! every machine, so the image can be identified by its hash like the real disc.
 
-use crate::hotspot::{HotspotListBuilder, hot_point, script};
+use crate::hotspot::{HotspotListBuilder, SwitchPayload, hot_point, script};
 use crate::picture::{bmp24, direct_pict, lz_bmp};
 use crate::{CardBuilder, CursorListBuilder, IsoBuilder, MohawkBuilder};
 
@@ -28,11 +31,23 @@ pub const CARD_COUNT: usize = 6;
 /// The card a link to Stoneship arrives on.
 pub const STONESHIP_ARRIVAL: u16 = 2029;
 
+/// The card with the lever that floats the ship, and the card whose link to Stoneship
+/// works only while the ship is afloat.
+pub const LEVER_CARD: u16 = START_CARD + 3;
+pub const LINK_CARD: u16 = START_CARD + 5;
+
+/// The game variable the lever toggles: the ship afloat, 0 or 1.
+pub const SHIP_AFLOAT: u16 = 10;
+
+/// The hotspot index of the lever on [`LEVER_CARD`], after the card's go-to records.
+pub const LEVER_HOTSPOT: u16 = 2;
+
 /// The width and height of a card picture.
 const SIZE: (u32, u32) = (544, 333);
 
-/// The script opcode that goes to another card.
+/// The script opcode that goes to another card, and the one that toggles a variable.
 const CHANGE_CARD: u16 = 34;
+const TOGGLE_VARIABLE: u16 = 0;
 /// The script opcode that links to another age, by its index in the engine's table.
 const CHANGE_STACK: u16 = 40;
 /// The engine's indices of Stoneship and of Myst Island's dock.
@@ -107,6 +122,20 @@ struct Card {
     script_to: Option<u16>,
     /// A hotspot that links to the age of this index, if any.
     link: Option<u16>,
+    /// What the card does with the ship afloat ([`SHIP_AFLOAT`]).
+    ship: Ship,
+}
+
+/// A card's part in the puzzle of the ship afloat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ship {
+    /// None.
+    Nothing,
+    /// The card's picture shows whether the ship is afloat, and a hotspot after the
+    /// others toggles it.
+    Lever,
+    /// The card's link works only while the ship is afloat.
+    LinkWhenAfloat,
 }
 
 /// Forward (kind 4), turn left (1) and turn right (2), around a ring of four cards with
@@ -123,6 +152,7 @@ const CARDS: [Card; CARD_COUNT] = [
         ],
         script_to: None,
         link: None,
+        ship: Ship::Nothing,
     },
     Card {
         id: START_CARD + 1,
@@ -134,6 +164,7 @@ const CARDS: [Card; CARD_COUNT] = [
         ],
         script_to: Some(START_CARD + 4),
         link: None,
+        ship: Ship::Nothing,
     },
     Card {
         id: START_CARD + 2,
@@ -145,9 +176,10 @@ const CARDS: [Card; CARD_COUNT] = [
         ],
         script_to: None,
         link: None,
+        ship: Ship::Nothing,
     },
     Card {
-        id: START_CARD + 3,
+        id: LEVER_CARD,
         pattern: Pattern::Diagonal,
         wdib: false,
         hotspots: &[
@@ -156,6 +188,7 @@ const CARDS: [Card; CARD_COUNT] = [
         ],
         script_to: None,
         link: None,
+        ship: Ship::Lever,
     },
     Card {
         id: START_CARD + 4,
@@ -167,14 +200,16 @@ const CARDS: [Card; CARD_COUNT] = [
         ],
         script_to: None,
         link: None,
+        ship: Ship::Nothing,
     },
     Card {
-        id: START_CARD + 5,
+        id: LINK_CARD,
         pattern: Pattern::Dots,
         wdib: false,
         hotspots: &[(2, [454, 0, 544, 333], START_CARD)],
         script_to: None,
         link: Some(TO_STONESHIP),
+        ship: Ship::LinkWhenAfloat,
     },
 ];
 
@@ -188,6 +223,7 @@ const STONESHIP: [Card; 2] = [
         hotspots: &[(4, [180, 80, 364, 253], STONESHIP_ARRIVAL + 1)],
         script_to: None,
         link: None,
+        ship: Ship::Nothing,
     },
     Card {
         id: STONESHIP_ARRIVAL + 1,
@@ -196,8 +232,13 @@ const STONESHIP: [Card; 2] = [
         hotspots: &[(1, [0, 0, 90, 333], STONESHIP_ARRIVAL)],
         script_to: None,
         link: Some(TO_MYST_DOCK),
+        ship: Ship::Nothing,
     },
 ];
+
+/// The picture of the lever's card with the ship afloat: the card's own picture ID plus
+/// this.
+const AFLOAT_PICTURE: u16 = 100;
 
 /// The cursor images named by the cursor lists, with their hot points.
 const CURSORS: [(u16, (u16, u16)); 3] = [(100, (7, 0)), (200, (0, 8)), (300, (15, 8))];
@@ -229,17 +270,19 @@ fn archive(cards: &[Card], tint: u8) -> Vec<u8> {
         archive = archive.resource(*b"CLRC", id, None, &hot_point(point.0, point.1));
     }
     for (n, card) in cards.iter().enumerate() {
-        let rgb = card.pattern.pixels(40 * n as u8 + tint);
-        archive = if card.wdib {
-            archive.resource(
-                *b"WDIB",
-                card.id,
-                None,
-                &lz_bmp(&bmp24(width, height, &rgb)),
-            )
-        } else {
-            archive.resource(*b"PICT", card.id, None, &direct_pict(width, height, &rgb))
-        };
+        let seed = 40 * n as u8 + tint;
+        let mut pictures = vec![(card.id, seed)];
+        if card.ship == Ship::Lever {
+            pictures.push((card.id + AFLOAT_PICTURE, seed.wrapping_add(128)));
+        }
+        for (id, seed) in pictures {
+            let rgb = card.pattern.pixels(seed);
+            archive = if card.wdib {
+                archive.resource(*b"WDIB", id, None, &lz_bmp(&bmp24(width, height, &rgb)))
+            } else {
+                archive.resource(*b"PICT", id, None, &direct_pict(width, height, &rgb))
+            };
+        }
         let mut hotspots = HotspotListBuilder::new();
         let mut cursors = CursorListBuilder::new();
         for (i, &(kind, rect, to)) in card.hotspots.iter().enumerate() {
@@ -258,19 +301,34 @@ fn archive(cards: &[Card], tint: u8) -> Vec<u8> {
         }
         if let Some(age) = card.link {
             let index = card.hotspots.len() + usize::from(card.script_to.is_some());
+            let link = script(&[(CHANGE_STACK, 0, &[age, card.id, 0])]);
+            hotspots = if card.ship == Ship::LinkWhenAfloat {
+                let switch = SwitchPayload::new(SHIP_AFLOAT)
+                    .sub(5, &script(&[]))
+                    .sub(5, &link)
+                    .words();
+                hotspots.hotspot(7, 2, [380, 120, 450, 220], 0, &switch)
+            } else {
+                hotspots.hotspot(5, 2, [380, 120, 450, 220], 0, &link)
+            };
+            cursors = cursors.cursor(index as u16, cursor(4));
+        }
+        let mut view = CardBuilder::new();
+        if card.ship == Ship::Lever {
+            let index = card.hotspots.len();
             hotspots = hotspots.hotspot(
                 5,
                 2,
-                [380, 120, 450, 220],
+                [200, 100, 344, 233],
                 0,
-                &script(&[(CHANGE_STACK, 0, &[age, card.id, 0])]),
+                &script(&[(TOGGLE_VARIABLE, SHIP_AFLOAT, &[])]),
             );
             cursors = cursors.cursor(index as u16, cursor(4));
+            view = view.conditional_image(SHIP_AFLOAT, &[card.id, card.id + AFLOAT_PICTURE]);
+        } else {
+            view = view.image(card.id);
         }
-        let view = CardBuilder::new()
-            .image(card.id)
-            .references(card.id, card.id, 0, 0)
-            .build();
+        let view = view.references(card.id, card.id, 0, 0).build();
         archive = archive
             .resource(*b"VIEW", card.id, None, &view)
             .resource(*b"RLST", card.id, None, &hotspots.build())

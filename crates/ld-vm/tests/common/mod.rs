@@ -8,8 +8,12 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use ld_compile::enter_code::{OK, symbol_button};
+use ld_compile::remote::{ENTER_CODE, GET_SAVE_CODE};
+use ld_compile::savecode::SaveCodes;
+use ld_compile::show_code::{NEXT, symbol_screen};
 use ld_compile::{AdjacencyOverrides, Allocation, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{Button, Disc, Life, SceneId, VariableId, VideoStandard};
+use ld_ir::{Button, ButtonId, Disc, Life, MediaRef, SceneId, VariableId, VideoStandard};
 use ld_myst::BUTTON_ID_STEP;
 use ld_vm::{Key, State, Vm};
 
@@ -27,13 +31,13 @@ pub struct Player {
 impl Player {
     /// Compiles `disc` under `limits` and starts it.
     pub fn new(disc: Disc, limits: &Limits) -> Self {
-        let program = compile(
-            &disc,
-            &AdjacencyOverrides::default(),
-            VideoStandard::Pal,
-            limits,
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
+        Self::for_standard(disc, limits, VideoStandard::Pal)
+    }
+
+    /// Compiles `disc` under `limits` for `standard` and starts it.
+    pub fn for_standard(disc: Disc, limits: &Limits, standard: VideoStandard) -> Self {
+        let program = compile(&disc, &AdjacencyOverrides::default(), standard, limits)
+            .unwrap_or_else(|e| panic!("{e}"));
         let allocation = allocate(&disc, limits).unwrap();
         let state = Vm::new(&program).start().unwrap();
         Self {
@@ -62,6 +66,11 @@ impl Player {
     /// The value of a variable now.
     pub fn value(&self, variable: u32) -> u16 {
         self.value_in(&self.state, variable)
+    }
+
+    /// Presses `key`.
+    pub fn press_key(&mut self, key: Key) {
+        self.press(vec![key]);
     }
 
     /// Presses `keys` in turn.
@@ -150,6 +159,86 @@ impl Player {
         keys.push(Key::Enter);
         self.press(keys);
         true
+    }
+
+    /// Selects the button of the menu shown that came from `source`, on the disc's own
+    /// screens (the pause menu, the save code, the keypad) as on a scene's, and presses
+    /// Enter.
+    pub fn use_source(&mut self, source: ButtonId) {
+        let found = self.select(self.state, |s| {
+            let menu = self.program.menu(s.menu).unwrap();
+            menu.button(s.button).unwrap().source == source
+        });
+        let (mut keys, _) =
+            found.unwrap_or_else(|| panic!("{}: no button from {source}", self.scene()));
+        keys.push(Key::Enter);
+        self.press(keys);
+    }
+
+    /// The symbols of the save code the pause menu shows now, read from its screens;
+    /// play is left on the last.
+    pub fn read_save_code(&mut self, codes: &SaveCodes) -> Vec<u8> {
+        let length = codes.len();
+        let screens: BTreeMap<MediaRef, u8> = (0..length)
+            .flat_map(|p| (0..32).map(move |v| (symbol_screen(p, length, v).still(), v)))
+            .collect();
+        self.press_key(Key::Menu);
+        self.use_source(GET_SAVE_CODE);
+        let mut code = Vec::new();
+        for position in 0..length {
+            let still = self.program.menu(self.state.menu).unwrap().still.unwrap();
+            code.push(screens[&still]);
+            if position + 1 < length {
+                self.use_source(NEXT);
+            }
+        }
+        code
+    }
+
+    /// Types `code` on the keypad of the title menu's *Enter code*, from wherever play
+    /// is, and presses *OK*.
+    pub fn enter_save_code(&mut self, code: &[u8]) {
+        self.press_key(Key::Title);
+        self.use_source(ENTER_CODE);
+        for &symbol in code {
+            self.use_source(symbol_button(symbol));
+        }
+        self.use_source(OK);
+    }
+
+    /// The values of the progress variables now.
+    pub fn progress(&self) -> BTreeMap<VariableId, u16> {
+        self.disc
+            .variables
+            .iter()
+            .filter(|v| v.life == Life::Progress)
+            .map(|v| (v.id, self.value(v.id.0)))
+            .collect()
+    }
+
+    /// Shows the save code from the pause menu, restarts from the title menu and types
+    /// it in: play goes on from the checkpoint the code names, the arrival of the age
+    /// play is in, with the progress as it was. Returns the checkpoint.
+    pub fn save_code_round_trip(&mut self) -> SceneId {
+        let codes = SaveCodes::new(&self.disc)
+            .unwrap()
+            .expect("the disc has save codes");
+        let checkpoints = self.disc.checkpoints.as_ref().unwrap();
+        let checkpoint = checkpoints.named_in(self.scene());
+        let progress = self.progress();
+        let code = self.read_save_code(&codes);
+        self.enter_save_code(&code);
+        assert_eq!(
+            self.scene(),
+            checkpoint,
+            "the code {code:?} loads its checkpoint"
+        );
+        assert_eq!(
+            self.progress(),
+            progress,
+            "the code {code:?} keeps the progress"
+        );
+        checkpoint
     }
 
     /// As [`try_use`](Self::try_use), but the scene must show it.
@@ -258,9 +347,34 @@ impl Player {
     /// Checks that the keys pressed so far, replayed as a script from first play, end
     /// where play is, and returns the script.
     pub fn replays(&self) -> String {
-        let script: Vec<&str> = self.keys.iter().map(|k| k.name()).collect();
-        let script = script.join(" ");
+        let script = self.script();
         assert_eq!(self.vm().run(&script).unwrap().last().state, self.state);
         script
     }
+
+    /// The keys pressed so far, as a script.
+    pub fn script(&self) -> String {
+        let script: Vec<&str> = self.keys.iter().map(|k| k.name()).collect();
+        script.join(" ")
+    }
+}
+
+/// Plays `script` from first play on `disc` compiled under `limits` for `standard`,
+/// and returns the scene it ends on and the values of `variables` there.
+pub fn play_script(
+    disc: &Disc,
+    limits: &Limits,
+    standard: VideoStandard,
+    script: &str,
+    variables: &[VariableId],
+) -> (SceneId, Vec<u16>) {
+    let program = compile(disc, &AdjacencyOverrides::default(), standard, limits)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let allocation = allocate(disc, limits).unwrap();
+    let last = *Vm::new(&program).run(script).unwrap().last();
+    let values = variables
+        .iter()
+        .map(|v| allocation.fields[v].value(&last.state.registers.gprms))
+        .collect();
+    (last.scene, values)
 }
