@@ -806,6 +806,18 @@ and `tower.rs` and `real_tower.rs` its tower rotation
 ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)), finding the keys from goals (walk to a scene, use a hotspot) in `tests/common` and
 replaying them as scripts.
 
+`ld-vm/tests/real_walkthrough.rs` plays the whole game, every age lowered into one
+disc and compiled as `build` compiles it, to each of its endings: the good ending
+through every age, with the code the pause menu shows typed back in on the title
+menu's keypad at each age's arrival, in D'ni and in the library; D'ni without the
+white page; and each fireplace page given to its brother's book. It finds the keys by
+goals, writes each ending's script to `work/walkthrough/<ending>.keys`, and replays
+the files with `Vm::run_file` on the disc compiled for PAL and for NTSC. The scripts
+name nothing but remote keys, yet they are a path through the game's cards and puzzle
+answers derived from its data, so, as decided, they stay in the ignored `work/`
+directory and are never committed; CI plays the synthetic disc's own walkthrough
+instead (`ld-vm/tests/walkthrough.rs`).
+
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
 3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
