@@ -520,9 +520,10 @@ fn layout_shown(
 }
 
 /// The values of a variable that tell apart every way the conditions `read` can
-/// compare it: where some comparison changes, or every value if a bit is tested.
+/// compare it: where some comparison changes, and, if bits are tested, the first value
+/// of each set of the bits tested within each stretch between those.
 fn telling_values(variable: VariableId, values: u16, read: &[&Condition]) -> Vec<u16> {
-    fn walk(c: &Condition, v: VariableId, points: &mut BTreeSet<u32>, bits: &mut bool) {
+    fn walk(c: &Condition, v: VariableId, points: &mut BTreeSet<u32>, bits: &mut u16) {
         match c {
             Condition::Compare {
                 variable, value, ..
@@ -530,7 +531,7 @@ fn telling_values(variable: VariableId, values: u16, read: &[&Condition]) -> Vec
                 points.insert(u32::from(*value));
                 points.insert(u32::from(*value) + 1);
             }
-            Condition::AnyBits { variable, .. } if *variable == v => *bits = true,
+            Condition::AnyBits { variable, mask } if *variable == v => *bits |= mask,
             Condition::And(list) | Condition::Or(list) => {
                 for c in list {
                     walk(c, v, points, bits);
@@ -541,12 +542,18 @@ fn telling_values(variable: VariableId, values: u16, read: &[&Condition]) -> Vec
         }
     }
     let mut points = BTreeSet::from([0u32]);
-    let mut bits = false;
+    let mut bits = 0;
     for c in read {
         walk(c, variable, &mut points, &mut bits);
     }
-    if bits {
-        return (0..values).collect();
+    if bits != 0 {
+        let mut seen = BTreeSet::new();
+        return (0..values)
+            .filter(|&v| {
+                let stretch = points.range(..=u32::from(v)).count();
+                seen.insert((stretch, v & bits))
+            })
+            .collect();
     }
     points
         .into_iter()
@@ -618,5 +625,29 @@ fn looks(scene: &Scene, disc: &Disc) -> Result<Vec<Look>, CompileError> {
             }
             at[k] = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ld_ir::Comparison;
+
+    #[test]
+    fn telling_values_keep_one_value_per_way_the_conditions_read_it() {
+        let v = VariableId(1);
+        let bit = Condition::AnyBits {
+            variable: v,
+            mask: 0b10_0000,
+        };
+        let below = Condition::Compare {
+            variable: v,
+            op: Comparison::Lt,
+            value: 64,
+        };
+        assert_eq!(telling_values(v, 128, &[&below]), [0, 64, 65]);
+        assert_eq!(telling_values(v, 128, &[&bit]), [0, 32]);
+        assert_eq!(telling_values(v, 128, &[&bit, &below]), [0, 32, 64, 65, 96]);
+        assert_eq!(telling_values(VariableId(2), 128, &[&bit]), [0]);
     }
 }

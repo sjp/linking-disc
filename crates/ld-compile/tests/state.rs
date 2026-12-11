@@ -460,7 +460,7 @@ fn a_disc_whose_state_does_not_fit_is_an_error() {
             hint: ButtonHint::Other,
             when: Some(ld_ir::Condition::AnyBits {
                 variable: VariableId(id),
-                mask: 1,
+                mask: 0x1FF,
             }),
         });
     }
