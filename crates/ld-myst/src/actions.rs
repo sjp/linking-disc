@@ -147,6 +147,8 @@ const HOLOGRAM_SLIDER: [u16; 3] = [113, 114, 115];
 const CLOUD_ORB: [u16; 2] = [121, 122];
 const BIRD_CRANK: [u16; 3] = [101, 102, 103];
 const CRYSTALS: [[u16; 2]; 3] = [[127, 128], [129, 130], [131, 132]];
+/// Mechanical's handler that turns a throne's way through on or off by its panel.
+const THRONE_PASSAGE: u16 = 100;
 /// The variable words that name the red and the blue book to handlers 115 and 300.
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
@@ -376,6 +378,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Stepping out of the elevator at the top waits for the countdown, which the
         // disc does not time; the rotation room's call button stops the gears' movie.
         ("mechan", escape::WAIT | escape::STOP_GEARS) => Vec::new(),
+        // A throne's panel, after its script toggles it, turns the way through on or
+        // off by it, which the disc does by the panel's variable.
+        ("mechan", THRONE_PASSAGE) => Vec::new(),
         // Selenitic's receiver: picking a source, its sound, the sigma button and the
         // card's entry change nothing the disc keeps, the source being the card shown.
         ("selen", n) if let Some(cases) = receiver::handler_cases(n) => cases,

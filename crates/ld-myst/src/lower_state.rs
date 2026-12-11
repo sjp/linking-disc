@@ -74,13 +74,18 @@ enum Enables {
     WhenSet(u16),
     /// While the variable is within the handler's two arguments, inclusive.
     InRange(u16),
+    /// While the variable the handler's variable word names is not 0, whether or not
+    /// the data enables the hotspot.
+    WordSet,
 }
 
 /// `INIT` handlers that enable their target hotspot under a condition, by archive and
-/// handler: Myst Island's ship (204) and tree alcove (217).
+/// handler: Myst Island's ship (204) and tree alcove (217); Mechanical's thrones' ways
+/// through, by their panels (200).
 const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
     ("myst", 204, Enables::WhenSet(10)),
     ("myst", 217, Enables::InRange(72)),
+    ("mechan", 200, Enables::WordSet),
 ];
 
 /// Hotspots that the disc takes as enabled, by archive, card and hotspot, though the
@@ -810,10 +815,14 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     .iter()
                     .find(|r| r.0 == self.stack.name && r.1 == n)
             {
-                if on {
+                if on && !matches!(how, Enables::WordSet) {
                     return Some(Vec::new());
                 }
                 return match how {
+                    Enables::WordSet => {
+                        let (_, read) = self.read(card, entry.var);
+                        self.guard(card, entry.var, (1..read.values.max(2)).collect())
+                    }
                     Enables::WhenSet(var) => {
                         let (_, read) = self.read(card, var);
                         self.guard(card, var, (1..read.values.max(2)).collect())
