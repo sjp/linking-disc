@@ -736,7 +736,13 @@ Island, Stoneship going from 64 scenes to 181 (about 38 to 41 s to compile and c
 a release build, 4.7 GB at the peak of the whole build; 7,731 menus not reached, the
 check again stopping at its bound; the power, the chamber's light and the
 lighthouse's state are the age's own, shared with the other ages' own, so the game's
-state still takes 143 of the 192 bits). With the clock's
+state still takes 143 of the 192 bits), and 8,644 with D'ni's ending, whose room shows
+Atrus asking, away and back, and whose Myst book on his desk now opens, D'ni going from
+25 scenes to 27 (about 36 to 43 s to compile and check in a release build, 4.8 GB at
+the peak of the whole build; 7,756 menus not reached, the check again stopping at its
+bound: play from the island cannot reach D'ni until Myst Island's fireplace is
+lowered, only a save code naming its arrival can; the ending, the page held and the books are the game's progress, so the
+game's state still takes 143 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
