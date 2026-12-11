@@ -150,6 +150,7 @@ computed ones.
 
 | Selenitic var | Computed from |
 |---|---|
+| 7, 25, 31–33 | the maze runner's position (1100): the window, the compass, and whether forward, a turn and back lead elsewhere in the engine's table: [puzzles.md](puzzles.md#selenitic-the-maze-runner) |
 | 1107–1126 | a receiver source's angle (1102–1106), its digits: [puzzles.md](puzzles.md#selenitic-the-sound-receiver) |
 | 1127–1136 | a receiver source's angle and its emitter (vars 0–4), its arrows' lights near the engine's angle |
 
@@ -313,6 +314,9 @@ listed in a book, as putting it in ends the game.
 | Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
 | Selenitic 105–109 and 111 (the receiver's source buttons and the sound after them), 102 (its sigma button), 203 (its `INIT`) | none: the card shown is the source, and the sounds are for later ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)) |
 | Selenitic 113, 112, 114 (the sound lock's sliders) | as [puzzles.md](puzzles.md#selenitic-the-sound-lock) gives them, a slider named by its image switch word; 204 (its `INIT`), which only places the sliders, and 115 (its button), whose hotspot has the redesign's buttons, none |
+| Selenitic 100 (the maze runner's moves, named by the variable word) | the engine's table's move from each position where it leads elsewhere: a turn as a step of the position (`Add` or `Subtract`) and a move forward or back as setting it, each for the positions it is made from ([puzzles.md](puzzles.md#selenitic-the-maze-runner)) |
+| Selenitic 110 (the maze runner's door button) | goes to its second card at the entry (1100 = 288) and to its first at the exit (289); elsewhere none |
+| Selenitic 101 (the maze runner's hint sound), 200–202, 205, 206 (the cockpit's `INIT`) | none: the sound is for later, and the entry only notes the cockpit's parts |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so

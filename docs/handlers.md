@@ -674,7 +674,7 @@ a source for 105–109), so those variable words are parameters, not variables w
 | Receiver hatch and tunnel lights | 1243, 1244 (var 5); 1257, 1259, 1272, 1275 (var 6) | none | vars 5, 6 | direct |
 | Sound receiver | 1245 | 102–109, 111, 116, 117, 203 | engine: selected source (0–4), one angle per source (0–3599), turning speed; vars 0–4 | redesign: the dish turns continuously while an arrow is held, speeding up; the sound depends on the angle against a target the engine holds; on the disc the arrows step through a few stops per source, a card per source ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)) |
 | Sound lock | 1147, 1139, 1140 | 112–115, 204 | vars 20–24 (slider positions, ten steps each) | redesign: five vertical sliders dragged by mouse, each playing notes as it moves; checked against an answer the engine holds; on the disc each slider steps a note at a time on a close-up of its own ([puzzles.md](puzzles.md#selenitic-the-sound-lock)) |
-| Maze runner | 1191, 1177, 1179, 1180 | 100, 101, 110, 200–202, 205, 206 | engine: position (0–289, of which two are the entry and exit) and direction (0–8); var 30 | redesign: the position and the move table are only in the engine, each move plays a movie, the hint sound depends on the position |
+| Maze runner | 1191, 1177, 1179, 1180 | 100, 101, 110, 200–202, 205, 206 | engine: position (0–289, of which two are the entry and exit) and direction (0–8); var 30 | redesign: the position and the move table are only in the engine, each move plays a movie, the hint sound depends on the position; on the disc the cockpit has a look for each position and a button for each move that leads somewhere, the table held as plain facts ([puzzles.md](puzzles.md#selenitic-the-maze-runner)) |
 | Red and blue pages | 1228 (red), 1155 (blue) | none | vars 102, 103 | direct |
 | Linking book back to Myst | 1076 | none (common opcode 40) | none | direct |
 
@@ -682,7 +682,7 @@ a source for 105–109), so those variable words are parameters, not variables w
 
 - **Selenitic sound receiver**: each arrow is a button that steps the angle of the source shown to the next of 39 stops (every ten degrees, the engine's angle and the ends of the band around it), going round; the receiver's card shows the first source and each other source has a card of its own (12451–12454), which its button shows; with the source's emitter on, the arrow pointing towards the engine's angle is lit within the band and both at the angle; the sounds, and the sigma button's playing of them, are for later ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)).
 - **Selenitic sound lock**: each slider has a close-up (11471–11475), a copy of the lock's card, where the upper and lower halves of its track step it a note up or down, stopping at the ends; the lock's card draws the sliders at rest; the button shows the door open (1140) with every slider at the engine's note, kept as a bitmask beside the sliders (1137); the notes' sounds are for later ([puzzles.md](puzzles.md#selenitic-the-sound-lock)).
-- **Selenitic maze runner**: move through the maze table (about 290 positions, four moves each) with forward, left, right and back buttons, playing the move's movie and the position's hint sound, and the door button leaving at the entry or the exit.
+- **Selenitic maze runner**: the cockpit is one scene with a look for each of the 290 positions (36 places of eight headings, the entry and the exit), whose forward, left, right and back buttons each make the engine's table's move where it leads somewhere; the door button opens onto the station at the entry or the exit; the movies and the hint sounds are for later ([puzzles.md](puzzles.md#selenitic-the-maze-runner)).
 
 ### Not understood
 
@@ -692,7 +692,7 @@ a source for 105–109), so those variable words are parameters, not variables w
 
 ### State for the variable catalogue
 
-- engine: maze position, 0–289 (two values are the entry and the exit); 100, 101, 110. Var 7 (display, 0–3), 31 (forward allowed), 32 (exit allowed), 33 (not at entry) are computed from it. Not saved per ScummVM (starts at the entry).
+- engine: maze position, 0–289 (two values are the entry and the exit); 100, 101, 110. Var 7 (display, 0–3), 31 (forward allowed), 32 (turning allowed: not at the entry or the exit), 33 (back allowed: not at the entry) are computed from it. Not saved per ScummVM (starts at the entry).
 - engine: maze direction, 0–7, or 8 at the entry and exit; 100; read as var 25.
 - engine: receiver selected source, 0–4; 102, 105–109, 111, 203; read as vars 9–13 (one each). Saved.
 - engine: receiver angle per source, five values 0–3599 (tenths of a degree); 102–104, 111, 117, 203; the current one read as its four digits, vars 14–17. Saved.

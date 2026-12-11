@@ -329,12 +329,12 @@ countdown's ticks and the bird's song timer.
 | 9–13 | receiver source selected | computed, 2 each | 1, 0, 0, 0, 0 | 1101; on the disc, the card shown | — |
 | 14–17 | receiver angle digits | computed, 10 each | 0 | the selected source's angle (1102–1106); on the disc, each source's card reads its own (1107–1126) | — |
 | 20–24 | sound lock sliders | stored, reads as 1 (the disc reads the note); 10 notes each | 0 | the slider control, handler 114 | card: the lock's card and the close-ups of its sliders |
-| 25 | maze runner direction | stored, 9: eight directions, or none at the entry and exit | 8 | handler 100 | visit |
+| 25 | maze runner direction | computed, 9: eight directions, or none at the entry and exit (the engine keeps it; on the disc it is part of the position) | 8 | 1100 | — |
 | 26 | receiver sigma pressed | stored, 2 | 0 | handlers 102–109, 203 | card |
 | 30 | maze runner door open | stored, 2 | 0 | scripts | visit |
-| 31–33 | maze runner forward allowed, exit allowed, away from the entry | computed, 2 | 1, 0, 0 | 1100 and the engine's maze table | — |
+| 31–33 | maze runner forward, turning and back allowed: the move leads elsewhere | computed, 2 | 1, 0, 0 | 1100 and the engine's maze table | — |
 | 102, 103 | red, blue page present | computed, 2 | 1 | the page | — |
-| 1100 | maze runner position | stored, 290 (the entry and exit among them) | 288 (the entry) | handler 100 | visit |
+| 1100 | maze runner position: a place times 8 plus the heading, or the entry or exit | stored, 290 (the entry and exit among them) | 288 (the entry) | handler 100 | visit |
 | 1101 | receiver source | stored, 5; not kept on the disc, where the card shown is the source | 0 | handlers 105–109 | card |
 | 1102–1106 | receiver angle per source | stored, 3,600 (tenths of a degree) each; 39 stops on the disc | 0 | handlers 103, 104, 117 | card: the receiver's card and the cards of its other sources |
 | 1107–1126 | receiver angle digits by source, thousands first (not the engine's) | computed, 10 each | 0 | the source's angle | — |

@@ -1616,3 +1616,95 @@ heights the notes are drawn at against the engine's steps.
 disc: the close-ups' looks, stepping and the sliders set back once the lock is left,
 and every note of every slider tried with the others at theirs, the door opening only
 at the engine's notes.
+
+## Selenitic: the maze runner
+
+**Original.** A car on a track carries the player from a station below the sound
+lock's door, through a maze underground, to a station on the way to the age's linking
+book. From the entry station (card 1010, reached once the [sound
+lock](#selenitic-the-sound-lock) is open) the player steps into the car (1182); inside, the
+door (1177) is on the right and the cockpit (1191) ahead, by way of 1187.
+The engine keeps where the car is as one of 290 positions: one for each of eight
+headings at each of 36 places in the maze, and two for the stations at the entry and
+the exit, the car starting at the entry. The cockpit has four buttons: forward
+(hotspot 4), back (5), left (6) and right (7), each a switch on a light (vars 31, 33
+and 32, the two turns sharing one) that runs handler 100 with the move as its variable
+word (0 forward, 1 left, 2 right, 3 back) when lit, and only buzzes when not. A move
+looks the new position up in a table the engine holds, plays a movie of the move in
+the window, turns the compass and, after a move forward or back, plays a sound that
+hints at the way (*likely*). Turning left or right stays at the place and steps the
+heading round its eight; forward goes along the track to the place it leads to, and
+some headings have no way forward; back goes to the place the car came from, whatever
+the heading. At the entry the car only goes forward into the maze, and at the exit only
+back. The window (hotspot 1, var 7) shows the entry's door, the exit's, the track
+ahead with a red light where there is no way forward (*guess*), or the track going on;
+the compass (hotspot 9, var 25) shows the heading, none at the stations; vars 31 to 33
+light the buttons where the move leads somewhere. A fifth button (hotspot 8, handler 101) plays the hint sound
+again. The cockpit's entry (`INIT` 200 to 202, 205 and 206) only notes its parts. The
+door's button (hotspot 0 of 1177, handler 110) opens the door onto the entry station
+(1179) at the entry and onto the exit station (1180) at the exit, and does nothing
+elsewhere; its script then sets var 30, which changes the door's picture inside the
+car (*observed*). From 1180 the player steps out to the exit station (1061), and
+coming back in there (1060) finds the car where it was left. The maze gates the way to
+the age's linking book back to Myst Island (1076). The table is held by the engine; the disc
+has it as plain facts in `ld-myst/src/maze.rs`, as each place's ways forward and its
+way back, and this page does not spell out the route.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1100, the car's position | 290: a place times 8 plus the heading, 288 the entry and 289 the exit; 288 at first | the visit (the age's state) | engine (not saved) |
+| 7, the window | 4, computed from the position | — | computed by the engine |
+| 25, the compass | 9: the heading, 8 at the stations; computed from the position | — | computed by the engine |
+| 31 to 33, the forward, turning and back lights | 0, 1, computed from the position: whether the move leads elsewhere | — | computed by the engine |
+| 30, the door's picture inside the car | 0, 1 | the visit | engine |
+| 27, the hint button's light | constant 0: the disc does not light it | — | engine |
+
+The engine keeps the heading in its own variable (read as var 25); on the disc it is
+part of the position, as the table numbers them, so the compass is computed from it.
+
+**On the disc.** *Redesign*, though it keeps every position and move. The cockpit is
+one scene with a look for each position: the window, the compass and the buttons' lights
+drawn as the engine computes them, and a button for each move that leads somewhere from
+there, which shows the cockpit again at the position the engine's table gives. A turn
+is a step of the position (the same step from every heading but the one that goes
+round), so each turn is two buttons in all; each move forward or back is a button for
+each position it is made to, so the scene has more buttons than a menu holds (36), but
+each look shows at most four of them, and the compiler takes a scene so as long as no
+look shows more than a menu holds. The cockpit takes 290 menus, one per position,
+within one titleset. A move the game refuses (a dark button) gives no button, as the
+game's buzz changes nothing. The door's button goes to the door open at the entry or
+the exit and sets var 30 as the script does; elsewhere it only sets var 30, as in the
+game. The movies, the hint sounds and the hint button are left for later (the hint
+button changes nothing, so it has no button until then); until then each move simply
+shows the cockpit at the new position, and the window, the compass and the lights tell
+where the car can go. The position is the age's state, reset when the age is entered,
+which the original also does not save.
+
+Every position the game lets the car reach is reached by the same moves, and no other
+move is added, so the exit is reached from the entry only by the maze's route; and the
+door opens only at the two stations, as in the game.
+
+The table and its formulas are in `ld-myst/src/maze.rs`: handler 100 as the move's
+cases over the position, 110 as the door's two cases, 101 and the entry's handlers as
+changing nothing, and vars 7, 25 and 31 to 33 as formulas over the position (`state.rs`)
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/maze.rs` builds a stack shaped like Selenitic's (the entry
+station, the inside of the car, the cockpit with its window, four moves, hint button,
+compass and entry handlers, the door with its button, the door open at both stations,
+and the exit station) and plays it by key presses: the cockpit's buttons reach all 290
+positions from the entry, turning stays at a place and goes round its headings, back
+always leads somewhere and forward only where the track goes; the fewest moves from the
+entry to the exit, played from the start, end at the exit, whose door opens onto the
+exit station, which walking alone never reaches; the door opens at the entry and the
+exit only; and the cockpit has a menu for each position, each with a few buttons. Unit
+tests in `maze.rs` check the table: every position reached from the entry, the exit
+only from the last place, turns going round, and each move's cases making the table's
+move once. `ld-vm/tests/real_maze.rs` (ignored) plays the same on Selenitic from the
+real disc: from the arrival, through the sound lock opened at the engine's notes, to
+the cockpit, whose 290 menus and buttons reach every position, turning, forward and
+back behaving as above; only the door's button leads to the door open at the exit, the
+door does nothing away from the stations, and the fewest moves from the entry to the
+exit, played out, lead to the station beyond.
