@@ -184,7 +184,7 @@ them down.
 
 **Original.** Card 4059 is a book on the library's shelf, open on a spread of two
 numbered pages, each a grid of squares; together the pages are the clue to the
-fireplace grid ([handlers.md](handlers.md#handler-103-on-card-4162)), which the book
+fireplace grid ([the fireplace](#myst-island-the-fireplace)), which the book
 alone does not name. The card's `INIT` handler (200) opens the book at its first spread
 and tells the engine how many spreads it has (150) and the image of the first, the
 others following it (*likely*); its `EXIT` handler (301) does nothing. The left and
@@ -1046,6 +1046,96 @@ and shuts alone without raising the ship, the answer raises it, another box sink
 and afloat, the dock leads onto it and on to the Stoneship book in its cabin.
 `ld-compile/tests/real_savecode.rs` checks that a code with the ship afloat comes back
 with the answer's boxes open.
+
+## Myst Island: the fireplace
+
+**Original.** The library's fireplace is a small room the player steps into (card 4159,
+facing the library). Its button (hotspot 0) turns the fireplace round to face a panel
+of 48 buttons in six rows of eight (card 4162). Each button (hotspots 0 to 47) calls
+handler 103 with its row in the variable word (17 for the top row to 22) and its column
+as a bitmask (128 for the leftmost to 1), which presses the button in, or lets it out if
+it is in, and plays its frames over it (images 4779 to 4795, the last a button pressed
+in) (*observed*: the scripts; *likely*: the handler). The engine keeps each row as eight
+bits. Entering the card lets every button out (`INIT` 211) (*likely*). The fireplace's
+button beside the panel (hotspot 48) is a switch on var 23, which the engine computes:
+1 while the six rows are a pattern it holds. At 1 the fireplace turns round (handler
+104, its movie) into a hidden room (4166); at 0 it turns back out to face the library
+(4159). The clue to the pattern is a page of the combination book
+([the combination book](#myst-island-the-combination-book)). In the hidden room, the
+blue and the red fireplace pages lie side by side (hotspots 1 and 2, opcode 3 on vars
+24 and 25, each computed: 1 while the page is not held and not in its book), taken and
+put back as the library's pages are; the room's own button (hotspot 3) turns the
+fireplace back to the panel. Beyond the pages (4167), Atrus's green book (4168) plays
+his message (handler 221, a movie) and links to D'ni (hotspot 0, opcode 40, age 6). The
+puzzle gates D'ni and both ways the game can end there, and the fireplace pages, which
+given to a brother end the game in his prison
+([the ending with Atrus](#dni-the-ending-with-atrus)). The engine's pattern is held by
+the engine; the disc has it as a plain fact in `ld-myst/src/fireplace.rs`, and this page
+does not spell it out.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1101 to 1106, the rows, top to bottom | eight bits each, the leftmost button bit 7; 0 at first | the grid's card, its halves and the close-ups of its buttons: 0 each time play comes to them from another card | engine |
+| 23, the pattern right | 0, 1: computed, 1 while the six rows are the engine's pattern | — | engine |
+| 1143 to 1190, a button pressed (not the engine's) | 0, 1: computed, the button's bit of its row | — | — |
+| 24, 25, the blue and red fireplace pages present | 0, 1: computed from the page held and the books | — | as the library's pages |
+
+The rows are card state, as in the game: they are let out each time play comes to the
+grid. The pages are the game's progress, which save codes and the pages screen already
+carry.
+
+**On the disc.** *Redesign.* As decided for combination panels, the grid's card shows
+the buttons at rest, all out, and each button has a close-up of its own, a copy of the
+card that draws only that button, in or out: two looks each, where drawing them all
+would give the card 2⁴⁸. A menu holds at most 36 buttons, and the grid has 48 and the
+fireplace's button, so the grid is in two halves, as the rocket's piano is: the top three
+rows and the bottom three. The grid's card shows a button over each half and the
+fireplace's button; each half is a copy of the card with only its own 24 buttons, a
+button over the other half and the fireplace's button, and so is each close-up of a
+button of the half. On a half and on its close-ups, a button presses in or lets out,
+as a click does, and shows its close-up, where it is drawn as it now is; there, pressed
+again, it lets out again. A press flips the button's bit of its row without reading it,
+so a card of the grid reads only what it draws and the pattern. The fireplace's button,
+on every card of the grid, compares the six rows with the engine's pattern: at it, the
+fireplace turns round into the hidden room; at any other, back out to the library, as
+in the game. The rows are kept between the grid's cards and let out on coming to them
+from any other card, as the card's entry does in the game, so turning back from the
+hidden room finds the buttons out. Halves are numbered 41680 and 41681, close-ups 41620
+to 41667 after the button's place; play reaches them only from the grid. The halves'
+hotspots, which the data does not have, take indices 49 and 50. The grid and its
+copies have 99 looks: one for the grid's card and for each half, two for each
+close-up. The buttons' frames and sounds, the fireplace's movies and Atrus's message in
+the green book are left for later.
+
+The pages and the green book need nothing new: the pages are taken and put back as the
+library's are, by the page held, and the book's link is a link to D'ni's arrival, which
+the whole disc makes a button. Each button can be set, one press each, and the fireplace
+turns round at the engine's pattern and at no other, so the hidden room, its pages and
+D'ni are reached exactly as in the game.
+
+The halves and close-ups are made in `ld-myst/src/fireplace.rs` as copies of the grid's
+card before the lowering; handler 103 is lowered as flipping the button's bit
+(`FlipBits`, one `xor`), handler 211 as changing nothing, var 23 as a test of the six
+rows together, and each button's pressed state as a bit of its row
+([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/fireplace.rs` builds a stack shaped like Myst Island's (the
+library, the fireplace facing it, the grid with its 48 buttons, its fireplace button
+and its entry, the hidden room with both pages and its button, and the green book with
+its link), lowered with a small D'ni, and plays it by key presses: the grid's card shows
+its halves and the fireplace's button, each half its 24 buttons, the other half and the
+fireplace's button; a button presses in and shows its close-up, drawn pressed, and
+lets out there; the fireplace turns back out with no button pressed and with each one
+button off the engine's pattern either way, and round into the hidden room at the
+pattern, the buttons let out each time the grid is entered; in the hidden room each
+page is taken, the other put back, and the green book links to D'ni's arrival with the
+page still held. `ld-vm/tests/real_fireplace.rs` (ignored) plays Myst Island and D'ni
+from the real disc, walking from the dock into the library's fireplace: the same checks
+of the pattern, one button off at a time, and the pages; and, with the white page held,
+on through the green book to D'ni's arrival and Atrus's good ending, and home through
+his Myst book.
 
 ## Channelwood: the water
 
@@ -1931,4 +2021,6 @@ endings are those of the page held and the library is reached only after the goo
 ending. `ld-vm/tests/real_ending.rs` (ignored) plays D'ni and Myst Island from the real
 disc, starting at D'ni's arrival: the good ending with the white page, ending at the
 library through the Myst book, and the bad ending without it, where the open book has
-no link.
+no link. `ld-vm/tests/real_fireplace.rs` (ignored) reaches D'ni from the island,
+through the fireplace and the green book, and plays on to the good ending
+([the fireplace](#myst-island-the-fireplace)).

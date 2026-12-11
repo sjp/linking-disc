@@ -136,6 +136,7 @@ computed ones.
 | 99, 305, 307 | the pilot light (var 98) and the gas valve (1118) |
 | 34–36, 45, 51 | the imager's selection (1108), whether it is on (1109) and the recordings erased (1110): [puzzles.md](puzzles.md#myst-island-the-dock-imager) |
 | 73–83, 88 | the observatory's month (1126), day (1127), the year's centuries and years (1134, 1135), hour (1136) and minute (1137): [puzzles.md](puzzles.md#myst-island-the-observatory) |
+| 23, 1143–1190 | the fireplace grid's rows (1101–1106): 23 while all six are the engine's pattern, 1143–1190 a button's bit of its row: [puzzles.md](puzzles.md#myst-island-the-fireplace) |
 
 | Channelwood var | Computed from |
 |---|---|
@@ -159,8 +160,7 @@ computed ones.
 | 1107–1126 | a receiver source's angle (1102–1106), its digits: [puzzles.md](puzzles.md#selenitic-the-sound-receiver) |
 | 1127–1136 | a receiver source's angle and its emitter (vars 0–4), its arrows' lights near the engine's angle |
 
-The others need a puzzle's answer or its redesign: the fireplace (23). Selenitic's
-receiver's source lights and digits (9–17) are not read: each of the receiver's cards
+Selenitic's receiver's source lights and digits (9–17) are not read: each of the receiver's cards
 shows one source, lit, and reads that source's own digits and lights
 ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)). Mechanical's
 lock result (15) is not read, as the code lock's button is the redesign's
@@ -319,6 +319,7 @@ listed in a book, as putting it in ends the game.
 | 120 (the generator's buttons) | as [puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers) gives them, the button named by the variable word of the card's copies; 210 and 307, which only move the needles, none |
 | 158–160, 163–166, 157/161/162 (the rocket's sliders, lever, book and piano keys) | as [puzzles.md](puzzles.md#myst-island-the-rocket) gives them, a slider named by the image switch word of the card's copies; 219, 220 (the scratch value set to 0, above), 308 and 205, which only place the sliders and stop sounds, none |
 | 129–132, 134–137, 170–177, 192–197 (the observatory's sliders and buttons), 133 (its go button) | as [puzzles.md](puzzles.md#myst-island-the-observatory) gives them; 214, which only places the sliders and blinks the go button, none |
+| 103 (a button of the fireplace grid, named by its row's variable word and its column's bit) | its bit of its row (1101–1106) flipped (`FlipBits`), with no condition; 211 (the grid's `INIT`), which lets the buttons out, none: the rows are kept only on the grid's cards ([puzzles.md](puzzles.md#myst-island-the-fireplace)) |
 | 105 (after a courtyard box is opened or shut) | the boxes open (1107) at the engine's answer: the ship afloat (var 10 = 1); at any other: sunk (0) ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)); 201, which only remembers the box's sound, none |
 | Channelwood 104, 122 (the tank valve) | opens it (var 8 = 1) and shuts it (0) |
 | Channelwood 102 (stepping into an elevator) | goes to the card of its second argument |
@@ -424,7 +425,8 @@ decides the ending (handler 200); on every other card such entries change nothin
 button that leaves the scene, as if they came after the button's own: each case of an
 entry splits the button, and the states no case covers keep a button without its
 effects. An `EXIT` entry the lowering does not carry changes nothing. The handlers left for puzzles are listed by puzzle in
-`actions.rs`; the report counts the hotspots and branches left for each.
+`actions.rs` (none since the fireplace grid was lowered); the report counts the hotspots
+and branches left for each.
 
 ### Zoom
 
@@ -525,21 +527,21 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 
 | | Count |
 |---|---:|
-| Cards lowered | 330 |
-| Scenes (with 10 zoom copies) | 340 |
+| Cards lowered | 383 |
+| Scenes (with 10 zoom copies) | 393 |
 | Dead ends left out | 2 (below) |
-| Buttons | 1,667 |
-| … shown under a condition | 470 |
+| Buttons | 3,029 |
+| … shown under a condition | 576 |
 | Most hotspots with buttons on one scene | 31 |
-| Variables | 71 |
-| Scenes with variants | 160 |
-| Variants | 3,863 |
-| Distinct stills | 4,149 |
-| … composited | 3,823 |
+| Variables | 77 |
+| Scenes with variants | 209 |
+| Variants | 3,914 |
+| Distinct stills | 4,203 |
+| … composited | 3,874 |
 | Zip-mode hotspots | 105 |
-| Actions lowered | 283 |
-| … left for puzzles | 48 (fireplace grid 48) |
-| … left as links to other ages | 9 (the Selenitic book on the rocket's panel and its five close-ups, the Stoneship book in the ship's cabin, and two others) |
+| Actions lowered | 1,485 |
+| … left for puzzles | 0 |
+| … left as links to other ages | 10 (the Selenitic book on the rocket's panel and its five close-ups, the Stoneship book in the ship's cabin, the green book to D'ni, and two others) |
 | … left as unknown | 0 |
 | Hotspots never enabled | 7 (4134's hotspot 3: its `INIT` handler 204 names hotspot 2; the observatory's go button on the close-ups of its parts) |
 | States with no button | 40 (all on the tree's alcove, 4630, where the way out, var 95, is read apart from the tree's position it is computed from: combinations of the two that the tree cannot give) |
@@ -548,7 +550,7 @@ The variables: the library bookcase (0), the marker switches (2–9), the ship (
 cabin door (11), the clock bridge (12), the gears (40), the dock vault (41), the match
 (70), the observatory lights (71), the tree (72), the pilot light (98), the ending (106),
 the safe's handle (308), the imager's erase button lit (310), the held page and the books (1000–1002), the tower (1100), the
-courtyard boxes (1107), the imager (1108–1110), the clock (1111, 1112), the gears and their weight
+fireplace grid's rows (1101–1106), the courtyard boxes (1107), the imager (1108–1110), the clock (1111, 1112), the gears and their weight
 (1113–1116), the gas valve (1118), the generator (1119, 1131), the breakers (1120), the
 rocket's sliders (1121–1125), whether the rocket is powered (1132) and which sliders are
 at their notes (1133), the observatory's date and time (1126, 1127, 1134–1137), the sky

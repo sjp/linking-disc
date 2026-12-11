@@ -229,7 +229,7 @@ to 1002 (below).
 | 309 | tree stopped | stored, 2 | 0 | `INIT` and `EXIT` of the book cards; the redesign has no timer, so it can go | card |
 | 310 | imager erase step | stored, 12; 2 on the disc, the erase button lit ([puzzles.md](puzzles.md#myst-island-the-dock-imager)) | 0 | `INIT` of card 4709, handlers 118, 199 | card |
 | 1100 | tower position | stored, 360 (degrees); the disc keeps 5, none or one of the four ([puzzles.md](puzzles.md#myst-island-the-tower-rotation)) | 0 | handlers 106, 108, 202 | age |
-| 1101–1106 | fireplace rows | stored, 256 each (eight buttons) | 0 | handler 103; `INIT` 211 clears them | card |
+| 1101–1106 | fireplace rows | stored, 256 each (eight buttons, the leftmost bit 7) | 0 | handler 103; `INIT` 211 clears them | card: the grid's card, its halves and the close-ups of its buttons ([puzzles.md](puzzles.md#myst-island-the-fireplace)) |
 | 1107 | courtyard boxes open | stored, 256 (eight boxes, var 26 bit 0) | 0 | opcode 0 on var 26–33 | age |
 | 1108 | imager selection | stored, 100 | 67 | handler 109 | age |
 | 1109 | imager on | stored, 2 | 1 | handlers 109, 117 | age |
@@ -249,6 +249,7 @@ to 1002 (below).
 | 1138 | observatory sky shown | stored, 4: the start date's, or one for each date the clues name (not the engine's) | 0 | handler 133 | card: as 1126 |
 | 1139–1141 | observatory parts at each clue's date | stored, 7: how many of the six parts are at that date (not the engine's: kept beside the parts so that the go button reads three numbers) | 0, 1, 0 | the observatory's step buttons | card: as 1126 |
 | 1142 | observatory viewer picture | computed, 8: the lights (71) times 4 plus the sky shown (1138) (not the engine's) | 4 | 71, 1138 | — |
+| 1143–1190 | fireplace button pressed, row by row from the top left (not the engine's: each is a bit of its row, which the close-ups of the buttons draw) | computed, 2 each | 0 | the row (1101–1106) | — |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the
 real one), the observatory's slider positions (they follow the settings) and wanted date
