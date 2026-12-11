@@ -572,16 +572,16 @@ From card 4134, by the ignored test `ld-myst/tests/real_lower_state.rs`:
 
 | | Count |
 |---|---:|
-| Cards lowered | 383 |
-| Scenes (with 10 zoom copies) | 393 |
-| Dead ends left out | 2 (below) |
-| Buttons | 3,029 |
-| … shown under a condition | 576 |
+| Cards lowered | 385 |
+| Scenes (with 10 zoom copies) | 395 |
+| Dead ends left out | 0 |
+| Buttons | 3,031 |
+| … shown under a condition | 577 |
 | Most hotspots with buttons on one scene | 31 |
 | Variables | 77 |
 | Scenes with variants | 209 |
 | Variants | 3,914 |
-| Distinct stills | 4,203 |
+| Distinct stills | 4,204 |
 | … composited | 3,874 |
 | Zip-mode hotspots | 105 |
 | Actions lowered | 1,485 |
@@ -607,9 +607,11 @@ toggles it and shows the scene again, and the scene has a variant for each value
 With the seven other switches on, toggling it off also opens the vault (113), and the
 white page can be taken from it.
 
-The 2 dead ends are the cards behind a puzzle not lowered yet, whose state keeps its
-initial value: the losing cards of the books (4739, 4741: the fireplace page). Each
-puzzle's lowering reaches its cards. The ship (4022–4034) is reached since the
+No card is a dead end. The two trapped endings (4739, 4741), where a fireplace page
+put in its brother's book leaves the player, have no way on in the game; each keeps
+its one hotspot as a button that shows the card again (`TRAPPED_ENDINGS` in
+`actions.rs`), so that play reaches them, and the remote's Title and Menu keys lead on
+from there. Each puzzle's lowering reaches its cards. The ship (4022–4034) is reached since the
 courtyard boxes are lowered, and the matchbox (4103), behind the cabin's safe, is reached since the safe is lowered, with a
 close-up of each dial (41001 to 41003), and the rocket (4528–4539) since the generator
 is, with a close-up of each button (42970 to 42979); the rocket's panel has a close-up

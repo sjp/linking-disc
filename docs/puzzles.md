@@ -1999,7 +1999,9 @@ zoomed into (5013) and opened (5017) after either; the open book's page (hotspot
 switch on var 1) links home to Myst Island's library (opcode 40, age 2) only after the
 good ending. Before an ending is decided, or after the bad one, there is no way out of
 D'ni. The trapped endings, a fireplace page given to a brother, are Myst Island's (handler
-115). The `EXIT` handlers 100 and 300 do nothing (*likely*). Card 5038's sound, by var
+115): the page sends the player to the book's losing card (4739 for the red book, 4741
+for the blue), which has no way on; on the disc its one hotspot is a button that shows
+it again, and the remote's Title and Menu keys lead on. The `EXIT` handlers 100 and 300 do nothing (*likely*). Card 5038's sound, by var
 2, is for later (*observed*: the scripts and the images; *likely*: the handlers, the
 order of the ending's values and the wait).
 

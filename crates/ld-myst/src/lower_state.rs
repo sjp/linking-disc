@@ -15,9 +15,9 @@ use ld_ir::{
 use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode, ScriptEntry};
 
 use crate::actions::{
-    Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hotspot_buttons,
-    hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons, set_cases,
-    take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
+    Band, Case, ControlButton, Left, TRAPPED_ENDINGS, When, Write, control_buttons, handler_cases,
+    hotspot_buttons, hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons,
+    set_cases, take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
@@ -1199,6 +1199,22 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     });
                 }
             }
+        }
+        // A trapped ending has no way on in the game; its first hotspot shows the card
+        // again, so that play can reach it.
+        if self.stack.name == "myst"
+            && TRAPPED_ENDINGS.contains(&card.id)
+            && plan.buttons.is_empty()
+            && let Some(hotspot) = card.hotspots.first()
+        {
+            plan.buttons.push(Planned {
+                index: hotspot.index(),
+                rect: source_rect(hotspot.record.rect),
+                hint: ButtonHint::Use,
+                effects: Vec::new(),
+                to: To::Card(card.id),
+                guard: Vec::new(),
+            });
         }
         plan
     }

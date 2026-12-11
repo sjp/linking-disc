@@ -153,6 +153,13 @@ const THRONE_PASSAGE: u16 = 100;
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
 
+/// The cards a fireplace page put in its brother's book ends the game on (handler
+/// 115's losing card): the player trapped in the book. The game has no way on from
+/// them; the disc gives each a button, its hotspot, that shows the card again, so that
+/// the ending is a scene play reaches, and the remote's Title and Menu keys lead on
+/// from there (a new game, or a save code).
+pub(crate) const TRAPPED_ENDINGS: [u16; 2] = [4739, 4741];
+
 /// A book's bits: its five age pages from bit 0, the fireplace page and "complete".
 const AGE_PAGES: u16 = 5;
 const FIREPLACE_PAGE: u16 = 1 << 5;
