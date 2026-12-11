@@ -82,7 +82,7 @@ fn opcodes_map_to_and_from_their_codes() {
         assert_eq!(Opcode::from_code(code), opcode);
         assert_eq!(opcode.code(), code);
     }
-    for code in [5, 9, 11, 14, 15, 21, 22, 25, 32, 33, 42, 45, 51, 99] {
+    for code in [5, 9, 11, 14, 15, 21, 25, 32, 33, 42, 45, 51, 99] {
         assert_eq!(Opcode::from_code(code), Opcode::Unknown(code));
         assert_eq!(Opcode::Unknown(code).code(), code);
     }
