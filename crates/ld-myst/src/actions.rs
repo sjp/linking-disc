@@ -27,6 +27,7 @@ use crate::imager::{
 };
 use crate::maze;
 use crate::observatory;
+use crate::pump;
 use crate::receiver;
 use crate::rocket;
 use crate::rocket::{
@@ -340,6 +341,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // Selenitic's maze runner: a move goes where the engine's table says, and the
         // door button opens onto the station at the entry or the exit.
         ("selen", n) if let Some(cases) = maze::handler_cases(n, entry) => cases,
+        // Stoneship's key falls down the lighthouse's stairs if held, and the chest's
+        // card's entry marks it shut.
+        ("stone", n) if let Some(cases) = pump::handler_cases(n, entry) => cases,
+        // Opening the door of a brother's room, which its card's entry shuts again.
+        ("stone", 101) => vec![Case::always(vec![Write::Set(18, 1)])],
         _ => return None,
     })
 }
@@ -519,11 +525,14 @@ pub(crate) fn hotspot_buttons(stack: &str, card: u16, index: u16) -> Option<Vec<
 
 /// The cases of a toggle (opcode 0) of a catalogue number that is not a switch between
 /// 0 and 1, which the lowering carries to the disc, `None` for any other number: a
-/// courtyard box opens or shuts; a wheel of Mechanical's code lock turns a symbol on.
+/// courtyard box opens or shuts; a wheel of Mechanical's code lock turns a symbol on;
+/// Stoneship's pump drains a part of the island, and its chest and key change as the
+/// engine steps them.
 pub(crate) fn toggle_cases(stack: &str, number: u16) -> Option<Vec<Case>> {
     match stack {
         "myst" => courtyard::toggle_cases(number),
         "mechan" => code_lock::toggle_cases(number),
+        "stone" => pump::toggle_cases(number),
         _ => None,
     }
 }

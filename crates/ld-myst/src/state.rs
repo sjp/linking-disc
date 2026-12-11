@@ -15,6 +15,7 @@ use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::maze::{self, POSITION};
 use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
+use crate::pump;
 use crate::receiver;
 use crate::tower::{self, GEARS_OPEN, SHIP_AFLOAT, TOWER, TOWER_VALUES};
 use crate::variants::{FIXED, SCRATCH, TRANSIENT, scratch_range};
@@ -213,6 +214,9 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("selen", 31) => table(&[POSITION], maze::forward_allowed),
         ("selen", 32) => table(&[POSITION], maze::turns_allowed),
         ("selen", 33) => table(&[POSITION], maze::back_allowed),
+        // Stoneship's pump, chest and key: the pump's buttons, the chest floating, the
+        // lighthouse's and the key's pictures, and the trapdoor unlockable.
+        ("stone", n) if let Some((_, sources, eval)) = pump::formula(n) => table(sources, eval),
         // Mechanical's elevator door: open at one step of the elevator's rotation.
         ("mechan", 7) => table(&[ROTATION], elevator::door_open),
         // Mechanical's doorways: the big cog shows at one direction of the fortress.
