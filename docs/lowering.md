@@ -143,6 +143,11 @@ computed ones.
 | 4, 32 | the same and the pipe bridge (var 6): [puzzles.md](puzzles.md#channelwood-the-water) |
 | 33 | the spiral stair's upper door (var 16), 1 while it is open |
 
+| Stoneship var | Computed from |
+|---|---|
+| 0–4, 11, 12 | the part drained (1100), the chest's valve and water (vars 6, 10), the chest open (7), the key (8) and the trapdoor (5): the pump's buttons, the chest floating, the lighthouse's and the key's pictures, and the trapdoor unlockable: [puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse) |
+| 13, 19, 30, 31, 33 | the power (var 14), the ship's chamber light (16), the part drained, a room's door (18) and a side door (15): [puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose) |
+
 | Mechanical var | Computed from |
 |---|---|
 | 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
@@ -243,7 +248,12 @@ elevator from below (card 3230, hotspot 2), which only its door's script enables
 (opcodes 19, 20, 23) tie it to the variable the same script sets: a hotspot disabled in
 the data is enabled for the values that the scripts turning it on set, and one enabled
 in the data for every value but those that the scripts turning it off set. A hotspot
-switched by scripts that set no variable, or by a flip, is taken as the data has it.
+switched by scripts that set no variable, or by a flip, is taken as the data has it,
+except where a script turns it on as it changes a variable through a handler or a
+toggle, which `ENABLED_WITH` in `lower_state.rs` ties to the variable being 1:
+Stoneship's way into a brother's room once handler 101 opens its door (cards 2255 and
+2294, var 18) and the Myst book on the ship's cabin's table once it is raised (card
+2080, var 20).
 
 A button's ID is the hotspot's position in the card's `RLST`, plus 100 for each
 further card the same hotspot goes to; its hint comes from the cursor as in the
@@ -262,7 +272,8 @@ button to the card with the effects run first. A case with neither gives no butt
 | Entry | Lowers to |
 |---|---|
 | set a variable (opcode 1) | `Set` |
-| toggle a variable (0) | `Toggle`, on a variable of 2 values; on a courtyard box (Myst Island 26–33), `Add` of its bit to 1107 while it is shut and `Subtract` while it is open; on a wheel of Mechanical's code lock (16–19), `Add` of 1, going round |
+| set a variable (1) to 0 on Stoneship's side doors (15) | `Set`, and with the power failed (14 = 2) the power `Set` off ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
+| toggle a variable (0) | `Toggle`, on a variable of 2 values; on a courtyard box (Myst Island 26–33), `Add` of its bit to 1107 while it is shut and `Subtract` while it is open; on a wheel of Mechanical's code lock (16–19), `Add` of 1, going round; on Stoneship's pump buttons (0–2), `Set` of the part drained (1100) to the button's while another or none is drained and to none while it is; on the chest's water (10), `Set` to 0; on the key (8), `Set` held (1) while put down (2) and the other way; on the key in the open chest (11), `Set` held while in the chest (0) and the other way ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
 | take a page (3) | below |
 | link to another age (40) | a move to the scene the link arrives in, when the age is on the disc ([The whole game](#the-whole-game)); otherwise nothing: the hotspot is left as a link to another age |
 | go to another stack (41) | nothing: the hotspot is left as a link to another age |
@@ -317,6 +328,11 @@ listed in a book, as putting it in ends the game.
 | Selenitic 100 (the maze runner's moves, named by the variable word) | the engine's table's move from each position where it leads elsewhere: a turn as a step of the position (`Add` or `Subtract`) and a move forward or back as setting it, each for the positions it is made from ([puzzles.md](puzzles.md#selenitic-the-maze-runner)) |
 | Selenitic 110 (the maze runner's door button) | goes to its second card at the entry (1100 = 288) and to its first at the exit (289); elsewhere none |
 | Selenitic 101 (the maze runner's hint sound), 200–202, 205, 206 (the cockpit's `INIT`) | none: the sound is for later, and the entry only notes the cockpit's parts |
+| Stoneship 118 (the lighthouse's stairs) | the key held (var 8 = 1): it falls to their foot (2) ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Stoneship 207 (`INIT` of the chest's card) | the chest shut (var 7 = 0) |
+| Stoneship 101 (a brother's room's door) | the door open (var 18 = 1) |
+| Stoneship 116 (the compass rose's buttons) | its argument 1: the ship's chamber lit (var 16 = 1); otherwise the power failed (14 = 2) and the chamber dark (16 = 0) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
+| Stoneship 202, 204 (`INIT` of the battery), 203, 205, 206 (`INIT` of the tunnels) | none: the gauge is not drawn, and the alarm is for later |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
 A bit is added with `Add`, clamped at the end: a page held is never in its book, so
@@ -363,7 +379,10 @@ angle of the source the card shows a stop up or down (`Add`, going round)
 (113, 112, 114) are, as the rocket's, a button showing the slider's close-up, and on
 the close-up two bands that step it a note up or down (`Subtract` and `Add`, clamped),
 keeping the bitmask of the sliders at their notes
-([puzzles.md](puzzles.md#selenitic-the-sound-lock)). Buttons of one
+([puzzles.md](puzzles.md#selenitic-the-sound-lock)). On Stoneship the generator's
+handle (108, 109, 110) is one button, while the power is off or failed, that turns it on
+(`Set` 14 to 1) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose));
+the telescope (105, 106, 107) is left for later. Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,

@@ -753,16 +753,16 @@ movies, and run the telescope and hologram.
 
 | Puzzle | Cards | Handlers | State | Translation |
 |---|---|---|---|---|
-| Pump (draining the island) | 2185 | 100 | vars 0, 1, 2 (one engine value: at most one button in), var 15 | direct: each button toggles its variable and clears the others |
-| Lighthouse chest: valve and water | 2132 | 117 | var 6, var 10, vars 3, 4 (computed) | direct: toggles and one of three movies |
-| Lighthouse chest: key | 2138 | 207 | var 7, var 11 (computed), var 8 | direct |
-| Dropping the key down the stairs | 2126 | 118 | var 8 | direct: a conditional set on leaving |
-| Trapdoor lock | 2143 | 119 | var 5, var 8, var 12 (computed) | direct |
-| Generator and battery | 2161, 2160 | 108, 109, 110, 202, 204 | var 14 (power 0–2), var 31, var 32; engine: battery charge and timer | redesign: charge depends on how long the handle is held and runs out in real time; replace with a button that charges fully and power that stays on until a wrong compass button or a set number of moves |
+| Pump (draining the island) | 2185 | 100 | vars 0, 1, 2 (one engine value: at most one button in), var 15 | direct: each button toggles its variable and clears the others ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Lighthouse chest: valve and water | 2132 | 117 | var 6, var 10, vars 3, 4 (computed) | direct: toggles and one of three movies ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Lighthouse chest: key | 2138 | 207 | var 7, var 11 (computed), var 8 | direct ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Dropping the key down the stairs | 2126 | 118 | var 8 | direct: a conditional set on leaving ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Trapdoor lock | 2143 | 119 | var 5, var 8, var 12 (computed) | direct ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
+| Generator and battery | 2161, 2160 | 108, 109, 110, 202, 204 | var 14 (power 0–2), var 31, var 32; engine: battery charge and timer | redesign: charge depends on how long the handle is held and runs out in real time; on the disc the handle is a button that charges fully, and the power stays on until a wrong compass button ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Telescope | 2218 | 105, 106, 107, 208 | var 14 (read), engine: angle | media (no state; Phase 4): a pan by dragging; replace with buttons that step round in fixed views, one of them with the lighthouse |
-| Compass rose | 2111 | 116, 205 | var 16, var 14 | direct: 32 buttons, each sets state by its argument; needs the power |
+| Compass rose | 2111 | 116, 205 | var 16, var 14 | direct: 32 buttons, each sets state by its argument; needs the power ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Tunnel lights and alarm | 2241, 2254, 2255, 2274, 2292, 2294 (start), 2020, 2210, 2234, 2272 (stop), 43 more | 203, 205, 206 | var 14, var 30, var 33 | media (no state; Phase 4): a timed flash and alarm while the power has failed; replace with a looping movie on those cards |
-| Side doors in the tunnels | 2247, 2251, 2285, 2289 | 120 | var 15, var 33 (computed) | direct: a movie and a set |
+| Side doors in the tunnels | 2247, 2251, 2285, 2289 | 120 | var 15, var 33 (computed) | direct: a movie and a set ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Brothers' room doors | 2255, 2294 | 101 | var 18, var 19 (computed) | direct |
 | Brothers' chests of drawers | 2004, 2197 | 103, 104, 111, 125, 209 | var 21, var 34, var 35 (computed), var 102 | direct: drawer buttons that set var 21 |
 | Achenar's hologram | 2013 | 112, 113, 114, 115, 200, 201 | var 29; engine: frame | media (no state; Phase 4): a slider scrubs a movie; replace with a few fixed positions (changes no game state) |
@@ -772,7 +772,7 @@ movies, and run the telescope and hologram.
 
 ### Redesigns
 
-- **Stoneship generator and battery**: replace the timed hold and the real-time drain with a charge button and a power state that ends only by game events (wrong compass button, or a fixed number of card changes).
+- **Stoneship generator and battery**: the handle is one button, shown while the power is off or failed, that charges the battery fully and turns the power on; nothing times it, so it ends only by a game event: a wrong compass rose button makes it fail, and shutting the side doors at the pump then turns it off; the battery's light follows the power and its gauge is not drawn ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)).
 
 Three continuous interactions change no game state and are left to movies (Phase 4):
 the telescope (a drag pan; buttons stepping through fixed views, the lighthouse lit when
@@ -793,8 +793,8 @@ movie; a few fixed positions). Until then the cards show their stills.
 Engine-held state:
 
 - pump state: one value, read as vars 0–2 (at most one set), and by vars 3, 4, 13, and 119.
-- power state: 108, 110, 116, battery timer; 0 off, 1 on, 2 failed; read as var 14, and by vars 13, 15, 30, 33.
-- battery charge and run-down timer: 108, 110, 116, 202, 204; up to about ten minutes; read as var 31.
+- power state: 108, 110, 116, battery timer; 0 off, 1 on, 2 failed; read as var 14, and by vars 13, 30, 31, 33. On the disc, stored as var 14, set on by the handle's button and failed by a wrong compass button.
+- battery charge and run-down timer: 108, 110, 116, 202, 204; up to about ten minutes; read as var 31. Not kept on the disc, where the battery is always full and var 31 follows the power.
 - chest water: toggling var 10 clears it; read by 117 and vars 3, 4.
 - trapdoor key position: var 8 (0–2), also read as vars 11 and 12.
 - hologram frame: 112, 114, 200.

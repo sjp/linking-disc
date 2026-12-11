@@ -359,7 +359,7 @@ sound lock's last note.
 | 11 | key picture | computed, 4 | 0 | var 7, var 8 | — |
 | 12 | trapdoor can be unlocked | computed, 2 | 0 | var 5, var 8 | — |
 | 13 | brothers' tunnels picture | computed, 4 | 0 | var 14, 1100 | — |
-| 14 | power | stored, 3: off, on, failed | 0 | handlers 110, 116; set on entering the age (failed if var 15, else off) | visit |
+| 14 | power | stored, 3: off, on, failed | 0 | handlers 110, 116; set on entering the age (failed if var 15, else off); on the disc, the generator's handle's button turns it on and nothing times it | visit |
 | 15 | tunnel side door open | stored, 2 | 0 | scripts | age |
 | 16 | ship chamber light on | stored, 2 | 0 | handler 116; cleared on entering the age | visit |
 | 17 | Sirrus's bottle drawer open | stored, 2 | 0 | scripts | card |
@@ -370,7 +370,7 @@ sound lock's last note.
 | 22–24, 26–28, 32 | drawer, telescope and battery meter images | constant 0 | 0 | — (drawn by handlers) | — |
 | 29 | hologram on | stored, 2 | 0 | scripts | card |
 | 30 | compass tunnel light | computed, 3 | 2 | var 14, var 16 | — |
-| 31 | battery light | computed, 2 | 0 | the battery; after the redesign, var 14 | — |
+| 31 | battery light | computed, 2: red, green | 0 | the battery; on the disc, green while var 14 is 1 | — |
 | 33 | compass tunnel side door picture | computed, 3 | 0 | var 15, var 14 | — |
 | 34 | torn-note drawer shut | stored, 2 | 1 | scripts | visit |
 | 35 | bottom drawer and red page | computed, 3 | 2 | var 21, var 102 | — |

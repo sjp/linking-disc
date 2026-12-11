@@ -1708,3 +1708,147 @@ the cockpit, whose 290 menus and buttons reach every position, turning, forward 
 back behaving as above; only the door's button leads to the door open at the exit, the
 door does nothing away from the stations, and the fewest moves from the entry to the
 exit, played out, lead to the station beyond.
+
+## Stoneship: the pump and the lighthouse
+
+**Original.** A pump on the rocks (card 2185) drains one part of the island at a time:
+its three buttons (hotspots 0 to 2, switches on vars 0 to 2) drain the lighthouse, the
+tunnels to the brothers' rooms and the tunnel to the ship's cabin. The engine keeps
+which part is drained, or none, as one value, which vars 0 to 2 read (1 while their
+part is drained); a button's step (opcode 0) drains its part, flooding the one drained
+before, or floods it again if it is the part drained (*likely*). Each button also shuts
+the tunnels' side doors (var 15 set to 0), which, with the power failed, turns the
+power off ([the generator](#stoneship-the-generator-and-the-compass-rose)); handler 100
+only draws the button that was in as released. A flooded part's way is shut: the
+lighthouse's lower floor (from 2176 and 2127), the tunnels to the brothers' rooms (from
+2039, 2048, 2231 and 2269) and the tunnel to the ship's cabin (from 2033) (*observed*).
+
+In the drained lighthouse, a valve at the foot of the chest (card 2132, hotspot 0)
+opens and shuts (var 6), handler 117 playing its movie; opening it lets the water out of
+the chest (var 10, which the engine's step only clears). With the lighthouse flooded,
+the valve shut and no water in it, the chest floats (var 3; the lighthouse's picture,
+var 4, is 2), and from the stairs (card 2138, reached from 2127 while the lighthouse is
+flooded) its lid opens (hotspot 0, var 7 set to 1, which the card's entry, handler
+207, clears) and the key in it (hotspot 5, var 11) is taken or put back. The key's place
+(var 8) is the chest, held, or put down: a held key falls down the lighthouse's stairs
+(card 2126, handler 118) and is picked up again or put down at their foot (2154,
+hotspot 2). The trapdoor at the stairs' top (2143) is locked (var 5 = 2); with the key
+held its lock (hotspot 0, a switch on var 12) unlocks it, the key left in the lock
+(var 8 = 2) and the trapdoor shut (0, handler 119 playing the lock's movie); the
+trapdoor (hotspot 2) then opens (1), and open leads up to the lighthouse's top and the
+generator (2163, 2161), where it is shut and opened again (2163, hotspots 0 and 1)
+(*observed*: the scripts; *likely*: the engine's steps and the computed values).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1100, the part drained | 4: none, the ship's cabin's tunnel, the brothers' tunnels, the lighthouse; none at first | the age: reset on entering it (as decided) | engine |
+| 0 to 2, the pump's buttons | 0, 1: their part drained | — | computed from 1100 |
+| 3, the chest floating; 4, the lighthouse's picture | 2; 3: flooded, drained, the chest floating | — | computed from 1100, 6 and 10 |
+| 5, the trapdoor | 3: shut, open, locked; locked at first | the age | saved game |
+| 6, the valve open | 0, 1 | the age | saved game |
+| 7, the chest open | 0, 1 | the card | saved game |
+| 8, the key | 3: in the chest, held, put down | the age | saved game |
+| 10, the chest's water | 0, 1; full at first | the age | saved game |
+| 11, the key's picture; 12, the trapdoor can be unlocked | 4: the chest shut, the key held, put down, or in the open chest; 2 | — | computed from 7 and 8; 5 and 8 |
+
+**On the disc.** *Direct*: the same buttons and rules. A pump button's step is two
+buttons on its rectangle, one draining its part while another or none is drained and
+one flooding it while it is drained; the chest's water only clears; the key's steps
+take it from the chest and put it back (with the chest open), and pick it up where it
+was put down and put it down where it is held; the key falls down the stairs while it
+is held. The computed variables are read through their formulas wherever a card reads
+them. The movies (the valve, the trapdoor's lock) and the pump's drawing are left for
+later. The steps and formulas are in `ld-myst/src/pump.rs` (`toggle_cases` and
+`handler_cases` in `actions.rs`, the formulas in `state.rs`).
+
+**Tests.** The pump and the lighthouse are played from the real disc on the way to the
+generator, in `ld-vm/tests/real_power.rs`
+([below](#stoneship-the-generator-and-the-compass-rose)); unit tests in `pump.rs` check
+the formulas.
+
+## Stoneship: the generator and the compass rose
+
+**Original.** At the lighthouse's top the generator's handle (card 2161, hotspot 0, a
+control with handlers 108, 109 and 110) charges a battery while it is held, more the
+longer it is held, up to about ten minutes of power (*likely*). Let go with any charge,
+the power comes on (var 14 = 1) and the battery runs down in real time; once it is
+empty the power goes off (0), or fails (2) if a side door in the tunnels was left open
+(*likely*). The battery (card 2160) shows a light, green with enough charge left and red
+otherwise (var 31), and a gauge that its entry handlers 202 and 204 size from the charge
+left. With the power on the tunnels to the brothers' rooms are lit (var 13), and their
+side doors (cards 2247, 2251, 2285 and 2289, hotspot 1, switches on var 33) open (var
+15, handler 120 playing the door's movie): the one on 2289 leads on towards the compass
+rose. With the power off they stay dark and shut. The compass rose (card 2111, zoomed
+into from 2113 and 2314) has 32 buttons (hotspots 0 to 31), switches on the power that,
+while it is on, call handler 116 with an argument that marks the right one: the right
+one lights the ship's chamber (var 16), any other makes the power fail, empties the
+battery and darkens the chamber. With the power off or failed a button only makes a
+sound. While the power has failed the tunnels flash dark with an alarm (handlers 203,
+205 and 206). The chamber's light opens the way home: in the ship's cabin (card 2081)
+the way on to the Myst book on the table (hotspot 0, a switch on var 16, opcode 22 to
+card 2080) is there only while it is lit; it also lights the stairs down to the cabin
+(cards 2059 to 2086), the brothers' rooms' doors (var 19), the cabin's door (var 36)
+and the tunnel to the compass rose (var 30). Entering the age sets the power off (or
+failed, with a side door open) and the light off (*observed*: the scripts and the
+handlers' arguments; *likely*: the battery's timing). The right button is in the data,
+as each button's argument.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 14, the power | 3: off, on, failed; off at first | the visit, reset on entering the age | engine |
+| the battery's charge and its run-down time | about ten minutes, in time | the visit | engine; not kept on the disc |
+| 15, a side door open | 0, 1 | the age | saved game |
+| 16, the ship's chamber lit | 0, 1 | the visit | saved game |
+| 13, the tunnels' picture; 19, a room's door; 30, the compass rose's tunnel; 31, the battery's light; 33, a side door's picture | 4; 3; 3; 2; 3 | — | computed from 14, 1100, 18, 16 and 15 |
+
+The disc keeps the power in 2 bits and the light in one, the age's own state, which is
+reset whenever the age is entered, as decided for every age but Myst Island; the
+battery takes none.
+
+**On the disc.** *Redesign.* The handle is one button, shown while the power is off or
+failed, that charges the battery fully: the power comes on. Nothing times it, so the
+battery never runs down, and the power ends only by a game event: a wrong button of the
+compass rose makes it fail, as in the game, and shutting the side doors at the pump then
+turns it off, as there. It does not end after a fixed number of moves: that would need a
+counter in the registers, and running down in the game only means charging again. The
+battery's light is green exactly while the power is on (var 31); its gauge, which showed
+the charge left, is not drawn. The compass rose's buttons are the game's: while the power
+is on each sets what handler 116 sets for its argument, the light for the right one and
+the power failed with the light off for the others; while the power is off or failed a
+button has no button on the disc, as in the game it only makes a sound. Opcode 22, the
+cabin's way on to the book, goes to the hotspot's destination
+([formats/scripts.md](formats/scripts.md#opcodes)). The movies and the tunnels' alarm
+are left for later (Phase 4); until then a failed power shows the tunnels dark.
+
+Every state of the power the game reaches is reached by the same buttons (on at the
+handle, failed at a wrong button, off at the pump with it failed), and the power and the
+light gate the same things: the side doors, the compass rose and the way to the book. No
+new way opens: the power comes on only at the handle, and the chamber lights only at the
+right button with the power on.
+
+The handle's button, handler 116's cases, the side doors shutting (`set_cases` in
+`actions.rs`) and the formulas of vars 13, 19, 30, 31 and 33 are in
+`ld-myst/src/power.rs`; the battery's and the alarm's handlers change nothing the disc
+keeps ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/power.rs` builds a stack shaped like Stoneship's (the arrival,
+the generator with its handle, the battery with its light, the pump with one button, a
+tunnel's side door, the compass rose's tunnel and the compass rose with its 32 buttons
+and its light, the ship's cabin and the book on its table) and plays it by key presses:
+without power the side door stays shut and the compass rose out of reach; the handle
+turns the power on, the battery's light changes, and the power stays on as play goes
+on; with it on the side door opens and the compass rose's 32 buttons work: the right one
+lights the chamber, which opens the way to the book, and a wrong one makes the power
+fail, after which no button works and the way to the book is shut, until the handle is
+used again; and the pump's button turns a failed power off. `ld-vm/tests/real_power.rs`
+(ignored) plays Stoneship from the real disc: from the arrival the pump drains the
+lighthouse, the chest is emptied and floats, its key unlocks the trapdoor, and the
+handle at the top turns the power on; the tunnels drained, the side door opens and the
+compass rose's 32 buttons work, a wrong one making the power fail and leaving none,
+and, charged again, the right one lights the chamber; the cabin's way on to the book is
+there only then, and leads to the linking book back to Myst Island; and the compass rose
+has a few looks.
