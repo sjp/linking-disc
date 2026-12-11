@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariable, VariableId};
 
+use crate::age_pages::{self, Cover};
 use crate::atrus;
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
@@ -90,8 +91,14 @@ pub(crate) enum Formula {
         eval: fn(&[u16]) -> u16,
     },
     /// 1 while a page is in its place: the books are not gone, the page is not in its
-    /// book (`mask` of `book`) and not held (`page`).
-    PagePresent { book: u16, mask: u16, page: u16 },
+    /// book (`mask` of `book`) and not held (`page`). A place that something hides
+    /// reads the two together, by its `cover`.
+    PagePresent {
+        book: u16,
+        mask: u16,
+        page: u16,
+        cover: Option<Cover>,
+    },
     /// 1 while a bit (`mask`) of a stored value that holds a set of flags is set.
     Bit { source: u16, mask: u16 },
     /// 1 while each of several stored values (`sources`) holds its value of `values`:
@@ -131,11 +138,13 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             book: BLUE_PAGES,
             mask: 1 << 5,
             page: 6,
+            cover: None,
         }),
         ("myst", 25) => Some(Formula::PagePresent {
             book: RED_PAGES,
             mask: 1 << 5,
             page: 12,
+            cover: None,
         }),
         ("myst", n @ courtyard::FIRST_BOX..=courtyard::LAST_BOX) => Some(Formula::CourtyardBox {
             mask: courtyard::bit(n),
@@ -190,11 +199,13 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             book: RED_PAGES,
             mask: 1,
             page: 7,
+            cover: None,
         }),
         ("myst", 103) => Some(Formula::PagePresent {
             book: BLUE_PAGES,
             mask: 1,
             page: 1,
+            cover: None,
         }),
         // The observatory: the digits of the setting, and the viewer's picture.
         ("myst", 73) => table(&[MONTH], observatory::month),
@@ -239,6 +250,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("stone", n) if let Some((_, sources, eval)) = power::formula(n) => table(sources, eval),
         // D'ni: Atrus gone from his desk, and the Myst book on it, from the ending.
         ("dunny", n) if let Some((_, sources, eval)) = atrus::formula(n) => table(sources, eval),
+        // The ages' pages in their places, and the drawers and the crate that hide some.
+        (_, n) if let Some(f) = age_pages::formula(stack, n) => Some(f),
         // Mechanical's elevator door: open at one step of the elevator's rotation.
         ("mechan", 7) => table(&[ROTATION], elevator::door_open),
         // Mechanical's doorways: the big cog shows at one direction of the fortress.
@@ -548,7 +561,11 @@ impl<'a> StateModel<'a> {
                         Formula::Table { sources, .. } | Formula::Equals { sources, .. } => {
                             sources.to_vec()
                         }
-                        Formula::PagePresent { book, .. } => vec![ENDING, book, HELD_PAGE],
+                        Formula::PagePresent { book, cover, .. } => {
+                            let mut sources = vec![ENDING, book, HELD_PAGE];
+                            sources.extend(cover.map(|c| c.source));
+                            sources
+                        }
                         Formula::Bit { source, .. } => vec![source],
                         Formula::CourtyardBox { .. } => vec![COURTYARD_BOXES],
                     };
@@ -590,12 +607,28 @@ impl<'a> StateModel<'a> {
         self.stored(card, number)
     }
 
-    /// The page whose presence in its place a read gives, for a read of a page's place.
-    pub(crate) fn page_of(&self, read: &Read) -> Option<u16> {
-        match read.source {
-            Source::Computed(Formula::PagePresent { page, .. }) => Some(page),
-            _ => None,
-        }
+    /// The page whose presence in its place a read gives, for a read of a page's place,
+    /// with the values the read gives while the page is there to be taken and while it
+    /// is not but could be put back.
+    pub(crate) fn page_of(&self, read: &Read) -> Option<(u16, BTreeSet<u16>, BTreeSet<u16>)> {
+        let Source::Computed(Formula::PagePresent { page, cover, .. }) = read.source else {
+            return None;
+        };
+        let Some(cover) = cover else {
+            return Some((page, BTreeSet::from([1]), BTreeSet::from([0])));
+        };
+        let values = self.stored[&self.id(None, cover.source)].values;
+        let given = |present| -> BTreeSet<u16> {
+            (0..values)
+                .map(|open| (cover.read)(open, present))
+                .collect()
+        };
+        let (with, without) = (given(true), given(false));
+        Some((
+            page,
+            with.difference(&without).copied().collect(),
+            without.difference(&with).copied().collect(),
+        ))
     }
 
     /// The IR variable of a stored number already made, read on `card`.
@@ -678,7 +711,12 @@ impl<'a> StateModel<'a> {
                     }
                 }))
             }
-            Source::Computed(Formula::PagePresent { book, mask, page }) => {
+            Source::Computed(Formula::PagePresent {
+                book,
+                mask,
+                page,
+                cover,
+            }) => {
                 let ending = self.id(None, ENDING);
                 let present = Tri::all([
                     Tri::When(Condition::Compare {
@@ -697,12 +735,28 @@ impl<'a> StateModel<'a> {
                         value: page,
                     }),
                 ]);
-                Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
-                    if v == 1 {
+                let Some(cover) = cover else {
+                    return Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
+                        if v == 1 {
+                            present.clone()
+                        } else {
+                            present.clone().not()
+                        }
+                    }));
+                };
+                // For the page there and not, the cover's values that give one of `set`.
+                let source = self.id(None, cover.source);
+                let values = self.stored[&source].values;
+                Tri::any([true, false].map(|there| {
+                    let open: BTreeSet<u16> = (0..values)
+                        .filter(|&open| set.contains(&(cover.read)(open, there)))
+                        .collect();
+                    let page = if there {
                         present.clone()
                     } else {
                         present.clone().not()
-                    }
+                    };
+                    Tri::all([in_set(source, values, &open), page])
                 }))
             }
             Source::Computed(Formula::CourtyardBox { mask }) => {
@@ -780,11 +834,15 @@ impl<'a> StateModel<'a> {
             Source::Computed(Formula::Equals { sources, .. }) => {
                 sources.iter().map(|&n| self.id(None, n)).collect()
             }
-            Source::Computed(Formula::PagePresent { book, .. }) => vec![
-                self.id(None, ENDING),
-                self.id(None, book),
-                self.id(None, HELD_PAGE),
-            ],
+            Source::Computed(Formula::PagePresent { book, cover, .. }) => {
+                let mut sources = vec![
+                    self.id(None, ENDING),
+                    self.id(None, book),
+                    self.id(None, HELD_PAGE),
+                ];
+                sources.extend(cover.map(|c| self.id(None, c.source)));
+                sources
+            }
             Source::Computed(Formula::CourtyardBox { .. }) => {
                 vec![self.id(None, COURTYARD_BOXES)]
             }
@@ -816,11 +874,20 @@ impl StateModel<'_> {
     /// The value any read gives when each stored value is what `value` says.
     pub(crate) fn eval_any(&self, read: &Read, value: &impl Fn(VariableId) -> u16) -> u16 {
         match read.source {
-            Source::Computed(Formula::PagePresent { book, mask, page }) => u16::from(
-                value(self.id(None, ENDING)) != BOOKS_GONE
+            Source::Computed(Formula::PagePresent {
+                book,
+                mask,
+                page,
+                cover,
+            }) => {
+                let present = value(self.id(None, ENDING)) != BOOKS_GONE
                     && value(self.id(None, book)) & mask == 0
-                    && value(self.id(None, HELD_PAGE)) != page,
-            ),
+                    && value(self.id(None, HELD_PAGE)) != page;
+                match cover {
+                    Some(c) => (c.read)(value(self.id(None, c.source)), present),
+                    None => u16::from(present),
+                }
+            }
             Source::Computed(Formula::Equals { sources, values }) => u16::from(
                 sources
                     .iter()

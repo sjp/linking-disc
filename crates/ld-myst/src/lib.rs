@@ -20,6 +20,7 @@
 //! go in, for the pages screens ([`Pages`](ld_ir::Pages)).
 
 mod actions;
+mod age_pages;
 mod atrus;
 mod book;
 mod catalogue;

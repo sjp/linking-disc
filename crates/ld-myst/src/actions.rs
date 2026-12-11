@@ -169,13 +169,19 @@ pub(crate) fn take_from_vault(page: u16) -> Vec<Case> {
     ]
 }
 
-/// The cases of `TakePage` on a place read through a formula, read as `number`: take
-/// the page while it is there, put it back while it is held.
-pub(crate) fn take_page(number: u16, page: u16) -> Vec<Case> {
+/// The cases of `TakePage` on a place read through a formula, read as `number`, which
+/// reads one of `there` while the page is there and one of `gone` while it is not but
+/// could be: take the page while it is there, put it back while it is held.
+pub(crate) fn take_page(
+    number: u16,
+    page: u16,
+    there: BTreeSet<u16>,
+    gone: BTreeSet<u16>,
+) -> Vec<Case> {
     vec![
-        Case::new(vec![(number, one(1))], vec![Write::Set(HELD_PAGE, page)]),
+        Case::new(vec![(number, there)], vec![Write::Set(HELD_PAGE, page)]),
         Case::new(
-            vec![(number, one(0)), (HELD_PAGE, one(page))],
+            vec![(number, gone), (HELD_PAGE, one(page))],
             vec![Write::Set(HELD_PAGE, 0)],
         ),
     ]

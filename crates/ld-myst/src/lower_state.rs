@@ -465,8 +465,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             }
             Opcode::TakePage => {
                 let (_, read) = self.read(card, entry.var);
-                if let Some(page) = self.model.page_of(&read) {
-                    Some(take_page(entry.var, page))
+                if let Some((page, there, gone)) = self.model.page_of(&read) {
+                    Some(take_page(entry.var, page, there, gone))
                 } else if let Some(page) = vault_page(stack, entry.var) {
                     Some(take_from_vault(page))
                 } else {

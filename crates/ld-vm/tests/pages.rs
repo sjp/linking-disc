@@ -3,7 +3,9 @@
 //! *Journal and pages* shows the page the dial names, *Next* the flags set, and the
 //! screens lead back to the pause menu and to play as it was. Then on a synthetic stack
 //! shaped like Myst Island's library, lowered with state: the page taken is the page
-//! the screen shows.
+//! the screen shows. Last on synthetic stacks read as each of the other ages, with
+//! their red and blue pages (Channelwood's red one in Sirrus's bed drawer): each page
+//! is taken, shown as carried and kept by a save code.
 
 mod common;
 
@@ -14,8 +16,11 @@ use common::Player;
 
 use ld_compile::pages::{NEXT, PAUSE, RESUME, book_screen, carried_screen};
 use ld_compile::remote::JOURNAL;
+use ld_compile::savecode::SaveCodes;
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{Book, BookPage, Disc, MediaRef, Page, Pages, SceneId, VariableId, VideoStandard};
+use ld_ir::{
+    Book, BookPage, Disc, Life, MediaRef, Page, Pages, SceneId, VariableId, VideoStandard,
+};
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack_with_state};
 use ld_testkit::hotspot::script;
@@ -368,4 +373,118 @@ fn the_page_taken_is_the_page_the_screen_shows() {
     assert_eq!(p.value(HELD_PAGE), 0);
     assert_eq!(p.pages_shown(), none("No page"));
     p.replays();
+}
+
+// Opcode 1 sets a variable.
+const SET_VARIABLE: u16 = 1;
+/// Channelwood's catalogue number of Sirrus's bed drawer open, which hides its red page.
+const BED_DRAWER: u16 = 18;
+
+/// The other ages: the archive, the place a save code names (the age's arrival card),
+/// the held page's values of its red and blue pages, and its name on them.
+const AGES: [(&str, u16, u16, u16, &str); 4] = [
+    ("selen", 1282, 8, 2, "Selenitic"),
+    ("mechan", 6122, 9, 3, "Mechanical"),
+    ("stone", 2029, 10, 4, "Stoneship"),
+    ("channel", 3137, 11, 5, "Channelwood"),
+];
+
+/// A stack read as an age: its arrival card `arrival` with the red page (hotspot 0), a
+/// way to the next card (1) and, in Channelwood, Sirrus's bed drawer that opens (2);
+/// the next card with the blue page (0) and a way back (1).
+fn age(stack: &str, arrival: u16) -> Archive<Bytes<Vec<u8>>> {
+    let pict = direct_pict(544, 333, &[7; 3 * 544 * 333]);
+    let rect = |n: i16| [10 + 60 * n, 100, 60 + 60 * n, 200];
+    let take = |variable| script(&[(TAKE_PAGE, variable, &[])]);
+    let mut red = HotspotListBuilder::new()
+        .hotspot(5, ENABLED, rect(0), 0, &take(RED_LIBRARY_PAGE))
+        .go_to(0, rect(1), arrival + 1);
+    if stack == "channel" {
+        red = red.hotspot(
+            5,
+            ENABLED,
+            rect(2),
+            0,
+            &script(&[(SET_VARIABLE, BED_DRAWER, &[1])]),
+        );
+    }
+    let blue = HotspotListBuilder::new()
+        .hotspot(5, ENABLED, rect(0), 0, &take(BLUE_LIBRARY_PAGE))
+        .go_to(0, rect(1), arrival);
+    let mut archive = MohawkBuilder::new().resource(*b"PICT", 101, None, &pict);
+    for (id, hotspots) in [(arrival, red), (arrival + 1, blue)] {
+        let view = CardBuilder::new()
+            .image(101)
+            .references(id, 0, 0, 0)
+            .build();
+        archive = archive.resource(*b"VIEW", id, None, &view).resource(
+            *b"RLST",
+            id,
+            None,
+            &hotspots.build(),
+        );
+    }
+    Archive::open(Bytes::new(archive.build())).unwrap()
+}
+
+impl Player {
+    /// The held page as a save code made now, at `checkpoint`, gives it back.
+    fn held_page_saved(&self, checkpoint: SceneId) -> u16 {
+        let codes = SaveCodes::new(&self.disc).unwrap().unwrap();
+        let values: BTreeMap<VariableId, u16> = self
+            .disc
+            .variables
+            .iter()
+            .filter(|v| v.life == Life::Progress)
+            .map(|v| (v.id, self.value(v.id.0)))
+            .collect();
+        let code = codes.encode(checkpoint, &values).unwrap();
+        codes.decode(&code).unwrap().values[&VariableId(HELD_PAGE)]
+    }
+}
+
+#[test]
+fn each_age_s_pages_are_taken_shown_and_saved() {
+    for (name, arrival, red, blue, place) in AGES {
+        let mut archive = age(name, arrival);
+        let stack = Stack::read(name, &mut archive).unwrap();
+        let graph = NavGraph::build(&stack, arrival).unwrap();
+        let disc = lower_stack_with_state(&stack, &graph, &mut archive)
+            .unwrap()
+            .disc;
+        let pages = disc.pages.as_ref().unwrap();
+        let names: Vec<&str> = pages.pages.iter().map(|p| p.name.as_str()).collect();
+        let (red_name, blue_name) = (format!("Red {place} page"), format!("Blue {place} page"));
+        assert_eq!(names, [blue_name.as_str(), red_name.as_str()], "{name}");
+
+        let mut p = Player::new(disc, &Limits::NATIVE);
+        let start = SceneId(arrival.into());
+        assert_eq!(p.scene(), start);
+        let carried = |p: &Player| p.pages_shown()[0].1[0].clone();
+        assert_eq!(carried(&p), "No page");
+
+        // Sirrus's bed drawer hides Channelwood's red page until it is opened.
+        if name == "channel" {
+            p.try_use(PAGE_HOTSPOT);
+            assert_eq!(p.value(HELD_PAGE), 0);
+            p.use_hotspot(2);
+        }
+        p.use_hotspot(PAGE_HOTSPOT);
+        assert_eq!(p.value(HELD_PAGE), red, "{name}");
+        assert_eq!(carried(&p), red_name);
+        assert_eq!(p.held_page_saved(start), red);
+
+        // The blue page instead: the red one goes back to its place.
+        p.walk_to(SceneId(u32::from(arrival) + 1));
+        p.use_hotspot(PAGE_HOTSPOT);
+        assert_eq!(p.value(HELD_PAGE), blue, "{name}");
+        assert_eq!(carried(&p), blue_name);
+        assert_eq!(p.held_page_saved(start), blue);
+
+        // Put back: nothing carried.
+        p.use_hotspot(PAGE_HOTSPOT);
+        assert_eq!(p.value(HELD_PAGE), 0);
+        assert_eq!(carried(&p), "No page");
+        p.replays();
+    }
 }
