@@ -34,7 +34,8 @@ const GREEN_BOOK_SEEN: u16 = 302;
 const HELD_PAGE: u16 = 1000;
 const RED_PAGES: u16 = 1001;
 
-/// The handler word of a hotspot script entry calls the age handler of that number.
+/// The handler word of a hotspot script entry calls the age handler of that number: the
+/// fireplace grid's, which needs a row and a column to name a button.
 const FIREPLACE_BUTTON: u16 = 103;
 const UNKNOWN_HANDLER: u16 = 250;
 
@@ -71,8 +72,9 @@ fn change_card(card: u16) -> Vec<u16> {
 /// Seven cards, read as Myst Island:
 ///
 /// - 1, the start: toggles the cabin switch; goes to 3 only while it is on, to 6 only
-///   while the bridge is up (which nothing raises), and to 2; and has two fireplace buttons
-///   (a puzzle), a link to another age, an unknown handler and a hover area.
+///   while the bridge is up (which nothing raises), and to 2; and has two calls of the
+///   fireplace grid's handler that name no button of it, a link to another age, an
+///   unknown handler and a hover area.
 /// - 2, a library shelf: the red library and fireplace pages, taken and put back; the red book
 ///   (handler 115) by the ending, going to the cover 4 or the losing card 5; and a
 ///   door on the card's scratch value, which its `INIT` shuts.
@@ -552,7 +554,7 @@ fn effects_on_state_that_nothing_reads_are_left_out() {
 }
 
 #[test]
-fn hotspots_of_puzzles_links_and_unknown_handlers_are_left_and_reported() {
+fn hotspots_of_links_and_unknown_handlers_are_left_and_reported() {
     let lowering = lower();
     let start = scene(&lowering.disc, 1);
     for index in 4..=7 {
@@ -560,8 +562,8 @@ fn hotspots_of_puzzles_links_and_unknown_handlers_are_left_and_reported() {
     }
     let state = lowering.report.state.unwrap();
     let left: Vec<(&str, usize)> = state.actions_left.into_iter().collect();
-    assert_eq!(left, [("fireplace grid", 2), ("links to other ages", 1)]);
-    assert_eq!(state.actions_unknown, 1);
+    assert_eq!(left, [("links to other ages", 1)]);
+    assert_eq!(state.actions_unknown, 3);
     // The toggle, the two pages, the book, the door, the dock switch, the vault, the
     // way out of the dock and the match.
     assert_eq!(state.actions_lowered, 9);

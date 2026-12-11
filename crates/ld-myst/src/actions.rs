@@ -18,6 +18,7 @@ use crate::code_lock;
 use crate::courtyard;
 use crate::elevator;
 use crate::escape;
+use crate::fireplace;
 use crate::fortress;
 use crate::generator::{
     BREAKER_LEVER, BUTTON_HANDLER, ROOM_EXIT, ROOM_INIT, breaker_buttons, button_cases,
@@ -60,6 +61,8 @@ pub(crate) enum Write {
     Set(u16, u16),
     /// Flip it between 0 and 1.
     Toggle(u16),
+    /// Flip the bits of the mask, for a number that holds a set of flags as bits.
+    FlipBits(u16, u16),
     /// Add the amount, a bit that is known to be clear.
     AddBit(u16, u16),
     /// Add the amount, stopping at the last value.
@@ -269,6 +272,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
                 vec![Write::AddBit(book, COMPLETE)],
             )]
         }
+        // A button of the fireplace grid pressed in or let out; the grid's card's entry,
+        // which lets them all out.
+        ("myst", n) if let Some(cases) = fireplace::handler_cases(n, entry) => cases,
         // Leaving the cabin drops the match, lit or not.
         ("myst", 169) => vec![Case::always(vec![Write::Set(MATCH, NO_MATCH)])],
         // Card entry: the dock forechamber's door and the rocket's book start at 0.
@@ -559,7 +565,7 @@ pub(crate) fn set_cases(stack: &str, number: u16, value: u16) -> Option<Vec<Case
 }
 
 /// The puzzles that the handlers left to them belong to, by archive and handler.
-const PUZZLES: &[(&str, &[u16], &str)] = &[("myst", &[103, 211], "fireplace grid")];
+const PUZZLES: &[(&str, &[u16], &str)] = &[];
 
 /// The puzzle a handler that the lowering does not carry belongs to.
 pub(crate) fn puzzle_of(stack: &str, handler: u16) -> Option<&'static str> {

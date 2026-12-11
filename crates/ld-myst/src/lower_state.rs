@@ -22,6 +22,7 @@ use crate::actions::{
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
 use crate::code_lock;
+use crate::fireplace;
 use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
 use crate::imager;
@@ -155,10 +156,11 @@ fn slider_panel(stack: &str) -> Option<&'static SliderPanel> {
 
 /// The state a card of a panel keeps for the panel's other cards, though it does not
 /// read it, so that going from one of the panel's cards to another keeps it, by archive
-/// and card: Selenitic's receiver, each of whose cards reads only its own source's
-/// angle.
+/// and card: Myst Island's fireplace grid, whose halves each read only their own rows,
+/// and Selenitic's receiver, each of whose cards reads only its own source's angle.
 fn kept_on(stack: &str, card: u16) -> &'static [u16] {
     match stack {
+        "myst" => fireplace::kept_on(card),
         "selen" => receiver::kept_on(card),
         _ => &[],
     }
@@ -399,6 +401,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         let number = match write {
             Write::Set(n, _)
             | Write::Toggle(n)
+            | Write::FlipBits(n, _)
             | Write::AddBit(n, _)
             | Write::Add(n, _)
             | Write::Subtract(n, _)
@@ -419,6 +422,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         Ok(Some(match write {
             Write::Set(_, value) if value < values => Effect::Set { variable, value },
             Write::Toggle(_) if values == 2 => Effect::Toggle { variable },
+            Write::FlipBits(_, mask) if values.is_power_of_two() && mask < values => {
+                Effect::FlipBits { variable, mask }
+            }
             Write::AddBit(_, amount) | Write::Add(_, amount) if amount < values => Effect::Add {
                 variable,
                 amount,
@@ -1778,6 +1784,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_sources.as_ref().unwrap_or(stack);
     let with_notes = sound_lock::with_close_ups(stack);
     let stack = with_notes.as_ref().unwrap_or(stack);
+    let with_grid = fireplace::with_close_ups(stack);
+    let stack = with_grid.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
         ages,

@@ -11,6 +11,7 @@ use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
 use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
 use crate::elevator::{self, ROTATION};
+use crate::fireplace;
 use crate::fortress::{self, DIRECTION};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
@@ -93,6 +94,12 @@ pub(crate) enum Formula {
     PagePresent { book: u16, mask: u16, page: u16 },
     /// 1 while a bit (`mask`) of a stored value that holds a set of flags is set.
     Bit { source: u16, mask: u16 },
+    /// 1 while each of several stored values (`sources`) holds its value of `values`:
+    /// a test of a few large values together, too many to try every combination.
+    Equals {
+        sources: &'static [u16],
+        values: &'static [u16],
+    },
     /// A courtyard box: 1 shut or 2 open, by the box's bit of the boxes open. The game
     /// reads 0 while the box is not shown (the card's scratch value 0, until the
     /// pointer is over it); the disc always shows it.
@@ -112,6 +119,14 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             (true, true) => 2,
             (true, false) => 3,
         }),
+        // The fireplace grid: the pattern right, and each button pressed.
+        ("myst", fireplace::PATTERN_RIGHT) => Some(Formula::Equals {
+            sources: &fireplace::ROWS,
+            values: &fireplace::PATTERN,
+        }),
+        ("myst", n) if let Some((source, mask)) = fireplace::bit_of(n) => {
+            Some(Formula::Bit { source, mask })
+        }
         ("myst", 24) => Some(Formula::PagePresent {
             book: BLUE_PAGES,
             mask: 1 << 5,
@@ -530,7 +545,9 @@ impl<'a> StateModel<'a> {
             Kind::Computed => match formula(stack, number) {
                 Some(f) => {
                     let sources: Vec<u16> = match f {
-                        Formula::Table { sources, .. } => sources.to_vec(),
+                        Formula::Table { sources, .. } | Formula::Equals { sources, .. } => {
+                            sources.to_vec()
+                        }
                         Formula::PagePresent { book, .. } => vec![ENDING, book, HELD_PAGE],
                         Formula::Bit { source, .. } => vec![source],
                         Formula::CourtyardBox { .. } => vec![COURTYARD_BOXES],
@@ -648,6 +665,19 @@ impl<'a> StateModel<'a> {
                     }
                 }))
             }
+            Source::Computed(Formula::Equals { sources, values }) => {
+                let all = Tri::all(sources.iter().zip(values).map(|(&n, &v)| {
+                    let id = self.id(None, n);
+                    in_set(id, self.stored[&id].values, &BTreeSet::from([v]))
+                }));
+                Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
+                    if v == 1 {
+                        all.clone()
+                    } else {
+                        all.clone().not()
+                    }
+                }))
+            }
             Source::Computed(Formula::PagePresent { book, mask, page }) => {
                 let ending = self.id(None, ENDING);
                 let present = Tri::all([
@@ -747,6 +777,9 @@ impl<'a> StateModel<'a> {
                 sources.iter().map(|&n| self.id(None, n)).collect()
             }
             Source::Computed(Formula::Bit { source, .. }) => vec![self.id(None, source)],
+            Source::Computed(Formula::Equals { sources, .. }) => {
+                sources.iter().map(|&n| self.id(None, n)).collect()
+            }
             Source::Computed(Formula::PagePresent { book, .. }) => vec![
                 self.id(None, ENDING),
                 self.id(None, book),
@@ -787,6 +820,12 @@ impl StateModel<'_> {
                 value(self.id(None, ENDING)) != BOOKS_GONE
                     && value(self.id(None, book)) & mask == 0
                     && value(self.id(None, HELD_PAGE)) != page,
+            ),
+            Source::Computed(Formula::Equals { sources, values }) => u16::from(
+                sources
+                    .iter()
+                    .zip(values)
+                    .all(|(&n, &v)| value(self.id(None, n)) == v),
             ),
             _ => self.eval(read, value).expect("a read of stored state"),
         }

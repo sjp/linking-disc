@@ -68,6 +68,10 @@ fn myst_island_lowers_with_its_state() {
     for close_up in 45000..45006 {
         counted.insert(close_up, 220);
     }
+    // The close-ups of the fireplace grid's buttons and its two halves, by the grid's.
+    for copy in (41620..41668).chain([41680, 41681]) {
+        counted.insert(copy, counted[&4162]);
+    }
     let mut by_card: BTreeMap<u16, usize> = BTreeMap::new();
     for scene in &lowering.disc.scenes {
         let card = (scene.id.0 & 0xFFFF) as u16;

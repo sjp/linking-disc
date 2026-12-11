@@ -30,6 +30,7 @@ mod courtyard;
 mod elevator;
 mod error;
 mod escape;
+mod fireplace;
 mod fortress;
 mod generator;
 mod handlers;
