@@ -19,6 +19,7 @@ so it can later be replaced.
 | Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
 | DVD authoring (IFO/VOB/nav commands) | Phase 2: **dvdauthor**; Phase 3: native Rust writer, with dvdauthor kept for comparison | ❌ → ✅ | See below. |
 | UDF/ISO image | Phase 1: `genisoimage -dvd-video -udf` (cdrkit); Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| Parallelism | `rayon`, across stills: a pool of `--jobs` threads, each still encoded by its own ffmpeg process with one thread | ✅ | Each still is made on its own and ffmpeg's single thread fixes its bytes; the results are gathered in still order, so the thread count changes no output. |
 | Testing | Own DVD VM (`ld-vm`); libdvdnav replaying `ld-vm`'s key sequences (backend parity test), and via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
 | Reference implementation | ScummVM `engines/mohawk` (behavioural reference only) | — | GPL-3.0 and this project is MIT: consult for understanding, never copy or port code (see design.md › Licensing). |
 | Environment | Devcontainer (Debian trixie) with pinned packages; optionally Nix later | — | Reproducible toolchain is a prerequisite for determinism. See *Development environment*. |

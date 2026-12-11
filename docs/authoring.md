@@ -266,9 +266,9 @@ the source disc (`cargo test -p linking-disc --test parity -- --ignored`).
 
 ## The build command
 
-`linking-disc build [--standard pal|ntsc] [--stack <age>] [--out out]` runs every
-stage from the source image to the disc image, printing one line per stage with the
-time it took:
+`linking-disc build [--standard pal|ntsc] [--stack <age>] [--out out] [--jobs N]`
+runs every stage from the source image to the disc image, printing one line per stage
+with the time it took:
 
 1. **extract** (cached): the archives, from the source image;
 2. **lower**: read each age's stack (Myst Island, Stoneship, Mechanical, Selenitic,
@@ -287,7 +287,12 @@ time it took:
    build says so; otherwise it gives the menus kept of each age;
 5. **stills** (cached): encode every still the program shows: the game's, then, on a
    disc with state, the title and pause menus' text screens, drawn by
-   `ld_media::TextScreen` ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus));
+   `ld_media::TextScreen` ([dvd-limits.md › The remote's menus](dvd-limits.md#the-remotes-menus)).
+   The stills are chosen in order, then made in a pool of `--jobs` threads (default:
+   one per CPU), each reading its images from its own handle on the age's archive and
+   running its own ffmpeg, and gathered in still order, so the thread count changes no
+   output, cache key or manifest; `--jobs 1` makes them one at a time. If stills fail,
+   the error names the first in still order;
 6. **author** (cached): `VIDEO_TS`, natively (stage `author`), or with
    `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
 7. **image** (cached): the disc image, written by `ld-udf`.
@@ -337,34 +342,39 @@ field of each variable kept in it), and the bits used and available in all. It h
 only register numbers, variable IDs and bit positions. `build` prints the paths of the
 image, the manifest and these two files.
 
-A second build of the same input is all cache hits but for compiling and checking,
-which are not cached. For the whole game from the real disc in the devcontainer,
-natively, starting from a work cache that already holds the extract:
+A second build of the same input is all cache hits but for compiling and checking, which
+are not cached. For the whole game from the real disc in the devcontainer (8 CPUs, so 8
+threads by default), natively, in release, starting from a work cache that already holds
+the extract:
 
-| Standard | Cold build | Second build | Menus | Image |
-|---|---|---|---|---|
-| PAL | 116 s | 59 s | 1,371 in 2 titlesets | 87,752,704 bytes |
-| NTSC | 116 s | 59 s | 1,371 in 2 titlesets | 79,163,392 bytes |
+| Standard | Cold build, `--jobs 1` | Cold build, 8 threads | Second build, `--jobs 1` | Second build, 8 threads | Menus | Image |
+|---|---|---|---|---|---|---|
+| PAL | 368 s | 133 s | 56 s | 45 s | 7,873 in 10 titlesets | 479,571,968 bytes |
+| NTSC | 323 s | 131 s | 54 s | 46 s | 7,873 in 10 titlesets | 435,369,984 bytes |
 
-A cold build is about half encoding the 1,180 stills the pruned program shows (58 s)
-and half compiling and checking (53 s, in two rounds);
-lowering takes 2 s, authoring 2 s. A second build
-still draws every still from the archives to find its cache entry. With
-`--backend dvdauthor` the whole game does not compile: four Myst Island scenes have
-309 menus each, over the 98 a titleset holds there
+Making the 5,736 stills the program shows takes 312 s for PAL and 274 s for NTSC one at
+a time, and 80 s and 82 s in 8 threads; their bytes and hashes are the same either way.
+Most of the rest of a build is compiling and checking (about 35 s, the check stopping at
+its bound), which a second build repeats; authoring takes about 10 s. In a second build
+drawing every still from the archives to find its cache entry takes 11 s one at a time
+and 2 s in 8 threads. The peak memory is the check's, about 4.6 GB, whatever the thread
+count. The times one at a time are of the build before it made stills in parallel, which
+`--jobs 1` repeats. With `--backend dvdauthor` the whole game does not compile: four
+Myst Island scenes have 309 menus each, over the 98 a titleset holds there
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
 ## Verification
 
-`linking-disc verify [--standard pal|ntsc]` builds Myst Island for the standard (both
-if none is given) in a fresh work cache, `work/verify/<standard>/`, and compares every
-hash of the build manifest's `stages` with the rows of `expected-hashes.tsv`, at the
-top of the repository, for the input's ID, the standard and the CPU architecture. It
-names the first stage that differs, in pipeline order, and within a stage the cache key
-before the output: a changed encoder flag changes the `stills` cache key, and an
-encoder that gives different bytes for the same key changes the `stills` output. It
-prints `<standard>\t<stage>` on stdout for each standard that differs, keeps that
-build for comparison, and fails; a build that matches is removed.
+`linking-disc verify [--standard pal|ntsc] [--jobs N]` builds Myst Island for the
+standard (both if none is given), with `--jobs` as for `build`, in a fresh work cache,
+`work/verify/<standard>/`, and compares every hash of the build manifest's `stages` with
+the rows of `expected-hashes.tsv`, at the top of the repository, for the input's ID, the
+standard and the CPU architecture. It names the first stage that differs, in pipeline
+order, and within a stage the cache key before the output: a changed encoder flag
+changes the `stills` cache key, and an encoder that gives different bytes for the same
+key changes the `stills` output. It prints `<standard>\t<stage>` on stdout for each
+standard that differs, keeps that build for comparison, and fails; a build that matches
+is removed.
 
 Only known inputs can be verified. Where the table has no rows for the input, standard
 and architecture, `verify` prints the rows of its build in the table's format and fails;
