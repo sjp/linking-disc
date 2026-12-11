@@ -22,6 +22,7 @@ use ld_mohawk::ScriptEntry;
 
 use crate::actions::{Band, Case, ControlButton, Write};
 use crate::pump::{BROTHERS_TUNNELS, PUMP};
+use crate::variants::SCRATCH;
 
 /// The power, catalogue number 14: off, on, or failed.
 pub(crate) const POWER: u16 = 14;
@@ -51,9 +52,10 @@ type Formula = (u16, &'static [u16], fn(&[u16]) -> u16);
 /// brothers' rooms, dark or lit, flooded or drained (13); a brother's room's door, shut,
 /// open in the dark or open with the chamber lit (19); the tunnel to the compass rose,
 /// lit with the chamber dark, lit with it lit, or dark (30); the battery's light, green
-/// while the power is on (31); and a side door, shut and dark, shut and lit, or open
-/// (33).
-pub(crate) const FORMULAS: [Formula; 5] = [
+/// while the power is on (31); a side door, shut and dark, shut and lit, or open (33);
+/// and the ship's cabin's door, by the card's scratch value, which its script sets as
+/// it opens the door: shut, open in the dark or open with the chamber lit (36).
+pub(crate) const FORMULAS: [Formula; 6] = [
     (13, &[POWER, PUMP], |s| {
         2 * u16::from(s[0] == ON) + u16::from(s[1] == BROTHERS_TUNNELS)
     }),
@@ -70,6 +72,11 @@ pub(crate) const FORMULAS: [Formula; 5] = [
     (31, &[POWER], |s| u16::from(s[0] == ON)),
     (33, &[SIDE_DOOR, POWER], |s| match s[0] {
         0 => u16::from(s[1] == ON),
+        _ => 2,
+    }),
+    (36, &[SCRATCH, LIGHT], |s| match (s[0], s[1]) {
+        (0, _) => 0,
+        (_, 0) => 1,
         _ => 2,
     }),
 ];
@@ -147,6 +154,15 @@ mod tests {
             assert_eq!(eval(13, &[power, BROTHERS_TUNNELS]) >= 2, power == ON);
             assert_eq!(eval(33, &[0, power]), u16::from(power == ON));
             assert_eq!(eval(33, &[1, power]), 2);
+        }
+    }
+
+    #[test]
+    fn the_cabin_s_door_is_drawn_open_once_opened_and_lit_with_the_chamber() {
+        assert_eq!(formula(36).unwrap().1, [SCRATCH, LIGHT]);
+        for light in 0..2 {
+            assert_eq!(eval(36, &[0, light]), 0);
+            assert_eq!(eval(36, &[1, light]), 1 + light);
         }
     }
 

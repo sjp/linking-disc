@@ -85,10 +85,12 @@ fn stored_values(stack: &str, number: u16, catalogued: u16) -> u16 {
 /// lowering can express. The others are read at their initial value.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Formula {
-    /// A function of a few stored values, small enough to try every combination.
+    /// A function of a few stored values, small enough to try every combination. A
+    /// formula that reads a card's scratch value has the `card` it is read on.
     Table {
         sources: &'static [u16],
         eval: fn(&[u16]) -> u16,
+        card: Option<u16>,
     },
     /// 1 while a page is in its place: the books are not gone, the page is not in its
     /// book (`mask` of `book`) and not held (`page`). A place that something hides
@@ -117,7 +119,13 @@ pub(crate) enum Formula {
 /// pages and 7 to 12 the red ones, library first; bit 0 of a book is the library page
 /// and bit 5 the fireplace page.
 fn formula(stack: &str, number: u16) -> Option<Formula> {
-    let table = |sources, eval| Some(Formula::Table { sources, eval });
+    let table = |sources, eval| {
+        Some(Formula::Table {
+            sources,
+            eval,
+            card: None,
+        })
+    };
     match (stack, number) {
         // The library's stair picture: the bookcase open or shut, before and after the
         // books are gone.
@@ -482,9 +490,15 @@ impl<'a> StateModel<'a> {
         }
     }
 
-    /// The key of a read of `number` on `card`.
+    /// The key of a read of `number` on `card`: the card's own for its scratch value
+    /// and for what is computed from it.
     pub(crate) fn key(&self, card: u16, number: u16) -> ReadKey {
-        (number, (number == SCRATCH).then_some(card))
+        let per_card = number == SCRATCH
+            || matches!(
+                formula(&self.stack.name, number),
+                Some(Formula::Table { sources, .. }) if sources.contains(&SCRATCH)
+            );
+        (number, per_card.then_some(card))
     }
 
     /// The IR variable of a stored number, made the first time it is asked for.
@@ -556,7 +570,14 @@ impl<'a> StateModel<'a> {
                 }
             }
             Kind::Computed => match formula(stack, number) {
-                Some(f) => {
+                Some(mut f) => {
+                    if let Formula::Table {
+                        sources, card: on, ..
+                    } = &mut f
+                        && sources.contains(&SCRATCH)
+                    {
+                        *on = Some(card.id);
+                    }
                     let sources: Vec<u16> = match f {
                         Formula::Table { sources, .. } | Formula::Equals { sources, .. } => {
                             sources.to_vec()
@@ -658,10 +679,14 @@ impl<'a> StateModel<'a> {
                 }
             }
             Source::Stored(id) => in_set(id, self.stored[&id].values, set),
-            Source::Computed(Formula::Table { sources, eval }) => {
+            Source::Computed(Formula::Table {
+                sources,
+                eval,
+                card,
+            }) => {
                 let domains: Vec<Vec<u16>> = sources
                     .iter()
-                    .map(|&n| (0..self.stored[&self.id(None, n)].values).collect())
+                    .map(|&n| (0..self.stored[&self.id(card, n)].values).collect())
                     .collect();
                 let mut rows = BTreeSet::new();
                 let mut at = vec![0u16; sources.len()];
@@ -673,7 +698,7 @@ impl<'a> StateModel<'a> {
                     loop {
                         if k == 0 {
                             return factor(&domains, &rows, &|d, values| {
-                                self.stored_in(None, sources[d], values)
+                                self.stored_in(card, sources[d], values)
                             });
                         }
                         k -= 1;
@@ -827,8 +852,8 @@ impl<'a> StateModel<'a> {
         match read.source {
             Source::Fixed(_) => Vec::new(),
             Source::Stored(id) => vec![id],
-            Source::Computed(Formula::Table { sources, .. }) => {
-                sources.iter().map(|&n| self.id(None, n)).collect()
+            Source::Computed(Formula::Table { sources, card, .. }) => {
+                sources.iter().map(|&n| self.id(card, n)).collect()
             }
             Source::Computed(Formula::Bit { source, .. }) => vec![self.id(None, source)],
             Source::Computed(Formula::Equals { sources, .. }) => {
@@ -857,8 +882,12 @@ impl StateModel<'_> {
         match read.source {
             Source::Fixed(v) => Some(v),
             Source::Stored(id) => Some(value(id)),
-            Source::Computed(Formula::Table { sources, eval }) => {
-                let values: Vec<u16> = sources.iter().map(|&n| value(self.id(None, n))).collect();
+            Source::Computed(Formula::Table {
+                sources,
+                eval,
+                card,
+            }) => {
+                let values: Vec<u16> = sources.iter().map(|&n| value(self.id(card, n))).collect();
                 Some(eval(&values))
             }
             Source::Computed(Formula::Bit { source, mask }) => {
