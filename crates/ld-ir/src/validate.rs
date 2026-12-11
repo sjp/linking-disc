@@ -223,6 +223,20 @@ pub enum Problem {
         values: u16,
     },
 
+    /// A flip of bits names a variable whose number of values is not a power of two,
+    /// or its mask is zero or has bits at or above the number of values.
+    #[error("{place} flips bits {mask:#x} of {variable}, which has {values} values")]
+    BadFlip {
+        /// Where.
+        place: Place,
+        /// The variable.
+        variable: VariableId,
+        /// The mask.
+        mask: u16,
+        /// The variable's number of values.
+        values: u16,
+    },
+
     /// A toggle names a variable that does not have exactly two values.
     #[error("{place} toggles {variable}, which has {values} values, not 2")]
     NotBinary {
@@ -723,6 +737,18 @@ impl Checker<'_> {
                         self.problems.push(Problem::NotBinary {
                             place,
                             variable,
+                            values,
+                        });
+                    }
+                }
+                Effect::FlipBits { variable, mask } => {
+                    if let Some(values) = self.values(place, variable)
+                        && (!values.is_power_of_two() || mask == 0 || mask >= values)
+                    {
+                        self.problems.push(Problem::BadFlip {
+                            place,
+                            variable,
+                            mask,
                             values,
                         });
                     }

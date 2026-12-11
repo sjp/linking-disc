@@ -184,6 +184,14 @@ pub enum Effect {
         /// The variable.
         variable: VariableId,
     },
+    /// Flip the bits of `mask` in the value of a variable that holds a set of flags as
+    /// bits, whose number of values is a power of two.
+    FlipBits {
+        /// The variable.
+        variable: VariableId,
+        /// The bits flipped: not zero, and below the number of values.
+        mask: u16,
+    },
     /// Add a constant, from 1 to one less than the number of values.
     Add {
         /// The variable.
@@ -210,6 +218,7 @@ impl Effect {
         match *self {
             Effect::Set { variable, .. }
             | Effect::Toggle { variable }
+            | Effect::FlipBits { variable, .. }
             | Effect::Add { variable, .. }
             | Effect::Subtract { variable, .. } => variable,
         }
@@ -222,6 +231,7 @@ impl Effect {
         let next = match *self {
             Effect::Set { value, .. } => u32::from(value),
             Effect::Toggle { .. } => current ^ 1,
+            Effect::FlipBits { mask, .. } => current ^ u32::from(mask),
             Effect::Add { amount, at_end, .. } => {
                 let sum = current + u32::from(amount);
                 match at_end {
@@ -285,6 +295,12 @@ mod tests {
         );
         assert_eq!(Effect::Toggle { variable: V }.apply(0, 2), 1);
         assert_eq!(Effect::Toggle { variable: V }.apply(1, 2), 0);
+        let flip = Effect::FlipBits {
+            variable: V,
+            mask: 0b1010,
+        };
+        assert_eq!(flip.apply(0b0110, 16), 0b1100);
+        assert_eq!(flip.apply(0b1100, 16), 0b0110);
         assert_eq!(step(true, 1, AtEnd::Wrap).apply(9, 10), 0);
         assert_eq!(step(true, 3, AtEnd::Wrap).apply(8, 10), 1);
         assert_eq!(step(true, 3, AtEnd::Clamp).apply(8, 10), 9);

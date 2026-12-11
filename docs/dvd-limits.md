@@ -115,8 +115,8 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   scene's own look-picking chain (or its one menu). `MenuButton::before` holds all but
   the final jump, `MenuButton::command`. A comparison reads the variable's field in its
   register: the register itself if nothing else is in it, or the field's bits
-  isolated into `g1`, compared with the constant moved to the field's place. A `set`
-  or `toggle` is the field's helper; `add` and `subtract` read the field into `g1`,
+  isolated into `g1`, compared with the constant moved to the field's place. A `set`,
+  `toggle` or `flip_bits` is the field's helper; `add` and `subtract` read the field into `g1`,
   step it there (adding the amount or the number of values less the amount, then
   taking off the number of values if it is reached; or stopping at the end with a
   comparison first), and write it back. A variable stepped so must have at most 32,768
@@ -499,6 +499,7 @@ for:
 | `isolate`: the field's bits in place, others 0, for comparing with `value << offset` | `mov`, `and` (2) | no `and` if no other field lies outside this one |
 | `set` to a constant | `and`, `or` (2) | one when the constant is 0 or all ones, or a `mov` when no other variable that can hold a value at the same time is in the register |
 | `toggle` between 0 and 1 | `xor` (1) | |
+| `flip` some of its bits, for a variable that holds a set of flags (`flip_bits`) | `xor` (1) | |
 | `write` the value in another register (which is lost) | `and`, `mul`, `or` (3) | no `mul` at bit 0; `mov` (and `mul`) when no other variable holds a value at the same time |
 
 Shifts are multiplications and divisions by powers of two. Players stop `add`, `sub`

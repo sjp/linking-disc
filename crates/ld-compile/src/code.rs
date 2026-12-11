@@ -274,6 +274,7 @@ impl Code<'_> {
         match *effect {
             Effect::Set { value, .. } => Ok(sets(f.set(value)).collect()),
             Effect::Toggle { .. } => Ok(sets(f.toggle()).collect()),
+            Effect::FlipBits { mask, .. } => Ok(sets(f.flip(mask)).collect()),
             Effect::Add { amount, at_end, .. } => step(true, amount, at_end),
             Effect::Subtract { amount, at_end, .. } => step(false, amount, at_end),
         }

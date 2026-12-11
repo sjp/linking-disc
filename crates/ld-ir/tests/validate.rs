@@ -450,6 +450,26 @@ fn toggle_needs_two_values() {
 }
 
 #[test]
+fn flips_need_a_power_of_two_and_bits_in_range() {
+    let flip = |id, mask| Effect::FlipBits {
+        variable: VariableId(id),
+        mask,
+    };
+    assert_eq!(effect_problems(flip(1, 1)), []);
+    for (id, mask, values) in [(1, 0, 2), (1, 2, 2), (2, 1, 10)] {
+        assert_eq!(
+            effect_problems(flip(id, mask)),
+            [Problem::BadFlip {
+                place: AT_BUTTON,
+                variable: VariableId(id),
+                mask,
+                values,
+            }]
+        );
+    }
+}
+
+#[test]
 fn step_amounts() {
     for (amount, ok) in [(0, false), (1, true), (9, true), (10, false)] {
         for at_end in [AtEnd::Wrap, AtEnd::Clamp] {

@@ -335,7 +335,13 @@ impl Field {
     /// Flips the field between 0 and 1, for a field that holds one of them: one
     /// instruction.
     pub fn toggle(&self) -> Vec<Set> {
-        vec![Set::constant(self.gprm, SetOp::Xor, self.shift())]
+        self.flip(1)
+    }
+
+    /// Flips the bits of `mask` in the field, which must lie within it: one
+    /// instruction.
+    pub fn flip(&self, mask: u16) -> Vec<Set> {
+        vec![Set::constant(self.gprm, SetOp::Xor, mask << self.offset)]
     }
 
     /// Sets the field to the value in `from`, a number from bit 0 that must fit in the
@@ -1043,6 +1049,24 @@ mod tests {
             ..shared(4, 3)
         };
         assert_eq!(costs(&only_high), [2, 1, 1, 1, 2]);
+    }
+
+    #[test]
+    fn a_flip_changes_only_its_bits_of_the_field() {
+        let f = Field {
+            gprm: 5,
+            offset: 4,
+            width: 8,
+            exclusive: false,
+            alone: false,
+        };
+        let mut g = [0; 16];
+        g[5] = 0xF00F | 0b1010_0101 << 4;
+        for set in f.flip(0b0110_0001) {
+            set.apply(&mut g);
+        }
+        assert_eq!(g[5], 0xF00F | 0b1100_0100 << 4);
+        assert_eq!(f.value(&g), 0b1100_0100);
     }
 
     #[test]
