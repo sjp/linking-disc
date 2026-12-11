@@ -327,6 +327,8 @@ struct ImageInfo {
 
 struct Lowerer<'a, R> {
     stack: &'a Stack,
+    /// The stack as its archive gives it, before the redesigns add cards and hotspots.
+    original: &'a Stack,
     /// The archives of the ages on the disc, which links may go to.
     ages: &'a [&'a str],
     archive: &'a mut Archive<R>,
@@ -887,6 +889,35 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         self.guard(card, variable, set)
     }
 
+    /// The hotspots of `card` that no player can use ([`covered`]), judged on the card
+    /// as the archive gives it, or for a copy that a redesign adds (its ID the card's
+    /// times ten and more) on the card it copies: those the card keeps as they are,
+    /// under a hotspot it also keeps.
+    fn covered(&self, card: &Card) -> BTreeSet<u16> {
+        let base = self
+            .original
+            .cards
+            .get(&card.id)
+            .or_else(|| self.original.cards.get(&(card.id / 10)));
+        let Some(base) = base else {
+            return BTreeSet::new();
+        };
+        let kept = |index: u16| {
+            fn find(c: &Card, index: u16) -> Option<&ld_mohawk::Hotspot> {
+                c.hotspots
+                    .iter()
+                    .find(|h| h.index() == index)
+                    .map(|h| &h.record)
+            }
+            find(base, index).is_some_and(|r| find(card, index) == Some(r))
+        };
+        covered(&self.stack.name, base)
+            .into_iter()
+            .filter(|&(hotspot, under)| kept(hotspot) && kept(under))
+            .map(|(hotspot, _)| hotspot)
+            .collect()
+    }
+
     /// The buttons of a control (kinds 10–12) or a hover area (13) that the lowering
     /// carries to the disc.
     fn control_buttons(
@@ -999,6 +1030,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             Some(exit) => self.exit_cases(card, &exit.entries),
             None => Vec::new(),
         };
+        let covered = self.covered(card);
         for hotspot in &card.hotspots {
             let record = &hotspot.record;
             if record.flags & ZIP_MODE != 0 {
@@ -1008,6 +1040,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let Ok(action) = &hotspot.action else {
                 continue;
             };
+            if covered.contains(&hotspot.index()) {
+                continue;
+            }
             // A control that runs another hotspot's script, which the player cannot
             // click, has that hotspot's buttons, on the control.
             let operated = self.operated(card, record.kind, action);
@@ -1305,6 +1340,80 @@ fn slider_place(
         knob,
         at,
     })
+}
+
+/// The hotspots of `card` that the data enables, with an area, that lie wholly under an
+/// earlier one that is always enabled, each with the first such: the engine finds the
+/// earlier one first wherever the player clicks, so no player can use them. A hotspot
+/// is always enabled if the data enables it, outside zip mode, and nothing on the card
+/// turns it off: no script names it to enable, disable or flip, no `INIT` handler takes
+/// it as its target, and the disc does not tie it to a variable. Hotspots that an
+/// `INIT` handler or a redesign gives buttons of their own are kept.
+fn covered(stack: &str, card: &Card) -> Vec<(u16, u16)> {
+    let mut switched = BTreeSet::new();
+    let scripts = card.hotspots.iter().flat_map(|h| {
+        let entries = h
+            .action
+            .iter()
+            .flat_map(|a| a.scripts())
+            .flat_map(|s| &s.entries);
+        entries.map(|e| (Some(h.index()), e))
+    });
+    let card_scripts = card.init.iter().chain(&card.exit).flat_map(|s| &s.entries);
+    for (owner, entry) in scripts.chain(card_scripts.map(|e| (None, e))) {
+        match entry.opcode {
+            Opcode::EnableHotspots | Opcode::DisableHotspots | Opcode::ToggleHotspots => {
+                let count = usize::from(entry.args.first().copied().unwrap_or(0));
+                for &t in entry.args.iter().skip(1).take(count) {
+                    switched.extend(if t == THIS_HOTSPOT { owner } else { Some(t) });
+                }
+            }
+            Opcode::Handler(_) => switched.extend(entry.target),
+            _ => {}
+        }
+    }
+    let tied = ENABLED_WITH
+        .iter()
+        .map(|e| (e.0, e.1, e.2))
+        .chain(OPENED.iter().copied())
+        .filter(|e| e.0 == stack && e.1 == card.id)
+        .map(|e| e.2);
+    switched.extend(tied);
+    let always = |h: &crate::Hotspot| {
+        h.record.flags & ENABLED != 0
+            && h.record.flags & ZIP_MODE == 0
+            && !switched.contains(&h.index())
+    };
+    let within = |inner: ld_mohawk::Rect, outer: ld_mohawk::Rect| {
+        outer.left <= inner.left
+            && outer.top <= inner.top
+            && outer.right >= inner.right
+            && outer.bottom >= inner.bottom
+    };
+    let targets: BTreeSet<u16> = card
+        .init
+        .iter()
+        .flat_map(|s| &s.entries)
+        .filter_map(|e| e.target)
+        .collect();
+    let candidate = |h: &crate::Hotspot| {
+        let r = h.record.rect;
+        h.record.flags & ENABLED != 0
+            && r.right > r.left
+            && r.bottom > r.top
+            && !targets.contains(&h.index())
+            && hotspot_buttons(stack, card.id, h.index()).is_none()
+    };
+    let hotspots = &card.hotspots;
+    (0..hotspots.len())
+        .filter(|&j| candidate(&hotspots[j]))
+        .filter_map(|j| {
+            let under = hotspots[..j]
+                .iter()
+                .find(|h| always(h) && within(hotspots[j].record.rect, h.record.rect))?;
+            Some((hotspots[j].index(), under.index()))
+        })
+        .collect()
 }
 
 /// A dimension over which a card's looks are tried: one read, or one stored value that
@@ -1811,6 +1920,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     archive: &mut Archive<R>,
     ages: &[&str],
 ) -> Result<Lowering, Error> {
+    let original = stack;
     let with_close_ups = safe::with_close_ups(stack);
     let stack = with_close_ups.as_ref().unwrap_or(stack);
     let with_wheels = code_lock::with_close_ups(stack);
@@ -1831,6 +1941,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let stack = with_grid.as_ref().unwrap_or(stack);
     let mut lowerer = Lowerer {
         stack,
+        original,
         ages,
         archive,
         model: StateModel::new(stack),

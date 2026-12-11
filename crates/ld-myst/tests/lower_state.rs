@@ -57,14 +57,15 @@ fn view(image: CardBuilder, id: u16) -> Vec<u8> {
     image.references(id, 0, 0, 0).build()
 }
 
-/// Six cards, read as Myst Island:
+/// Seven cards, read as Myst Island:
 ///
 /// - 1, the start, shows image 101 or 102 by the ship, and draws the lower part of
 ///   image 103 over itself when the cabin's marker switch is on. It goes to 2, to 3 or
 ///   4 by the bridge, to 5 by a zip-mode hotspot, and flips the marker switch.
 /// - 2 and 3 zoom into 6, which zooms back out. 3 also has a door to 4, opened by a
 ///   hotspot that sets the door's variable.
-/// - 4 goes back to 1; 5 is behind zip mode only.
+/// - 4 goes back to 1, and has a way to 7 wholly under that, which no player can
+///   click; 5 is behind zip mode only.
 fn archive() -> Archive<Bytes<Vec<u8>>> {
     let bridge = SwitchPayload::new(BRIDGE)
         .sub(5, &script(&[(CHANGE_CARD, 0, &[3, 0])]))
@@ -140,6 +141,14 @@ fn archive() -> Archive<Bytes<Vec<u8>>> {
     archive = card(
         archive,
         4,
+        CardBuilder::new().image(101),
+        HotspotListBuilder::new()
+            .go_to(3, [0, 0, 8, 6], 1)
+            .go_to(3, [2, 2, 4, 4], 7),
+    );
+    archive = card(
+        archive,
+        7,
         CardBuilder::new().image(101),
         HotspotListBuilder::new().go_to(3, [0, 0, 8, 6], 1),
     );
@@ -263,6 +272,13 @@ fn image_lists_are_composited_and_named_by_their_inputs() {
         }
     }
     assert_eq!(lowering.stills.len(), 4);
+}
+
+#[test]
+fn a_hotspot_wholly_under_an_earlier_one_gives_no_button() {
+    let lowering = lower();
+    assert!(lowering.disc.scene(SceneId(4)).is_some());
+    assert!(lowering.disc.scene(SceneId(7)).is_none());
 }
 
 #[test]
