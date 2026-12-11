@@ -385,9 +385,11 @@ pub struct Options {
     /// Parts of the game explored apart, each with its frame: see [`Region`]. None by
     /// default.
     pub regions: Vec<Region>,
-    /// The frame of the disc's own screens shown from a scene outside every region:
-    /// the register bits they leave alone but for going back to the game. None by
-    /// default.
+    /// The frame of the disc's own screens: the register bits they leave alone but for
+    /// going back to the game. Shown from a scene outside every region, they are
+    /// explored once for every value of the frame; shown from a region whose frame
+    /// this holds, as a way through them and back that is a move of the region (see
+    /// [`Region`]). None by default.
     pub screen_frame: Bits,
     /// Whether states are told apart by menu rather than by the button selected: a
     /// state stands for every state of its menu with the same registers and a button
@@ -440,8 +442,15 @@ pub struct Area {
 /// every frame, as if every frame had been explored. A way out whose result does not
 /// depend on the frame is followed once.
 ///
-/// The disc's own screens belong to the region of the scene play was last in, as the
-/// scene register says.
+/// The disc's own screens shown from the region (play was last in one of its scenes,
+/// as the scene register says) belong to it, unless their frame
+/// ([`Options::screen_frame`]) holds the region's. Then they are explored apart, once
+/// for each value of what they read (the scene register and the save code's state,
+/// say), not once for every state of the region: a key press that shows them from a
+/// region state is followed through each of their ways out, replayed with that state's
+/// frame bits; each that leads back into the region keeping its frame, as the machine
+/// follows it bit by bit, makes the way there and back a move of the region. If one
+/// does not, the key press is a way out of the region.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
     /// The scenes.
@@ -848,6 +857,36 @@ enum Parent {
         button: u32,
         key: Key,
     },
+    /// Node `from`'s state, in a region, through the disc's own screens and back, as
+    /// the `call`th [`Call`] says.
+    Call { from: usize, call: u32 },
+}
+
+/// A way through the disc's own screens from a region state and back: `key` pressed
+/// with button `button` selected shows a screen whose entry has the same key as node
+/// `via`; from it, the keys that lead within the screens from `via` to node `exit`,
+/// then `back_key` with `back_button` selected leads back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Call {
+    button: u32,
+    key: Key,
+    via: usize,
+    exit: usize,
+    back_button: u32,
+    back_key: Key,
+}
+
+/// No [`Call`]: for an [`Edge`] that is one key press.
+const NO_CALL: u32 = u32::MAX;
+
+/// A move within a region, from one of its states to another: `key` pressed with
+/// button `button` selected, or the `call`th [`Call`], leads to node `to`.
+#[derive(Clone, Copy, Debug)]
+struct Edge {
+    to: usize,
+    button: u32,
+    call: u32,
+    key: Key,
 }
 
 /// A state the exploration visited.
@@ -869,9 +908,10 @@ struct Explored {
     entered: BTreeSet<MenuRef>,
     /// The menus on which some button leads to another menu.
     way_out: BTreeSet<MenuRef>,
-    /// The moves within each region from each of its states: the button selected, the
-    /// key and the state it leads to.
-    edges: BTreeMap<usize, Vec<(u32, Key, usize)>>,
+    /// The moves within each region from each of its states.
+    edges: BTreeMap<usize, Vec<Edge>>,
+    /// The ways through the screens and back that some moves take.
+    calls: Vec<Call>,
     /// Whether the exploration explored menu by menu, so that paths need the arrow
     /// keys that select each button.
     by_menu: bool,
@@ -904,6 +944,11 @@ impl Explored {
                     replayed = true;
                     node = entry;
                 }
+                Parent::Call { from, call } => {
+                    steps.extend(self.call_steps(call).into_iter().rev());
+                    replayed = true;
+                    node = from;
+                }
             }
         }
         steps.reverse();
@@ -919,21 +964,36 @@ impl Explored {
             if n == to {
                 break;
             }
-            for &(button, key, next) in self.edges.get(&n).into_iter().flatten() {
-                if let std::collections::btree_map::Entry::Vacant(e) = back.entry(next) {
-                    e.insert(Some((n, button, key)));
-                    queue.push_back(next);
+            for &edge in self.edges.get(&n).into_iter().flatten() {
+                if let std::collections::btree_map::Entry::Vacant(e) = back.entry(edge.to) {
+                    e.insert(Some((n, edge)));
+                    queue.push_back(edge.to);
                 }
             }
         }
         let mut moves = Vec::new();
         let mut n = to;
-        while let Some(&Some((from, button, key))) = back.get(&n) {
-            moves.push((button, key));
+        while let Some(&Some((from, edge))) = back.get(&n) {
+            if edge.call == NO_CALL {
+                moves.push((edge.button, edge.key));
+            } else {
+                // Backwards, as the moves are put in order at the end.
+                moves.extend(self.call_steps(edge.call).into_iter().rev());
+            }
             n = from;
         }
         moves.reverse();
         moves
+    }
+
+    /// The buttons selected and keys pressed of the `call`th [`Call`], first pressed
+    /// first.
+    fn call_steps(&self, call: u32) -> Vec<(u32, Key)> {
+        let call = self.calls[call as usize];
+        let mut steps = vec![(call.button, call.key)];
+        steps.extend(self.within(call.via, call.exit));
+        steps.push((call.back_button, call.back_key));
+        steps
     }
 
     /// The keys that first reach node `node` from first play, and the state they lead
@@ -1002,7 +1062,7 @@ const NO_BITS: Bits = [0; GPRMS as usize];
 #[derive(Clone, Copy, Debug)]
 struct Context {
     /// The region, as its index in [`Options::regions`], or one past the last for the
-    /// disc's own screens shown from a scene outside every region.
+    /// disc's own screens explored apart from the regions.
     region: Option<usize>,
     /// The region's frame; none outside a region.
     frame: Bits,
@@ -1131,7 +1191,11 @@ struct Explorer<'a, 'o> {
     /// may not take alike.
     entries: HashMap<(usize, State), usize>,
     /// The moves within its region from each region state.
-    edges: BTreeMap<usize, Vec<(u32, Key, usize)>>,
+    edges: BTreeMap<usize, Vec<Edge>>,
+    /// The ways through the screens and back that some moves take, and the number of
+    /// each.
+    calls: Vec<Call>,
+    call_numbers: HashMap<Call, u32>,
     /// The ways out of its region from each region state: the button selected, the
     /// key, the jump it makes first and the areas whose bits it depends on.
     exits: HashMap<usize, Vec<WayOut>>,
@@ -1243,6 +1307,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
             region_nodes: Default::default(),
             entries: Default::default(),
             edges: BTreeMap::new(),
+            calls: Vec::new(),
+            call_numbers: Default::default(),
             exits: Default::default(),
             replays: Default::default(),
             pairs: Default::default(),
@@ -1275,7 +1341,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
         explorer
     }
 
-    /// The region of the screens shown from a scene outside every region.
+    /// The region of the screens explored apart from the regions: those shown from a
+    /// scene outside every region, or from a region whose frame theirs holds.
     fn screen_region(&self) -> usize {
         self.options.regions.len()
     }
@@ -1318,6 +1385,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
             .unwrap_or(0);
         let ours = self.bits_of(areas);
         let (region, frame) = match home.and_then(|s| self.region_of_scene.get(&s)) {
+            // The screens shown from a region whose frame they keep too are a frame of
+            // their own, entered from the region's states as calls.
+            Some(&r) if screen && self.calls(r) => {
+                (Some(self.screen_region()), self.options.screen_frame)
+            }
             Some(&r) => (Some(r), self.options.regions[r].frame),
             // The screens shown from an area tell states apart by its bits.
             None if screen && self.options.screen_frame != NO_BITS => (
@@ -1338,6 +1410,15 @@ impl<'a, 'o> Explorer<'a, 'o> {
             free,
             areas,
         }
+    }
+
+    /// Whether the disc's own screens shown from region `region` are explored apart
+    /// from it: when their frame holds the region's, so that going through them and
+    /// back keeps the region's frame as the region's moves do.
+    fn calls(&self, region: usize) -> bool {
+        let frame = &self.options.regions[region].frame;
+        let screens = &self.options.screen_frame;
+        *screens != NO_BITS && (0..GPRMS as usize).all(|g| frame[g] & !screens[g] == 0)
     }
 
     /// The bits of the areas `areas`.
@@ -1797,12 +1878,34 @@ impl<'a, 'o> Explorer<'a, 'o> {
             let keypad = self.options.keypad_once && self.typing.contains_key(&state.menu);
             let mut edges = Vec::new();
             let mut exits = Vec::new();
+            let mut jumps = BTreeSet::new();
             for (button, key) in self.moves(&state) {
                 let Some((next, to, taint, entered)) =
                     self.press(State { button, ..state }, key, &here)
                 else {
                     continue;
                 };
+                if region != self.screen_region()
+                    && to.region == Some(self.screen_region())
+                    && taint.keeps(&frame)
+                {
+                    let call = (n, button, key);
+                    let (more, new, back) = self.call(region, call, next, &to, &frame, &mut jumps);
+                    queue.extend(new);
+                    if self.bounded {
+                        return;
+                    }
+                    if back {
+                        // One way to each state is enough for the paths.
+                        for edge in more {
+                            if edges.iter().all(|e: &Edge| e.to != edge.to) {
+                                edges.push(edge);
+                            }
+                        }
+                        continue;
+                    }
+                    // Otherwise taken as a way out of the region.
+                }
                 // A keypad explored once is left once, whatever the state it was entered
                 // in: its moves stay on the keypads.
                 let leaves_keypad = keypad && !self.typing.contains_key(&next.menu);
@@ -1826,7 +1929,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
                             t
                         }
                     };
-                    edges.push((button, key, target));
+                    edges.push(Edge {
+                        to: target,
+                        button,
+                        call: NO_CALL,
+                        key,
+                    });
                     continue;
                 }
                 // A keypad explored once leaves it once, whatever the frame.
@@ -1866,6 +1974,111 @@ impl<'a, 'o> Explorer<'a, 'o> {
         }
     }
 
+    /// Follows `call`, a key press (the node, the button selected and the key) in region
+    /// `region` that shows the disc's own screens at `next`, in context `to`: the screens
+    /// are explored once for each entry key, without their frame (which holds the
+    /// region's, `frame`), and their ways out are replayed with the frame of `next`.
+    /// Each that leads back into the region keeping its frame, as the machine follows
+    /// it bit by bit, is a move of the region, and so is the call: the moves, the
+    /// region nodes first met, to explore, and whether every way out leads back so
+    /// (otherwise, or at the bound, the call is a way out of the region). `jumps` are
+    /// those the ways out replayed for other calls from the same node made, which lead
+    /// to the same states.
+    fn call(
+        &mut self,
+        region: usize,
+        call: (usize, u32, Key),
+        next: State,
+        to: &Context,
+        frame: &Bits,
+        jumps: &mut BTreeSet<Jump>,
+    ) -> (Vec<Edge>, Vec<usize>, bool) {
+        let (from, button, key) = call;
+        let screens = self.screen_region();
+        let entry_key = self.entry_key(next, to);
+        let mut edges = Vec::new();
+        let mut new = Vec::new();
+        let via = match self.entries.get(&(screens, entry_key)) {
+            Some(&via) => via,
+            None => {
+                let Some(via) = self.push(next, Parent::Press { from, button, key }) else {
+                    return (edges, new, false);
+                };
+                self.entries.insert((screens, entry_key), via);
+                let key = self.key(next, to);
+                self.region_nodes.entry((screens, key)).or_insert(via);
+                self.explore_region(screens, via, to);
+                if self.bounded {
+                    return (edges, new, false);
+                }
+                via
+            }
+        };
+        let replays = self.replays_from(via);
+        let screen_frame = Self::frame(&next, to);
+        for &(exit, back_button, back_key, jump, _) in replays.iter() {
+            if let Some(jump) = jump
+                && !jumps.insert(jump)
+            {
+                continue;
+            }
+            let mut back = self.nodes[exit].state;
+            back.button = back_button;
+            for (g, value) in back.registers.gprms.iter_mut().enumerate() {
+                *value = *value & !to.frame[g] | screen_frame[g];
+            }
+            let mut taint = Taint::new(frame, &NO_BITS);
+            let notes = &mut self.notes;
+            let result = self
+                .vm
+                .press_tainted(back, back_key, &mut |n| notes.note(n), &mut taint);
+            let Ok(result) = result else {
+                // Reported where the screens' exploration meets it.
+                continue;
+            };
+            let here = self.context(&result);
+            if here.region != Some(region) || !taint.keeps(frame) {
+                return (edges, new, false);
+            }
+            let result_key = self.key(result, &here);
+            let call = Call {
+                button,
+                key,
+                via,
+                exit,
+                back_button,
+                back_key,
+            };
+            let call = match self.call_numbers.get(&call) {
+                Some(&number) => number,
+                None => {
+                    let number = u32::try_from(self.calls.len()).expect("fewer calls than 2^32");
+                    self.calls.push(call);
+                    self.call_numbers.insert(call, number);
+                    number
+                }
+            };
+            let target = match self.region_nodes.get(&(region, result_key)) {
+                Some(&t) => t,
+                None => {
+                    let Some(t) = self.push(result, Parent::Call { from, call }) else {
+                        return (edges, new, false);
+                    };
+                    self.region_nodes.insert((region, result_key), t);
+                    new.push(t);
+                    t
+                }
+            };
+            edges.push(Edge {
+                to: target,
+                button,
+                call,
+                key,
+            });
+        }
+        (edges, new, true)
+    }
+
     /// The ways out to replay for an entry that first reaches region node `via`:
     /// those of every node its region's moves lead to from there.
     fn replays_from(&mut self, via: usize) -> Rc<Vec<Replay>> {
@@ -1882,9 +2095,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     replays.push((n, button, key, jump, entered));
                 }
             }
-            for &(_, _, next) in self.edges.get(&n).into_iter().flatten() {
-                if seen.insert(next) {
-                    queue.push_back(next);
+            for edge in self.edges.get(&n).into_iter().flatten() {
+                if seen.insert(edge.to) {
+                    queue.push_back(edge.to);
                 }
             }
         }
@@ -1974,6 +2187,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             entered: self.notes.entered,
             way_out: self.notes.way_out,
             edges: self.edges,
+            calls: self.calls,
             by_menu: self.options.by_menu,
             failed_areas: self.failed_areas,
         };

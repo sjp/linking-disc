@@ -81,9 +81,9 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 /// - each checkpoint region whose scenes use no game-long variable but those kept in
 ///   save codes (an age that resets its own state on entry, say) is a [`Region`] whose
 ///   frame is every other game-long variable;
-/// - the disc's own screens shown outside those regions read only the variables a
-///   save code keeps and the pages': the rest is their frame
-///   ([`Options::screen_frame`]);
+/// - the disc's own screens read only the variables a save code keeps and the
+///   pages': the rest is their frame ([`Options::screen_frame`]), within the regions
+///   too;
 /// - the variables kept in save codes or read by the pages screen are *shared*, and so
 ///   are the game-long variables a scene uses with one of them. The other game-long
 ///   variables used together, in one scene or through a chain of scenes that each use

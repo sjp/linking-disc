@@ -609,9 +609,15 @@ sets them from where the disc keeps its variables:
   such variables, with every game-long variable they do not use as their frame: the
   book is explored once for its pages, not once for every state of the island it is
   opened in;
-- **the screens' frame** (`Options::screen_frame`): the code and pages screens,
-  shown from outside every region, read only the variables a save code keeps and the
-  pages'. The other bits are their frame, as for a region;
+- **the screens' frame** (`Options::screen_frame`): the disc's own screens (title,
+  pause, pages, code screens, keypads) read only the variables a save code keeps and
+  the pages', and the scene register. The other bits are their frame, as for a region.
+  Shown from a region (an age), they are explored apart from it too, once for each
+  value of what they read rather than once for every state of the age: Title or Menu
+  pressed in a state of the age is followed through the screens' ways out, replayed
+  with that state's frame, and each that comes back into the age keeping the age's
+  frame, followed bit by bit, makes the way there and back a move of the age (if one
+  does not, the key press is a way out of the age, replayed as the others are);
 - **areas** (`Options::areas`): the game-long variables that only some scenes outside
   every region use, and that neither save codes nor the pages screen keep: a puzzle of
   Myst Island, say, whose dial only its own scenes read and turn. The variables are put

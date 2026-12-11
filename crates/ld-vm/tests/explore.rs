@@ -6,7 +6,8 @@
 //! Two puzzles of the island add their states to each other's rather than multiply
 //! them, and so do a book whose page only its own scene keeps and a puzzle that shows
 //! a switch read with the rest of the island; a puzzle that play cannot set back from
-//! within its own scenes is found.
+//! within its own scenes is found. The disc's own screens shown in the age are explored
+//! once for what they read, not once for every state of the age.
 
 use std::collections::BTreeSet;
 
@@ -605,4 +606,51 @@ fn a_book_and_a_puzzle_showing_a_shared_switch_add_their_states() {
     );
     // The exploration of every state multiplies them.
     assert!(both_every > puzzle_every + book_every);
+}
+
+/// [`game`] with the age's lever a dial of `values` positions, which its button turns
+/// on by one and its scene shows.
+fn game_with_age_dial(values: u16) -> Disc {
+    let mut disc = game();
+    let arrival = &mut disc.scenes[2];
+    arrival.buttons[0].action.effects = vec![Effect::Add {
+        variable: LEVER,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    arrival.variants = (1..values)
+        .map(|v| variant(Condition::equals(LEVER, v), 140 + v as u8))
+        .collect();
+    let lever = disc.variables.iter_mut().find(|v| v.id == LEVER).unwrap();
+    lever.values = values;
+    disc
+}
+
+#[test]
+fn the_screens_shown_in_an_age_are_explored_once_for_its_state() {
+    let limits = Limits::NATIVE;
+    let states = |values: u16| {
+        let disc = game_with_age_dial(values);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        (parts.states, every.states)
+    };
+    let (few, few_every) = states(4);
+    let (many, many_every) = states(8);
+    println!("taken apart: {few}, {many}; every state: {few_every}, {many_every}");
+    // Each position adds the states of the age's two scenes, not of the screens shown
+    // from them, which are explored once for what they read.
+    assert!(many - few <= 2 * 4, "{few} then {many} states");
 }
