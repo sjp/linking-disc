@@ -762,3 +762,96 @@ fn the_age_puzzles_add_their_states() {
     // taken or not, not of the age's other scenes.
     assert!(many - few <= 2 * 2 * 4, "{few} then {many} states");
 }
+
+/// The two controls of a panel, which play resets on entering the panel.
+const CONTROL_A: VariableId = VariableId(10);
+const CONTROL_B: VariableId = VariableId(11);
+
+/// [`game`] with a panel off scene 100: its card, scene 600, which shows the controls
+/// at rest, and a close-up of each of its two controls, scenes 601 and 602, where a
+/// button turns the control on by one, going round, and the scene shows it. Each
+/// control has `values` positions, kept in the three scenes.
+fn game_with_panel(values: u16) -> Disc {
+    let mut disc = game();
+    disc.scenes[0]
+        .buttons
+        .push(button(3, Vec::new(), Some(600), None));
+    disc.scenes.push(scene(
+        600,
+        vec![
+            button(0, Vec::new(), Some(100), None),
+            button(1, Vec::new(), Some(601), None),
+            button(2, Vec::new(), Some(602), None),
+        ],
+        Vec::new(),
+    ));
+    for (id, control, n) in [(601, CONTROL_A, 180), (602, CONTROL_B, 200)] {
+        let turn = vec![Effect::Add {
+            variable: control,
+            amount: 1,
+            at_end: AtEnd::Wrap,
+        }];
+        disc.scenes.push(scene(
+            id,
+            vec![
+                button(0, turn, None, None),
+                button(1, Vec::new(), Some(600), None),
+            ],
+            (1..values)
+                .map(|v| variant(Condition::equals(control, v), n + v as u8))
+                .collect(),
+        ));
+    }
+    let panel: Vec<SceneId> = [600, 601, 602].map(SceneId).to_vec();
+    for control in [CONTROL_A, CONTROL_B] {
+        disc.variables.push(Variable {
+            id: control,
+            values,
+            initial: 0,
+            life: Life::Local(panel.clone()),
+        });
+    }
+    disc.checkpoints.as_mut().unwrap().regions[0]
+        .scenes
+        .extend(panel);
+    disc
+}
+
+#[test]
+fn the_controls_of_a_panel_add_their_states() {
+    let limits = Limits::NATIVE;
+    let states = |values: u16| {
+        let disc = game_with_panel(values);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        // Each control is an area of its close-up.
+        for close_up in [601, 602] {
+            assert!(
+                split
+                    .areas
+                    .iter()
+                    .any(|a| a.scenes == BTreeSet::from([SceneId(close_up)]))
+            );
+        }
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        (parts.states, every.states)
+    };
+    let (few, few_every) = states(4);
+    let (many, many_every) = states(8);
+    println!("taken apart: {few}, {many}; every state: {few_every}, {many_every}");
+    // Each position adds a state on its control's close-up, with the age's page taken
+    // or not, rather than one on every scene of the panel for each position of the
+    // other control.
+    assert!(many - few <= 2 * 2 * 4, "{few} then {many} states");
+}

@@ -636,11 +636,14 @@ sets them from where the disc keeps its variables:
   explored; otherwise it is a `dead_read` finding. This holds when play within the
   area can give its bits each value they leave it with and come back to where it
   entered, as a puzzle that can be set to any position from its own scenes;
-- **areas within an age**: an age's own variables (reset on entering it), that only
-  some of its scenes use, are put in groups in the same way, and each group is an area
-  of the scenes that use it, within the age's region: the age's other scenes do not
-  tell states apart by them, so each of the age's puzzles adds its states to the
-  others' rather than multiplying them. The moves of the region that enter such an
+- **areas within a region**: the variables kept only in some scenes (reset on entering
+  them: an age's own, or a panel's controls) that only some of those scenes use, all
+  within one region, are put in groups in the same way, and each group is an area of
+  the scenes that use it, within the region: the region's other scenes do not tell
+  states apart by them, so each of an age's puzzles adds its states to the others'
+  rather than multiplying them, and so does each control of a panel shown and set on
+  a close-up of its own (the sound receiver's angles, the sound lock's and the rocket's
+  sliders). The moves of the region that enter such an
   area, or depend on its bits, are pressed again at the end with each value the bits
   hold in the age outside the area, and each must be a move to a state the region's
   moves lead to from every entry into the age that leads to the state pressed in from

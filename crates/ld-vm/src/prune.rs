@@ -96,10 +96,11 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   whose page only its scene keeps, say), each group of them sharing such
 ///   variables, are a [`Region`] whose frame is every game-long variable they do not
 ///   use;
-/// - within each checkpoint region taken as a region, the variables of the age's own
-///   (local to all its scenes, so reset on entering it) that only some of its scenes
-///   use, in groups as above, are each an [`Area`] of the scenes that use them: a
-///   puzzle of the age, whose state the age's other scenes do not read;
+/// - within each of those regions, the variables kept only in some scenes (so reset
+///   on entering them) that only the region's scenes use, but not every scene they
+///   are kept in, in groups as above, are each an [`Area`] of the scenes that use
+///   them: a puzzle of an age, whose state the age's other scenes do not read, or the
+///   controls of a panel, each shown and set on a close-up of its own;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
@@ -164,8 +165,6 @@ fn split_options(
         .map(|v| v.id)
         .collect();
     let by_id: BTreeMap<SceneId, &Scene> = disc.scenes.iter().map(|s| (s.id, s)).collect();
-    // The scenes of each age taken as a region.
-    let mut ages: Vec<BTreeSet<SceneId>> = Vec::new();
     for region in disc.checkpoints.iter().flat_map(|c| &c.regions) {
         let used: BTreeSet<VariableId> = region
             .scenes
@@ -174,7 +173,6 @@ fn split_options(
             .flat_map(|s| used_in(s))
             .collect();
         if used.is_disjoint(&game_long) {
-            ages.push(region.scenes.iter().copied().collect());
             options.regions.push(Region {
                 scenes: region.scenes.iter().copied().collect(),
                 frame: bits(&mut game_long.iter().copied()),
@@ -254,8 +252,11 @@ fn split_options(
         }
     }
 
-    // Within each age, the variables of its own that only some of its scenes use.
-    for region in &ages {
+    // Within each region, the variables of its own that only some of the scenes they
+    // are kept in use.
+    let regions: Vec<BTreeSet<SceneId>> =
+        options.regions.iter().map(|r| r.scenes.clone()).collect();
+    for region in &regions {
         for (variables, scenes) in own_groups(disc, region) {
             let area = Area {
                 bits: bits(&mut variables.iter().copied()),
@@ -269,18 +270,38 @@ fn split_options(
     Ok(options)
 }
 
-/// The variables of an age's own, that play resets on entering `region` (its scenes)
-/// and keeps while it is there, that the region's scenes use, in groups: two variables
-/// a scene uses are in one group. Each group comes with the scenes that use its
-/// variables; the groups are in the order of their first variable.
+/// The variables kept only in some scenes (local to them, so reset whenever play
+/// enters them from elsewhere) that only scenes of `region` use, but not every scene
+/// they are kept in: an age's own puzzles, or a panel's controls each shown on a
+/// close-up of its own. They are in groups: two variables a scene uses are in one
+/// group. Each group comes with the scenes that use its variables; the groups are in
+/// the order of their first variable.
 fn own_groups(
     disc: &Disc,
     region: &BTreeSet<SceneId>,
 ) -> Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> {
+    let present: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
+    let mut users: BTreeMap<VariableId, BTreeSet<SceneId>> = BTreeMap::new();
+    for scene in &disc.scenes {
+        for v in used_in(scene) {
+            users.entry(v).or_default().insert(scene.id);
+        }
+    }
     let own: BTreeSet<VariableId> = disc
         .variables
         .iter()
-        .filter(|v| matches!(&v.life, Life::Local(list) if region.iter().all(|s| list.contains(s))))
+        .filter(|v| {
+            let Life::Local(list) = &v.life else {
+                return false;
+            };
+            let Some(users) = users.get(&v.id) else {
+                return false;
+            };
+            users.is_subset(region)
+                && list
+                    .iter()
+                    .any(|s| present.contains(s) && !users.contains(s))
+        })
         .map(|v| v.id)
         .collect();
     let mut groups: Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> = Vec::new();
