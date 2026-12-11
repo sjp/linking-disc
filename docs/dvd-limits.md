@@ -757,7 +757,11 @@ the hotspots wholly under an earlier one, Stoneship going from 181 scenes to 182
 measured the same way, 4.6 GB at the peak; 4.7 GB at the peak of the whole build; 8,114
 menus not reached, the check again stopping at its bound; the drawer open and the bed
 drawer are card state and the recording and the thrones' panels the ages' own, so the
-game's state still takes 146 of the 192 bits). With the clock's
+game's state still takes 146 of the 192 bits), and 9,021 with the two losing cards a
+fireplace page put in its brother's book ends the game on, each a button that shows the
+card again (about 33 to 38 s to compile and check in a release build, 4.7 GB at the
+peak of the whole build; 8,116 menus not reached, the check again stopping at its
+bound; the game's state still takes 146 of the 192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
