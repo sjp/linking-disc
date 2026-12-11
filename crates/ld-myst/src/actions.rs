@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use ld_mohawk::{Opcode, ScriptEntry};
 
+use crate::atrus;
 use crate::book::{LEFT_PAGE, RIGHT_PAGE, combination_back, combination_forward, journal_buttons};
 use crate::clock::{
     BOTTOM_GEAR, CLOCK_BUTTON, GEARS_EXIT, GEARS_INIT, HOUR, HOUR_WHEEL, LEFT_LEVER, MINUTE,
@@ -350,6 +351,10 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("stone", n) if let Some(cases) = power::handler_cases(n, entry) => cases,
         // Opening the door of a brother's room, which its card's entry shuts again.
         ("stone", 101) => vec![Case::always(vec![Write::Set(18, 1)])],
+        // D'ni: entering Atrus's room decides the ending by the page held; his hand
+        // takes the white page while he asks for it, and stands for the wait while he
+        // is away; the room's exits do nothing.
+        ("dunny", n) if let Some(cases) = atrus::handler_cases(n, entry) => cases,
         _ => return None,
     })
 }

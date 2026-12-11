@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_ir::{Comparison, Condition, Life as IrLife, SceneId, Variable as IrVariable, VariableId};
 
+use crate::atrus;
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
 use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
@@ -221,6 +222,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         // Stoneship's power and the ship's chamber light: the tunnels' pictures, a
         // brother's room's door, the battery's light and the side doors.
         ("stone", n) if let Some((_, sources, eval)) = power::formula(n) => table(sources, eval),
+        // D'ni: Atrus gone from his desk, and the Myst book on it, from the ending.
+        ("dunny", n) if let Some((_, sources, eval)) = atrus::formula(n) => table(sources, eval),
         // Mechanical's elevator door: open at one step of the elevator's rotation.
         ("mechan", 7) => table(&[ROTATION], elevator::door_open),
         // Mechanical's doorways: the big cog shows at one direction of the fortress.
