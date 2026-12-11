@@ -201,6 +201,15 @@ fn every_state(disc: &Disc) -> Options {
     }
 }
 
+/// The number of areas outside the age (whose lever is an area within it).
+fn island_areas(options: &Options) -> usize {
+    options
+        .areas
+        .iter()
+        .filter(|a| a.scenes.iter().all(|s| s.0 < 200 || s.0 >= 300))
+        .count()
+}
+
 /// The menus a report has play reach, and those it finds no play reaches.
 fn reached(report: &Report) -> (BTreeSet<MenuRef>, BTreeSet<Finding>) {
     let menus = report.paths.iter().map(|p| p.menu).collect();
@@ -407,7 +416,11 @@ fn two_puzzles_add_their_states() {
         let program = program(&disc, &limits);
         let full = every_state(&disc);
         let split = exploration_options(&disc, &limits, &full).unwrap();
-        assert_eq!(split.areas.len(), puzzles.len(), "each puzzle is an area");
+        assert_eq!(
+            island_areas(&split),
+            puzzles.len(),
+            "each puzzle is an area"
+        );
         let every = check(&program, &full);
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
@@ -461,7 +474,7 @@ fn a_puzzle_play_cannot_set_back_is_found() {
     let program = program(&disc, &limits);
     let full = every_state(&disc);
     let split = exploration_options(&disc, &limits, &full).unwrap();
-    assert_eq!(split.areas.len(), 1);
+    assert_eq!(island_areas(&split), 1);
     let report = check(&program, &split);
     assert!(
         report
@@ -567,7 +580,7 @@ fn a_book_and_a_puzzle_showing_a_shared_switch_add_their_states() {
         let full = every_state(&disc);
         let split = exploration_options(&disc, &limits, &full).unwrap();
         assert_eq!(
-            split.areas.len(),
+            island_areas(&split),
             usize::from(puzzle),
             "the puzzle is an area"
         );
@@ -653,4 +666,99 @@ fn the_screens_shown_in_an_age_are_explored_once_for_its_state() {
     // Each position adds the states of the age's two scenes, not of the screens shown
     // from them, which are explored once for what they read.
     assert!(many - few <= 2 * 4, "{few} then {many} states");
+}
+
+/// The dial of a puzzle of the age, which play resets on entering the age.
+const AGE_DIAL: VariableId = VariableId(9);
+
+/// [`game`] with a puzzle in the age off scene 200: a dial of `values` positions in
+/// scene 202, which a button turns on by one and which the scene shows, and a door in
+/// scene 203, open with the dial at its last position, which shows whether the dial is
+/// at its middle position. The dial is the age's own, as is its lever.
+fn game_with_age_puzzle(values: u16) -> Disc {
+    let mut disc = game();
+    disc.scenes[2]
+        .buttons
+        .push(button(3, Vec::new(), Some(202), None));
+    let turn = vec![Effect::Add {
+        variable: AGE_DIAL,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    disc.scenes.push(scene(
+        202,
+        vec![
+            button(0, turn, None, None),
+            button(1, Vec::new(), Some(200), None),
+            button(2, Vec::new(), Some(203), None),
+        ],
+        (1..values)
+            .map(|v| variant(Condition::equals(AGE_DIAL, v), 150 + v as u8))
+            .collect(),
+    ));
+    disc.scenes.push(scene(
+        203,
+        vec![
+            button(0, Vec::new(), Some(202), None),
+            button(
+                1,
+                Vec::new(),
+                Some(201),
+                Some(Condition::equals(AGE_DIAL, values - 1)),
+            ),
+        ],
+        vec![variant(Condition::equals(AGE_DIAL, values / 2), 170)],
+    ));
+    let age: Vec<SceneId> = [200, 201, 202, 203].map(SceneId).to_vec();
+    for v in &mut disc.variables {
+        if v.id == LEVER {
+            v.life = Life::Local(age.clone());
+        }
+    }
+    disc.variables.push(Variable {
+        id: AGE_DIAL,
+        values,
+        initial: 0,
+        life: Life::Local(age.clone()),
+    });
+    disc.checkpoints.as_mut().unwrap().regions[1].scenes = age;
+    disc
+}
+
+#[test]
+fn the_age_puzzles_add_their_states() {
+    let limits = Limits::NATIVE;
+    let states = |values: u16| {
+        let disc = game_with_age_puzzle(values);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        // The lever and the dial are areas within the age.
+        let within: Vec<BTreeSet<SceneId>> = split.areas.iter().map(|a| a.scenes.clone()).collect();
+        assert_eq!(
+            within,
+            [
+                BTreeSet::from([SceneId(200)]),
+                BTreeSet::from([SceneId(202), SceneId(203)])
+            ]
+        );
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        (parts.states, every.states)
+    };
+    let (few, few_every) = states(4);
+    let (many, many_every) = states(8);
+    println!("taken apart: {few}, {many}; every state: {few_every}, {many_every}");
+    // Each position adds the states of the dial's two scenes only, with the age's page
+    // taken or not, not of the age's other scenes.
+    assert!(many - few <= 2 * 2 * 4, "{few} then {many} states");
 }

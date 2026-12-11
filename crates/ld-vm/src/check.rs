@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[allow(
     clippy::disallowed_types,
-    reason = "the exploration's hash sets and maps are only looked up, never iterated"
+    reason = "the exploration's hash sets and maps are only looked up, or iterated into sorted lists"
 )]
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -420,6 +420,15 @@ pub struct Options {
 /// frame of every region and of the screens ([`Options::screen_frame`]), so that the
 /// regions and screens neither read nor change them: the screens shown from the
 /// area's scenes tell states apart by them.
+///
+/// Or the area's scenes lie within one region, and its bits are the region's own
+/// state (an age's puzzle, say, which play resets on entering the age), in no frame
+/// but the screens'. Then the bits tell apart neither the region's states outside
+/// the area nor the screens' entries, and the region's moves that enter the area, or
+/// depend on its bits, are pressed again at the end with each value the bits hold in
+/// the region outside the area: each must be a move to a state the region's moves
+/// lead to from every entry into the region they lead to the state pressed in from,
+/// so that the ways out of the region are replayed from there with every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
     /// The scenes.
@@ -1159,7 +1168,7 @@ impl Notes {
 /// The exploration's work in progress.
 #[allow(
     clippy::disallowed_types,
-    reason = "the hash sets and maps are only looked up, never iterated"
+    reason = "the hash sets and maps are only looked up, or iterated into sorted lists"
 )]
 struct Explorer<'a, 'o> {
     vm: Vm<'a>,
@@ -1219,8 +1228,8 @@ struct Explorer<'a, 'o> {
     bounded: bool,
     /// The bits of each area taken.
     area_bits: Vec<Bits>,
-    /// The bits of every area taken.
-    all_area_bits: Bits,
+    /// The bits of the areas outside every region.
+    outside_area_bits: Bits,
     /// The areas of each scene in some, as bits.
     areas_of_scene: HashMap<SceneId, u64>,
     /// The values each area's bits hold in the states visited outside it.
@@ -1232,6 +1241,14 @@ struct Explorer<'a, 'o> {
     entries_checked: HashSet<(State, Key, u64)>,
     /// The areas that gave a [`Finding::DeadRead`], as bits.
     failed_areas: u64,
+    /// The region each area lies in, for those within one.
+    area_regions: Vec<Option<usize>>,
+    /// The moves within a region to try again with each value of the bits of the
+    /// areas within it: the node, the button selected, the key and the areas, in the
+    /// order met.
+    region_entries: Vec<(usize, u32, Key, u64)>,
+    /// The same, for telling them apart.
+    region_entries_noted: HashSet<(usize, u32, Key, u64)>,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1264,17 +1281,24 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 _ => None,
             })
             .collect();
-        let region_of_scene = options
+        let region_of_scene: BTreeMap<SceneId, usize> = options
             .regions
             .iter()
             .enumerate()
             .filter(|(_, r)| r.frame != NO_BITS)
             .flat_map(|(i, r)| r.scenes.iter().map(move |&s| (s, i)))
             .collect();
-        let area_bits: Vec<Bits> = options.areas.iter().take(64).map(|a| a.bits).collect();
-        let all_area_bits = area_bits
+        let area_regions = options
+            .areas
             .iter()
-            .fold(NO_BITS, |all, b| std::array::from_fn(|g| all[g] | b[g]));
+            .take(64)
+            .map(|a| {
+                let mut regions = a.scenes.iter().map(|s| region_of_scene.get(s).copied());
+                let first = regions.next().flatten();
+                regions.all(|r| r == first).then_some(first).flatten()
+            })
+            .collect();
+        let area_bits: Vec<Bits> = options.areas.iter().take(64).map(|a| a.bits).collect();
         let mut areas: BTreeMap<SceneId, u64> = BTreeMap::new();
         for (i, area) in options.areas.iter().take(64).enumerate() {
             for &scene in &area.scenes {
@@ -1297,7 +1321,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             typing,
             prefixes,
             scene_of_number,
-            region_of_scene,
+            region_of_scene: region_of_scene.into_iter().collect(),
             scene_contexts: Default::default(),
             screen_contexts: Default::default(),
             reach,
@@ -1320,13 +1344,23 @@ impl<'a, 'o> Explorer<'a, 'o> {
             recall: Recall::default(),
             bounded: false,
             area_bits,
-            all_area_bits,
             areas_of_scene,
             area_values,
             entries_to_check: Vec::new(),
             entries_checked: Default::default(),
             failed_areas: 0,
+            outside_area_bits: NO_BITS,
+            area_regions,
+            region_entries: Vec::new(),
+            region_entries_noted: Default::default(),
         };
+        for (i, b) in explorer.area_bits.iter().enumerate() {
+            if explorer.area_regions[i].is_none() {
+                for g in 0..GPRMS as usize {
+                    explorer.outside_area_bits[g] |= b[g];
+                }
+            }
+        }
         let scenes: BTreeSet<SceneId> = disc.menus().map(|(_, m)| m.scene).collect();
         explorer.scene_contexts = scenes
             .into_iter()
@@ -1398,11 +1432,18 @@ impl<'a, 'o> Explorer<'a, 'o> {
             ),
             None => (None, NO_BITS),
         };
-        let free = if region.is_none() {
-            std::array::from_fn(|g| self.all_area_bits[g] & !ours[g])
-        } else {
-            NO_BITS
-        };
+        // Outside regions, the bits of the areas outside them; in a region, of the areas
+        // within it.
+        let mut free = NO_BITS;
+        if region != Some(self.screen_region()) {
+            for (i, b) in self.area_bits.iter().enumerate() {
+                if self.area_regions[i] == region && areas & 1 << i == 0 {
+                    for g in 0..GPRMS as usize {
+                        free[g] |= b[g];
+                    }
+                }
+            }
+        }
         Context {
             region,
             frame,
@@ -1448,7 +1489,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
     /// kept in their place into a state in the area. A value made from any of those
     /// bits and read, or left where it is not dead, counts for every area.
     fn entered_areas(&self, from: &Context, to: &Context, taint: &Taint) -> u64 {
-        let outside = self.all_areas() & !from.areas;
+        // The areas within a region count only from the region's states: elsewhere
+        // their bits are in a frame that tells states apart by them.
+        let outside = (0..self.area_bits.len())
+            .filter(|&i| self.area_regions[i].is_none_or(|r| from.region == Some(r)))
+            .fold(0, |areas, i| areas | 1 << i)
+            & !from.areas;
         if outside == 0 {
             return 0;
         }
@@ -1479,11 +1525,13 @@ impl<'a, 'o> Explorer<'a, 'o> {
         }
     }
 
-    /// Notes the values the bits of the areas `state` is outside of hold.
+    /// Notes the values the bits of the areas `state` is outside of hold: of the areas
+    /// outside every region, and of those within the region `state` is in.
     fn note_values(&mut self, state: &State, context: &Context) {
         let outside = self.all_areas() & !context.areas;
         for (i, b) in self.area_bits.iter().enumerate() {
-            if outside & 1 << i != 0 {
+            let at = self.area_regions[i];
+            if outside & 1 << i != 0 && (at.is_none() || at == context.region) {
                 let value = std::array::from_fn(|g| state.registers.gprms[g] & b[g]);
                 self.area_values[i].insert(value);
             }
@@ -1491,11 +1539,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
     }
 
     /// The frame bits of `state` in `context` that tell entries into a region apart:
-    /// all but the areas', whose values the region keeps and the areas' entries are
-    /// checked with.
+    /// all but those of the areas outside every region, whose values the region keeps
+    /// and the areas' entries are checked with.
     fn frame_key(&self, state: &State, context: &Context) -> Bits {
         std::array::from_fn(|g| {
-            state.registers.gprms[g] & context.frame[g] & !self.all_area_bits[g]
+            state.registers.gprms[g] & context.frame[g] & !self.outside_area_bits[g]
         })
     }
 
@@ -1524,6 +1572,142 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 scene,
             });
         }
+    }
+
+    /// Presses each move within a region noted as entering an area within it, or
+    /// depending on its bits, again with every value of the bits of its areas met in
+    /// the region outside them: each must be a move to a state of the region already
+    /// explored, which the region's moves lead to from every entry into the region that
+    /// they lead to the state pressed in from (so that its ways out are replayed with
+    /// every frame that state is met with). Otherwise the states taken as one there may
+    /// differ.
+    fn check_region_entries(&mut self) {
+        let entries = std::mem::take(&mut self.region_entries);
+        if entries.is_empty() {
+            return;
+        }
+        // The entries into each region, and the region states each leads to.
+        let mut vias: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (&(region, _), &via) in &self.entries {
+            vias.entry(region).or_default().push(via);
+        }
+        let mut reached: BTreeMap<usize, Vec<Vec<u64>>> = BTreeMap::new();
+        for (from, button, key, areas) in entries {
+            let state = State {
+                button,
+                ..self.nodes[from].state
+            };
+            let context = self.context(&state);
+            let Some(region) = context.region else {
+                continue;
+            };
+            let reach = reached.entry(region).or_insert_with(|| {
+                let mut list = vias.get(&region).cloned().unwrap_or_default();
+                list.sort_unstable();
+                list.into_iter().map(|via| self.reach_from(via)).collect()
+            });
+            let holds = |i: usize| {
+                let areas = if i == usize::MAX { areas } else { 1 << i };
+                self.region_leads_within(state, key, areas, &context, from, reach)
+            };
+            if holds(usize::MAX) {
+                continue;
+            }
+            // The areas whose values alone lead elsewhere, or else all of them.
+            let alone = (0..self.area_bits.len())
+                .filter(|&i| areas & 1 << i != 0 && !holds(i))
+                .fold(0, |failed, i| failed | 1 << i);
+            self.failed_areas |= if alone == 0 { areas } else { alone };
+            let scene = self
+                .vm
+                .disc()
+                .menu(state.menu)
+                .expect("reached menus exist")
+                .scene;
+            self.notes.found.insert(Finding::DeadRead {
+                menu: state.menu,
+                scene,
+            });
+        }
+    }
+
+    /// The nodes the moves of its region lead to from node `via`, as bits.
+    fn reach_from(&self, via: usize) -> Vec<u64> {
+        let mut seen = vec![0u64; self.nodes.len().div_ceil(64)];
+        seen[via / 64] |= 1 << (via % 64);
+        let mut queue = VecDeque::from([via]);
+        while let Some(n) = queue.pop_front() {
+            for edge in self.edges.get(&n).into_iter().flatten() {
+                let t = edge.to;
+                if seen[t / 64] & 1 << (t % 64) == 0 {
+                    seen[t / 64] |= 1 << (t % 64);
+                    queue.push_back(t);
+                }
+            }
+        }
+        seen
+    }
+
+    /// Whether `key` pressed in `from` (node `node`'s state, in context `context`,
+    /// within a region) with every value of the bits of the areas `areas` met outside
+    /// them in the region is a move of the region to a state it explored, which every
+    /// entry of `reach` that leads to `node` leads to.
+    fn region_leads_within(
+        &self,
+        from: State,
+        key: Key,
+        areas: u64,
+        context: &Context,
+        node: usize,
+        reach: &[Vec<u64>],
+    ) -> bool {
+        /// The most combinations of values tried for one key press.
+        const MOST: usize = 1 << 16;
+        let Some(region) = context.region else {
+            return false;
+        };
+        let mut states = vec![from];
+        for (i, b) in self.area_bits.iter().enumerate() {
+            if areas & 1 << i == 0 {
+                continue;
+            }
+            if states.len() * self.area_values[i].len() > MOST {
+                return false;
+            }
+            states = states
+                .iter()
+                .flat_map(|s| {
+                    self.area_values[i].iter().map(move |v| {
+                        let mut s = *s;
+                        for g in 0..GPRMS as usize {
+                            s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
+                        }
+                        s
+                    })
+                })
+                .collect();
+        }
+        let has = |bits: &Vec<u64>, n: usize| bits[n / 64] & 1 << (n % 64) != 0;
+        states.iter().all(|&s| {
+            if s == from {
+                return true;
+            }
+            let mut taint = Taint::new(&context.frame, &NO_BITS);
+            let Ok(next) = self.vm.press_tainted(s, key, &mut |_| {}, &mut taint) else {
+                // A fault is reported where play meets it.
+                return true;
+            };
+            let to = self.context(&next);
+            if to.region != Some(region) || !taint.keeps(&context.frame) {
+                return false;
+            }
+            let Some(&target) = self.region_nodes.get(&(region, self.key(next, &to))) else {
+                return false;
+            };
+            reach
+                .iter()
+                .all(|bits| !has(bits, node) || has(bits, target))
+        })
     }
 
     /// Whether `key` pressed in `from` with every value of the bits of the areas
@@ -1692,7 +1876,14 @@ impl<'a, 'o> Explorer<'a, 'o> {
         key: Key,
         context: &Context,
     ) -> Option<(State, Context, Taint, u64)> {
-        let watched: Bits = std::array::from_fn(|g| context.frame[g] | context.free[g]);
+        // In a region, the frame and the bits of the areas within it are followed apart:
+        // a value made from the areas' bits is not one made from the frame.
+        let apart = context.region.is_some() && context.free != NO_BITS;
+        let watched: Bits = if apart {
+            context.frame
+        } else {
+            std::array::from_fn(|g| context.frame[g] | context.free[g])
+        };
         let mut taint = Taint::new(&watched, &context.dead);
         let traced = watched != NO_BITS || context.dead != NO_BITS;
         let notes = &mut self.notes;
@@ -1720,11 +1911,17 @@ impl<'a, 'o> Explorer<'a, 'o> {
         for g in self.options.untracked.iter() {
             kept_dead[usize::from(g)] = u16::MAX;
         }
-        let entered = if traced {
+        let mut entered = if traced {
             self.entered_areas(context, &to, &taint)
         } else {
             0
         };
+        if apart {
+            let mut free = Taint::new(&context.free, &NO_BITS);
+            // The same press again, for what it did with the areas' bits.
+            let _ = self.vm.press_tainted(state, key, &mut |_| {}, &mut free);
+            entered |= self.entered_areas(context, &to, &free);
+        }
         if traced && taint.uses_dead(&kept_dead) {
             let scene = self
                 .vm
@@ -1888,9 +2085,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 if region != self.screen_region()
                     && to.region == Some(self.screen_region())
                     && taint.keeps(&frame)
+                    && entered == 0
                 {
                     let call = (n, button, key);
-                    let (more, new, back) = self.call(region, call, next, &to, &frame, &mut jumps);
+                    let (more, new, back) =
+                        self.call(region, call, next, (&here, &to), &frame, &mut jumps);
                     queue.extend(new);
                     if self.bounded {
                         return;
@@ -1910,6 +2109,10 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 // in: its moves stay on the keypads.
                 let leaves_keypad = keypad && !self.typing.contains_key(&next.menu);
                 if to.region == Some(region) && taint.keeps(&frame) && !leaves_keypad {
+                    self.note_values(&next, &to);
+                    if entered != 0 && self.region_entries_noted.insert((n, button, key, entered)) {
+                        self.region_entries.push((n, button, key, entered));
+                    }
                     let next_key = self.key(next, &to);
                     let target = match self.region_nodes.get(&(region, next_key)) {
                         Some(&t) => t,
@@ -1989,11 +2192,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
         region: usize,
         call: (usize, u32, Key),
         next: State,
-        to: &Context,
+        contexts: (&Context, &Context),
         frame: &Bits,
         jumps: &mut BTreeSet<Jump>,
     ) -> (Vec<Edge>, Vec<usize>, bool) {
         let (from, button, key) = call;
+        let (here, to) = contexts;
         let screens = self.screen_region();
         let entry_key = self.entry_key(next, to);
         let mut edges = Vec::new();
@@ -2036,11 +2240,23 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 // Reported where the screens' exploration meets it.
                 continue;
             };
-            let here = self.context(&result);
-            if here.region != Some(region) || !taint.keeps(frame) {
+            let there = self.context(&result);
+            // The bits of the areas within the region that the state the screens were
+            // shown from is outside of.
+            let mut free = Taint::new(&here.free, &NO_BITS);
+            let _ = self
+                .vm
+                .press_tainted(back, back_key, &mut |_| {}, &mut free);
+            // Back in the region, keeping its frame, and depending on no area's bits
+            // but those of the areas the state the screens were shown from is in.
+            if there.region != Some(region)
+                || !taint.keeps(frame)
+                || self.entered_areas(here, &there, &free) != 0
+            {
                 return (edges, new, false);
             }
-            let result_key = self.key(result, &here);
+            self.note_values(&result, &there);
+            let result_key = self.key(result, &there);
             let call = Call {
                 button,
                 key,
@@ -2160,6 +2376,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
         }
         if !self.bounded {
             self.check_entries();
+            self.check_region_entries();
         }
         let mut found = std::mem::take(&mut self.notes.found);
         if self.bounded {

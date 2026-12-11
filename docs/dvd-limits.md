@@ -636,6 +636,16 @@ sets them from where the disc keeps its variables:
   explored; otherwise it is a `dead_read` finding. This holds when play within the
   area can give its bits each value they leave it with and come back to where it
   entered, as a puzzle that can be set to any position from its own scenes;
+- **areas within an age**: an age's own variables (reset on entering it), that only
+  some of its scenes use, are put in groups in the same way, and each group is an area
+  of the scenes that use it, within the age's region: the age's other scenes do not
+  tell states apart by them, so each of the age's puzzles adds its states to the
+  others' rather than multiplying them. The moves of the region that enter such an
+  area, or depend on its bits, are pressed again at the end with each value the bits
+  hold in the age outside the area, and each must be a move to a state the region's
+  moves lead to from every entry into the age that leads to the state pressed in from
+  (so that the age's ways out are replayed from it with every frame); otherwise it is a
+  `dead_read` finding and the area is kept whole, as above;
 - **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
   that the arrow keys select from its own and back, and Enter is pressed on each
   button the arrow keys select.
