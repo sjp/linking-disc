@@ -100,6 +100,8 @@ pub enum Opcode {
     EnableHotspots,
     /// 20: disable hotspots: a count, then hotspot indexes.
     DisableHotspots,
+    /// 22: go to the hotspot's destination card, as [`Opcode::GoToDestination`].
+    GoToDestinationAhead,
     /// 23: toggle hotspots: a count, then hotspot indexes.
     ToggleHotspots,
     /// 24: play the sound given by the argument.
@@ -152,7 +154,7 @@ pub enum Opcode {
 /// The first opcode that calls an age-specific handler.
 const FIRST_HANDLER: u16 = 100;
 
-const NAMED_OPCODES: [(u16, Opcode); 34] = [
+const NAMED_OPCODES: [(u16, Opcode); 35] = [
     (0, Opcode::ToggleVariable),
     (1, Opcode::SetVariable),
     (2, Opcode::ChooseCard),
@@ -168,6 +170,7 @@ const NAMED_OPCODES: [(u16, Opcode); 34] = [
     (18, Opcode::ZoomOut),
     (19, Opcode::EnableHotspots),
     (20, Opcode::DisableHotspots),
+    (22, Opcode::GoToDestinationAhead),
     (23, Opcode::ToggleHotspots),
     (24, Opcode::PlaySound),
     (26, Opcode::StopSound),
@@ -269,7 +272,9 @@ impl ScriptEntry {
             })
         };
         match self.opcode {
-            Opcode::GoToDestination => change(CardTarget::Destination, None),
+            Opcode::GoToDestination | Opcode::GoToDestinationAhead => {
+                change(CardTarget::Destination, None)
+            }
             Opcode::GoToDestinationRight => {
                 change(CardTarget::Destination, Some(Transition::TurnRight))
             }

@@ -8,7 +8,7 @@ use ld_testkit::hotspot::{SwitchPayload, path, script};
 use ld_testkit::{CardScriptBuilder, HotspotListBuilder};
 
 /// Every named opcode, with its code and arguments typical of the known disc.
-const KNOWN: [(u16, Opcode, u16, &[u16]); 34] = [
+const KNOWN: [(u16, Opcode, u16, &[u16]); 35] = [
     (0, Opcode::ToggleVariable, 3, &[]),
     (1, Opcode::SetVariable, 105, &[1]),
     (2, Opcode::ChooseCard, 2, &[3353]),
@@ -24,6 +24,7 @@ const KNOWN: [(u16, Opcode, u16, &[u16]); 34] = [
     (18, Opcode::ZoomOut, 0, &[5]),
     (19, Opcode::EnableHotspots, 0, &[2, 0, 1]),
     (20, Opcode::DisableHotspots, 0, &[1, 0xFFFF]),
+    (22, Opcode::GoToDestinationAhead, 0, &[]),
     (23, Opcode::ToggleHotspots, 0, &[1, 0]),
     (24, Opcode::PlaySound, 0, &[4030]),
     (26, Opcode::StopSound, 0, &[]),
@@ -219,8 +220,9 @@ fn rejects_odd_and_truncated_scripts() {
 #[test]
 fn finds_card_changes() {
     let change = |target, transition| Some(CardChange { target, transition });
-    let cases: [(u16, u16, &[u16], Option<CardChange>); 13] = [
+    let cases: [(u16, u16, &[u16], Option<CardChange>); 14] = [
         (6, 0, &[], change(CardTarget::Destination, None)),
+        (22, 0, &[], change(CardTarget::Destination, None)),
         (
             7,
             0,

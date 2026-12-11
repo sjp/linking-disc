@@ -104,7 +104,7 @@ around them. Counts are entries on the disc: hotspot / `INIT` / `EXIT`.
 | 18 | `ZoomOut` | a transition | 13 / 0 / 0 | Go back to the remembered card | guess |
 | 19, 20 | `EnableHotspots`, `DisableHotspots` | a count, hotspot indexes | 68, 69 | Turn hotspots on or off; `0xFFFF` (*guess*) is the record itself | likely |
 | 21 | — | a rectangle, two small numbers | 6 / 0 / 0 | | unknown |
-| 22 | — | none | 1 / 0 / 0 | | unknown |
+| 22 | `GoToDestinationAhead` | none | 1 / 0 / 0 | As 6 (*guess*): its one entry, in the lit branch of a hotspot on Stoneship's cabin (card 2081, var 16), is the branch's only entry, on a hotspot whose destination is the book on the table ahead, which nothing else reaches; the dark branch is empty | guess |
 | 23 | `ToggleHotspots` | a count, hotspot indexes | 3 / 0 / 0 | Flip hotspots on or off | guess |
 | 24 | `PlaySound` | a sound | 396 / 0 / 1 | Play the sound: 395 of the 396 in hotspots name an `MSND` or `MJMP` | likely |
 | 26 | `StopSound` | none | 9 / 2 / 0 | Stop the sound | guess |
