@@ -723,7 +723,14 @@ button opens the door to the age's linking book back to Myst Island, Selenitic g
 from 151 scenes to 204 (about 40 to 46 s to compile and check in a release build, 4.7 GB
 at the peak of the whole build; 7,375 menus not reached, the check again stopping at
 its bound; the sliders and the bitmask of those at the engine's notes are kept only on
-the lock's cards, so the game's state still takes 143 of the 192 bits). With the clock's
+the lock's cards, so the game's state still takes 143 of the 192 bits), and 8,219 in 11
+titlesets with Selenitic's maze runner, whose cockpit takes 290 menus, one for each of
+the car's positions, and whose door opens onto the stations at the maze's ends,
+Selenitic going from 204 scenes to 223 (about 33 s to compile and check, 4.7 GB at the
+peak of the whole build; 7,722 menus not reached, the check again stopping at its
+bound; the car's position is the age's own state, 9 bits shared with the other ages'
+own, and the compass is computed from it, so the game's state still takes 143 of the
+192 bits). With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs
