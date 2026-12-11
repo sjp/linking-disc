@@ -247,7 +247,8 @@ switched by scripts that set no variable, or by a flip, is taken as the data has
 A button's ID is the hotspot's position in the card's `RLST`, plus 100 for each
 further card the same hotspot goes to; its hint comes from the cursor as in the
 stateless lowering. A card may have more than 36 buttons as long as at most 36
-hotspots give buttons.
+hotspots give buttons, and the compiler takes the scene as long as none of its looks
+shows more than 36.
 
 ### Actions
 

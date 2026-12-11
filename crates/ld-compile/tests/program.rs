@@ -279,7 +279,7 @@ fn a_menu_with_37_buttons_is_an_error() {
     ));
     assert_eq!(
         err.to_string(),
-        "scene 1 has 37 buttons; a menu can have at most 36"
+        "scene 1 shows 37 buttons in one look; a menu can have at most 36"
     );
 }
 

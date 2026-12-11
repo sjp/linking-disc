@@ -90,6 +90,19 @@ impl<'a> SceneMenus<'a> {
         keep: Option<&BTreeSet<ShownLook>>,
     ) -> Result<Self, CompileError> {
         let mut looks = looks(scene, disc)?;
+        // A scene may have more buttons than a menu holds, as long as no look shows more.
+        let most = looks
+            .iter()
+            .map(|l| l.shown.iter().filter(|&&s| s).count())
+            .max()
+            .unwrap_or(0);
+        if most > limits.buttons_per_menu {
+            return Err(CompileError::TooManyButtons {
+                scene: scene.id,
+                buttons: most,
+                max: limits.buttons_per_menu,
+            });
+        }
         if let Some(keep) = keep {
             let shows = |look: &Look| ShownLook {
                 still: look

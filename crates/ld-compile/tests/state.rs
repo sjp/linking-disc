@@ -483,3 +483,64 @@ fn a_disc_whose_state_does_not_fit_is_an_error() {
     );
     let _ = (Pgc::FirstPlay, Authoring::Native, AtEnd::Wrap);
 }
+
+#[test]
+fn a_scene_may_have_more_buttons_than_a_menu_if_no_look_shows_more() {
+    // Forty buttons on the hall, each shown at one value of a variable: every look
+    // shows the hall's own buttons and one of them.
+    let with = |shown_at: fn(u16) -> ld_ir::Condition| {
+        let mut disc = stateful_disc();
+        disc.variables.push(ld_ir::Variable {
+            id: VariableId(50),
+            values: 40,
+            initial: 0,
+            life: Life::Game,
+        });
+        for i in 0..40u16 {
+            disc.scenes[0].buttons.push(Button {
+                id: ButtonId(100 + u32::from(i)),
+                rect: SourceRect {
+                    left: 10 * i32::from(i),
+                    top: 300,
+                    right: 10 * i32::from(i) + 8,
+                    bottom: 310,
+                },
+                action: Action::go_to(SceneId(20)),
+                hint: ButtonHint::Other,
+                when: Some(shown_at(i)),
+            });
+        }
+        disc
+    };
+    let disc = with(|i| ld_ir::Condition::equals(VariableId(50), i));
+    let hall = disc.scenes[0].id;
+    let program = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let most = program
+        .menus()
+        .filter(|(_, m)| m.scene == hall)
+        .map(|(_, m)| m.buttons.len())
+        .max()
+        .unwrap();
+    assert!(most <= 36, "{most}");
+    assert!(play_everything(&disc, &Limits::NATIVE, false) > 50);
+
+    // Shown together, they are too many for one look.
+    let disc = with(|_| ld_ir::Condition::equals(VariableId(50), 0));
+    let err = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, CompileError::TooManyButtons { scene, max: 36, .. } if scene == hall),
+        "{err}"
+    );
+}

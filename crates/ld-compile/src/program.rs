@@ -269,12 +269,12 @@ pub enum CompileError {
     /// The arrow-key navigation of a scene could not be laid out.
     #[error(transparent)]
     Layout(#[from] LayoutError),
-    /// A scene has more buttons than a menu can hold.
-    #[error("{scene} has {buttons} buttons; a menu can have at most {max}")]
+    /// A look of a scene shows more buttons than a menu can hold.
+    #[error("{scene} shows {buttons} buttons in one look; a menu can have at most {max}")]
     TooManyButtons {
         /// The scene.
         scene: SceneId,
-        /// Its number of buttons.
+        /// The most buttons one of its looks shows.
         buttons: usize,
         /// The most a menu can have.
         max: usize,
@@ -435,15 +435,6 @@ pub fn compile_keeping(
     keep: &KeptLooks,
 ) -> Result<CompiledDisc, CompileError> {
     disc.validate()?;
-    for scene in &disc.scenes {
-        if scene.buttons.len() > limits.buttons_per_menu {
-            return Err(CompileError::TooManyButtons {
-                scene: scene.id,
-                buttons: scene.buttons.len(),
-                max: limits.buttons_per_menu,
-            });
-        }
-    }
     let allocation = if disc.is_stateless() {
         None
     } else {

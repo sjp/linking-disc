@@ -82,7 +82,8 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
   if a condition tests its bits); a scene whose conditions read more than 65,536
   combinations is an error (`TooManyStates`). A scene without conditions has one look,
   with every button. Each look's menu is its still, shown until a button is
-  activated, and its buttons. Button numbers count from 1 in IR button order among the
+  activated, and its buttons. A scene may have more than 36 buttons as long as no
+  look shows more than 36 (`TooManyButtons`). Button numbers count from 1 in IR button order among the
   buttons shown. Rectangles are mapped into the output frame
   with `FrameGeometry` and grown where they have too little inside the action-safe area
   ([Button rectangles](#button-rectangles); [adjacency.md](adjacency.md) for the arrow
