@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use ld_mohawk::{Opcode, ScriptEntry};
 
+use crate::age_pages;
 use crate::atrus;
 use crate::book::{LEFT_PAGE, RIGHT_PAGE, combination_back, combination_forward, journal_buttons};
 use crate::clock::{
@@ -133,6 +134,9 @@ const VAULT_EMPTY: u16 = 1;
 const VAULT_WITH_PAGE: u16 = 2;
 /// The bookcase just moved.
 const BOOKCASE_MOVED: u16 = 303;
+/// Channelwood's holoprojector's buttons' handler, and the recording they pick.
+const HOLOPROJECTOR: u16 = 117;
+const RECORDING: u16 = 17;
 /// The variable words that name the red and the blue book to handlers 115 and 300.
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
@@ -335,6 +339,22 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("channel", water::TANK_SHUT) => water::tank_cases(false),
         ("channel", water::STEP_IN) => water::step_in_cases(&entry.args)?,
         ("channel", water::LEVER_INIT | water::VALVE_INIT) => Vec::new(),
+        // Channelwood's holoprojector: a button picks the recording (its argument) that
+        // the monitor and the hologram play.
+        ("channel", HOLOPROJECTOR) => {
+            vec![Case::always(vec![Write::Set(
+                RECORDING,
+                *entry.args.first()?,
+            )])]
+        }
+        // Sirrus's bed drawer opens, and is shut each time a card of his room is
+        // entered.
+        ("channel", age_pages::OPEN_DRAWER) => {
+            vec![Case::always(vec![Write::Set(age_pages::DRAWER_OPEN, 1)])]
+        }
+        ("channel", age_pages::SHUT_DRAWER) => {
+            vec![Case::always(vec![Write::Set(age_pages::DRAWER_OPEN, 0)])]
+        }
         // Mechanical's elevator room's entry only puts the cog at rest, where the disc
         // always shows it.
         ("mechan", elevator::ROOM_INIT) => Vec::new(),

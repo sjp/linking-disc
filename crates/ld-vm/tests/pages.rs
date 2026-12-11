@@ -4,8 +4,9 @@
 //! screens lead back to the pause menu and to play as it was. Then on a synthetic stack
 //! shaped like Myst Island's library, lowered with state: the page taken is the page
 //! the screen shows. Last on synthetic stacks read as each of the other ages, with
-//! their red and blue pages (Channelwood's red one in Sirrus's bed drawer): each page
-//! is taken, shown as carried and kept by a save code.
+//! their red and blue pages (Channelwood's red one in Sirrus's bed drawer, which opens
+//! and shuts by the age's handlers): each page is taken, shown as carried and kept by a
+//! save code.
 
 mod common;
 
@@ -26,7 +27,7 @@ use ld_myst::{NavGraph, Stack, lower_stack_with_state};
 use ld_testkit::hotspot::script;
 use ld_testkit::picture::direct_pict;
 use ld_testkit::state::{DIAL, FLAGS, stateful_disc};
-use ld_testkit::{CardBuilder, HotspotListBuilder, MohawkBuilder};
+use ld_testkit::{CardBuilder, CardScriptBuilder, HotspotListBuilder, MohawkBuilder};
 use ld_vm::{Finding, FindingKind, Key, Options, State, Vm, check};
 
 /// The pages: the dial's values 1 to 5 each a page, and the three flags a book.
@@ -377,8 +378,17 @@ fn the_page_taken_is_the_page_the_screen_shows() {
 
 // Opcode 1 sets a variable.
 const SET_VARIABLE: u16 = 1;
-/// Channelwood's catalogue number of Sirrus's bed drawer open, which hides its red page.
+/// Channelwood's Sirrus's bed, whose drawer hides the age's red page: the card, the
+/// drawer open (catalogue number), and the handlers that open it and that shut it as
+/// the card is entered. The card's hotspots: the drawer, the page, the drawer again to
+/// shut it, and the way back.
+const BED: u16 = 3318;
 const BED_DRAWER: u16 = 18;
+const OPEN_DRAWER: u16 = 118;
+const SHUT_DRAWER: u16 = 203;
+const DRAWER_HOTSPOT: u32 = 0;
+const BED_PAGE_HOTSPOT: u32 = 1;
+const SHUT_HOTSPOT: u32 = 11;
 
 /// The other ages: the archive, the place a save code names (the age's arrival card),
 /// the held page's values of its red and blue pages, and its name on them.
@@ -389,33 +399,57 @@ const AGES: [(&str, u16, u16, u16, &str); 4] = [
     ("channel", 3137, 11, 5, "Channelwood"),
 ];
 
-/// A stack read as an age: its arrival card `arrival` with the red page (hotspot 0), a
-/// way to the next card (1) and, in Channelwood, Sirrus's bed drawer that opens (2);
-/// the next card with the blue page (0) and a way back (1).
+/// A stack read as an age: its arrival card `arrival` with the red page (hotspot 0) and
+/// a way to the next card (1), which has the blue page (0) and a way back (1). In
+/// Channelwood the arrival's hotspot 0 leads instead to Sirrus's bed, laid out as in the
+/// game, with the red page in its drawer.
 fn age(stack: &str, arrival: u16) -> Archive<Bytes<Vec<u8>>> {
     let pict = direct_pict(544, 333, &[7; 3 * 544 * 333]);
-    let rect = |n: i16| [10 + 60 * n, 100, 60 + 60 * n, 200];
+    let rect = |n: i16| [10 + 30 * n, 100, 40 + 30 * n, 200];
     let take = |variable| script(&[(TAKE_PAGE, variable, &[])]);
-    let mut red = HotspotListBuilder::new()
-        .hotspot(5, ENABLED, rect(0), 0, &take(RED_LIBRARY_PAGE))
-        .go_to(0, rect(1), arrival + 1);
+    let mut cards = Vec::new();
     if stack == "channel" {
-        red = red.hotspot(
-            5,
-            ENABLED,
-            rect(2),
-            0,
-            &script(&[(SET_VARIABLE, BED_DRAWER, &[1])]),
-        );
+        cards.push((
+            arrival,
+            HotspotListBuilder::new()
+                .go_to(0, rect(0), BED)
+                .go_to(0, rect(1), arrival + 1),
+            None,
+        ));
+        let mut bed = HotspotListBuilder::new()
+            .hotspot(5, ENABLED, rect(0), 0, &script(&[(OPEN_DRAWER, 0, &[])]))
+            .hotspot(5, 0, rect(1), 0, &take(RED_LIBRARY_PAGE));
+        for n in 2..11 {
+            bed = bed.hotspot(0, 4, rect(n), 0, &[]);
+        }
+        let shut = script(&[(SET_VARIABLE, BED_DRAWER, &[0])]);
+        cards.push((
+            BED,
+            bed.hotspot(5, 0, rect(11), 0, &shut)
+                .go_to(0, rect(12), arrival),
+            Some(SHUT_DRAWER),
+        ));
+    } else {
+        cards.push((
+            arrival,
+            HotspotListBuilder::new()
+                .hotspot(5, ENABLED, rect(0), 0, &take(RED_LIBRARY_PAGE))
+                .go_to(0, rect(1), arrival + 1),
+            None,
+        ));
     }
-    let blue = HotspotListBuilder::new()
-        .hotspot(5, ENABLED, rect(0), 0, &take(BLUE_LIBRARY_PAGE))
-        .go_to(0, rect(1), arrival);
+    cards.push((
+        arrival + 1,
+        HotspotListBuilder::new()
+            .hotspot(5, ENABLED, rect(0), 0, &take(BLUE_LIBRARY_PAGE))
+            .go_to(0, rect(1), arrival),
+        None,
+    ));
     let mut archive = MohawkBuilder::new().resource(*b"PICT", 101, None, &pict);
-    for (id, hotspots) in [(arrival, red), (arrival + 1, blue)] {
+    for (id, hotspots, init) in cards {
         let view = CardBuilder::new()
             .image(101)
-            .references(id, 0, 0, 0)
+            .references(id, 0, if init.is_some() { id } else { 0 }, 0)
             .build();
         archive = archive.resource(*b"VIEW", id, None, &view).resource(
             *b"RLST",
@@ -423,6 +457,10 @@ fn age(stack: &str, arrival: u16) -> Archive<Bytes<Vec<u8>>> {
             None,
             &hotspots.build(),
         );
+        if let Some(handler) = init {
+            let entries = CardScriptBuilder::new().entry(0, handler, 0, &[], None);
+            archive = archive.resource(*b"INIT", id, None, &entries.build());
+        }
     }
     Archive::open(Bytes::new(archive.build())).unwrap()
 }
@@ -463,13 +501,20 @@ fn each_age_s_pages_are_taken_shown_and_saved() {
         let carried = |p: &Player| p.pages_shown()[0].1[0].clone();
         assert_eq!(carried(&p), "No page");
 
-        // Sirrus's bed drawer hides Channelwood's red page until it is opened.
+        // Sirrus's bed drawer hides Channelwood's red page until it is opened, and
+        // shuts again.
         if name == "channel" {
-            p.try_use(PAGE_HOTSPOT);
-            assert_eq!(p.value(HELD_PAGE), 0);
-            p.use_hotspot(2);
+            p.walk_to(SceneId(BED.into()));
+            assert!(!p.shows(BED_PAGE_HOTSPOT) && !p.shows(SHUT_HOTSPOT));
+            p.use_hotspot(DRAWER_HOTSPOT);
+            assert!(!p.shows(DRAWER_HOTSPOT));
+            p.use_hotspot(SHUT_HOTSPOT);
+            assert!(!p.shows(BED_PAGE_HOTSPOT));
+            p.use_hotspot(DRAWER_HOTSPOT);
+            p.use_hotspot(BED_PAGE_HOTSPOT);
+        } else {
+            p.use_hotspot(PAGE_HOTSPOT);
         }
-        p.use_hotspot(PAGE_HOTSPOT);
         assert_eq!(p.value(HELD_PAGE), red, "{name}");
         assert_eq!(carried(&p), red_name);
         assert_eq!(p.held_page_saved(start), red);

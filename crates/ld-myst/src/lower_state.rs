@@ -89,15 +89,20 @@ const HANDLER_ENABLES: &[(&str, u16, Enables)] = &[
 /// below (card 3230): its car is stepped into once its door is opened.
 const OPENED: &[(&str, u16, u16)] = &[("myst", MATCHBOX_CARD, MATCH_HOTSPOT), ("channel", 3230, 2)];
 
-/// Hotspots that a script of their card turns on as it changes a variable through a
-/// handler or a toggle, which the disc takes as enabled while the variable is 1, by
-/// archive, card, hotspot and variable: Stoneship's way into a brother's room once its
-/// door is opened (cards 2255 and 2294, var 18), and the Myst book on the ship's cabin's
-/// table once it is raised (card 2080, var 20).
-const ENABLED_WITH: &[(&str, u16, u16, u16)] = &[
-    ("stone", 2255, 2, 18),
-    ("stone", 2294, 1, 18),
-    ("stone", 2080, 0, 20),
+/// Hotspots that a script of their card turns on or off as it changes a variable
+/// through a handler or a toggle, which the disc takes as enabled while the variable
+/// has a value, by archive, card, hotspot, variable and value: Stoneship's way into a
+/// brother's room once its door is opened (cards 2255 and 2294, var 18), and the Myst
+/// book on the ship's cabin's table once it is raised (card 2080, var 20); Channelwood's
+/// Sirrus's bed drawer (card 3318, var 18), opened while shut, and its red page and
+/// shutting it while open.
+const ENABLED_WITH: &[(&str, u16, u16, u16, u16)] = &[
+    ("stone", 2255, 2, 18, 1),
+    ("stone", 2294, 1, 18, 1),
+    ("stone", 2080, 0, 20, 1),
+    ("channel", 3318, 0, 18, 0),
+    ("channel", 3318, 1, 18, 1),
+    ("channel", 3318, 11, 18, 1),
 ];
 
 /// `INIT` handlers that draw image lists their card does not draw itself, by archive and
@@ -790,11 +795,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         if OPENED.contains(&(self.stack.name.as_str(), card.id, index)) {
             return Some(Vec::new());
         }
-        if let Some(&(_, _, _, variable)) = ENABLED_WITH
+        if let Some(&(_, _, _, variable, value)) = ENABLED_WITH
             .iter()
             .find(|e| e.0 == self.stack.name && e.1 == card.id && e.2 == index)
         {
-            return self.guard(card, variable, BTreeSet::from([1]));
+            return self.guard(card, variable, BTreeSet::from([value]));
         }
         let mut on = flags & ENABLED != 0;
         for entry in card.init.iter().flat_map(|s| &s.entries) {

@@ -26,10 +26,14 @@ const BLUE: u16 = 103;
 const FIRST_RED: u16 = 7;
 const FIRST_BLUE: u16 = 1;
 
-/// Channelwood: Sirrus's bed drawer open (var 18), shut 0; the drawer shut, open
-/// without the page, open with it.
+/// Channelwood: Sirrus's bed drawer open (var 18), which a handler opens and his
+/// room's cards' entry handler shuts.
+pub(crate) const DRAWER_OPEN: u16 = 18;
+pub(crate) const OPEN_DRAWER: u16 = 118;
+pub(crate) const SHUT_DRAWER: u16 = 203;
+/// The drawer shut, open without the page, open with it.
 const BED_DRAWER: Cover = Cover {
-    source: 18,
+    source: DRAWER_OPEN,
     read: |open, present| match (open, present) {
         (0, _) => 0,
         (_, false) => 1,
