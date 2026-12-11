@@ -28,6 +28,7 @@ mod checkpoints;
 mod clock;
 mod code_lock;
 mod courtyard;
+mod drawers;
 mod elevator;
 mod error;
 mod escape;

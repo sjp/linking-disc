@@ -22,6 +22,7 @@ use crate::actions::{
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
 use crate::code_lock;
+use crate::drawers;
 use crate::fireplace;
 use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
@@ -1362,6 +1363,34 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                     entries,
                     at: source_rect(hotspot.record.rect),
                 });
+            }
+        }
+        // A drawer that a script of the card slides open is drawn while it is open,
+        // unless its list's variable is computed from the drawer open already.
+        if stack == "stone" {
+            for (drawer, index) in drawers::opened(card) {
+                let Some(hotspot) = card.hotspots.iter().find(|h| h.index() == index) else {
+                    continue;
+                };
+                if let Ok(HotspotAction::Switch { rest, .. }) = &hotspot.action
+                    && let Some((var, entries)) = image_list(rest)
+                    && !lookup(stack, var).is_some_and(|v| v.kind == Kind::Computed)
+                    && let Some(&open) = entries.first()
+                {
+                    let mut entries = vec![
+                        ListEntry {
+                            image: NO_IMAGE,
+                            rect: None,
+                        };
+                        usize::from(drawer) + 1
+                    ];
+                    entries[usize::from(drawer)] = open;
+                    places.push(LookPlace::List {
+                        number: Some(drawers::OPEN),
+                        entries,
+                        at: source_rect(hotspot.record.rect),
+                    });
+                }
             }
         }
         for &(_, _, number, line) in HANDLER_LINES

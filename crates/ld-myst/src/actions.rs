@@ -17,6 +17,7 @@ use crate::clock::{
 };
 use crate::code_lock;
 use crate::courtyard;
+use crate::drawers;
 use crate::elevator;
 use crate::escape;
 use crate::fireplace;
@@ -92,7 +93,7 @@ impl Case {
         }
     }
 
-    fn always(writes: Vec<Write>) -> Self {
+    pub(crate) fn always(writes: Vec<Write>) -> Self {
         Self::new(Vec::new(), writes)
     }
 }
@@ -383,6 +384,9 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         ("stone", n) if let Some(cases) = power::handler_cases(n, entry) => cases,
         // Opening the door of a brother's room, which its card's entry shuts again.
         ("stone", 101) => vec![Case::always(vec![Write::Set(18, 1)])],
+        // The brothers' drawers: shutting one leaves none open; sliding one open only
+        // draws it, the script setting which is open.
+        ("stone", n) if let Some(cases) = drawers::handler_cases(n) => cases,
         // D'ni: entering Atrus's room decides the ending by the page held; his hand
         // takes the white page while he asks for it, and stands for the wait while he
         // is away; the room's exits do nothing.
