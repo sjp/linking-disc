@@ -75,7 +75,8 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 /// `limits`, take its state apart, from where the disc keeps its variables:
 ///
 /// - in each scene, the bits of the variables local to other scenes, which play
-///   resets on entering them, and the scratch register are dead
+///   resets on entering them, and the scratch register are dead (bits no variable
+///   has are not: they are always 0, and a comparison of a whole register reads them)
 ///   ([`Options::dead`]);
 /// - each checkpoint region whose scenes use no game-long variable but those kept in
 ///   save codes (an age that resets its own state on entry, say) is a [`Region`] whose
@@ -132,6 +133,9 @@ fn split_options(
         usize::from(ProgramRegister::SaveCode.gprm()),
         usize::from(ProgramRegister::SaveCodeRest.gprm()),
     );
+    // Bits no variable has are always 0: a comparison of a whole register holding one
+    // variable alone reads them, and they tell no states apart either way.
+    let held = bits(&mut disc.variables.iter().map(|v| v.id));
     for scene in &disc.scenes {
         let live = bits(&mut disc.variables.iter().filter_map(|v| match &v.life {
             Life::Local(scenes) if !scenes.contains(&scene.id) => None,
@@ -139,7 +143,8 @@ fn split_options(
         }));
         let mut dead: Bits = [0; GPRMS as usize];
         for g in allocation.game.iter() {
-            dead[usize::from(g)] = !live[usize::from(g)];
+            let g = usize::from(g);
+            dead[g] = held[g] & !live[g];
         }
         // The scratch register, and the save code's registers outside the screens.
         for g in [scratch, accumulators.0, accumulators.1] {
@@ -181,7 +186,7 @@ fn split_options(
         read_by_screens.extend(pages.books.iter().map(|b| b.variable));
     }
     let read = bits(&mut read_by_screens.iter().copied());
-    let all = bits(&mut disc.variables.iter().map(|v| v.id));
+    let all = held;
     options.screen_frame = std::array::from_fn(|g| all[g] & !read[g]);
 
     let in_regions: BTreeSet<SceneId> = options
