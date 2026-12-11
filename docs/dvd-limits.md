@@ -753,9 +753,8 @@ reset as play enters it, so the game's state takes 146 of the 192 bits), and 9,0
 every age's pages and the hotspots no puzzle lowered (Stoneship's chests of drawers and
 its cabin door, Channelwood's bed drawer and holoprojector, Mechanical's thrones), less
 the hotspots wholly under an earlier one, Stoneship going from 181 scenes to 182 (about
-160 s to compile and check in a release build, and 257 s for the other standard, on a
-machine that was encoding stills about four times slower than for the figures above, so
-these times are not comparable with them; 4.7 GB at the peak of the whole build; 8,114
+34 s to compile and check in a release build, against 48 s for the build before it
+measured the same way, 4.6 GB at the peak; 4.7 GB at the peak of the whole build; 8,114
 menus not reached, the check again stopping at its bound; the drawer open and the bed
 drawer are card state and the recording and the thrones' panels the ages' own, so the
 game's state still takes 146 of the 192 bits). With the clock's
