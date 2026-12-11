@@ -1893,7 +1893,7 @@ as each button's argument.
 | the battery's charge and its run-down time | about ten minutes, in time | the visit | engine; not kept on the disc |
 | 15, a side door open | 0, 1 | the age | saved game |
 | 16, the ship's chamber lit | 0, 1 | the visit | saved game |
-| 13, the tunnels' picture; 19, a room's door; 30, the compass rose's tunnel; 31, the battery's light; 33, a side door's picture | 4; 3; 3; 2; 3 | — | computed from 14, 1100, 18, 16 and 15 |
+| 13, the tunnels' picture; 19, a room's door; 30, the compass rose's tunnel; 31, the battery's light; 33, a side door's picture; 36, the ship's cabin's door | 4; 3; 3; 2; 3; 3 | — | computed from 14, 1100, 18, 16 and 15, and 36 from the cabin door's card's scratch value (105), which its script sets as it opens the door, and 16 |
 
 The disc keeps the power in 2 bits and the light in one, the age's own state, which is
 reset whenever the age is entered, as decided for every age but Myst Island; the
@@ -1921,8 +1921,9 @@ new way opens: the power comes on only at the handle, and the chamber lights onl
 right button with the power on.
 
 The handle's button, handler 116's cases, the side doors shutting (`set_cases` in
-`actions.rs`) and the formulas of vars 13, 19, 30, 31 and 33 are in
-`ld-myst/src/power.rs`; the battery's and the alarm's handlers change nothing the disc
+`actions.rs`) and the formulas of vars 13, 19, 30, 31, 33 and 36 are in
+`ld-myst/src/power.rs` (var 36 read on its card, as the scratch value it reads is the
+card's own); the battery's and the alarm's handlers change nothing the disc
 keeps ([lowering.md › Actions](lowering.md#actions)).
 
 **Tests.** `ld-vm/tests/power.rs` builds a stack shaped like Stoneship's (the arrival,
@@ -1942,6 +1943,40 @@ compass rose's 32 buttons work, a wrong one making the power fail and leaving no
 and, charged again, the right one lights the chamber; the cabin's way on to the book is
 there only then, and leads to the linking book back to Myst Island; and the compass rose
 has a few looks.
+
+## Stoneship: the chests of drawers
+
+**Original.** Sirrus's room (card 2197) and Achenar's (card 2004) each have a chest of
+drawers: six for Sirrus, seven for Achenar. A click on a drawer sets which drawer is
+open (var 21, 0 none) and calls handler 103 (Sirrus) or 111 (Achenar), which slides the
+drawer open, drawing the image list of a hotspot that is not drawn otherwise, the
+handler's first argument; handler 125 first shuts the drawer open, if any. A click on
+the open drawer slides it shut (handler 104), and var 21 goes back to 0. Sirrus's
+bottom drawer holds the red page ([the ages' pages](#the-ages-pages)); Achenar's holds a
+torn note (var 34, the note's drawer shut), whose close-up leads back to the chest, its entry (`INIT` 209)
+showing the bottom drawer open again (*observed*: the scripts; *likely*: the handlers).
+The drawers gate the red page.
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 21, the drawer open | 0 none, 1 to 7 the drawer, top first | the card | engine |
+| 35, Sirrus's bottom drawer | 0 open without the page, 1 open with it, 2 shut: computed from 21 and the page | — | — |
+
+**On the disc.** *Direct.* Each drawer's button sets var 21 as the drawer's script
+does, the handlers shut the drawer open as in the game, and the card draws the open
+drawer's image list while var 21 names it: one look for the chest shut and one for each
+drawer open. Sirrus's bottom drawer is drawn by var 35, with the page or without it.
+The sliding movies are left for later. Every drawer opens and shuts as in the game, so
+the red page and the torn note are reached as they are there.
+
+The drawers' handlers are lowered in `ld-myst/src/drawers.rs`, which also finds, from
+each drawer's script, the image list that draws it open; `lower_state.rs` adds it to
+the card's looks ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** The lowering's unit tests in `drawers.rs` read the scripts; the real disc's
+red page is taken from the open bottom drawer in `ld-vm/tests/real_pages.rs` (ignored).
 
 ## D'ni: the ending with Atrus
 
@@ -2024,3 +2059,93 @@ library through the Myst book, and the bad ending without it, where the open boo
 no link. `ld-vm/tests/real_fireplace.rs` (ignored) reaches D'ni from the island,
 through the fireplace and the green book, and plays on to the good ending
 ([the fireplace](#myst-island-the-fireplace)).
+
+## The ages' pages
+
+**Original.** Every age but D'ni holds a red page and a blue page, which the player
+takes back to Myst Island for Sirrus's and Achenar's books. A click on a page (opcode
+3, on var 102 for the red page and 103 for the blue in every age) takes it while it is
+in its place and puts it back while it is held; one page is held at a time, and taking
+one puts back the one held (*observed*: the scripts; *likely*: the engine). The engine
+reads whether a page is in its place from the page held (var 1000) and the books
+(vars 1001 and 1002), as for the library's pages: it is there unless it is held, in its
+book, or the books are gone. Where the pages lie:
+
+| Age | Red page | Blue page |
+|---|---|---|
+| Selenitic | card 1228, hotspot 0 | card 1155, hotspot 0 |
+| Mechanical | card 6201, hotspot 0 | in Achenar's crate (card 6020, hotspot 0) |
+| Stoneship | Sirrus's chest of drawers, the bottom drawer (card 2197, hotspot 1) | card 2002, hotspot 0 |
+| Channelwood | Sirrus's bed drawer (card 3318, hotspot 1) | Achenar's room, card 3012, hotspot 0 |
+
+Three of the places hide the page under something that opens, and the engine reads the
+two together in one value that picks the picture: Sirrus's bed drawer in Channelwood
+(var 102: shut, open without the page, open with it), opened by handler 118 (var 18)
+and shut by the room's cards' entry (`INIT` 203), with the page and a button that
+shuts it there only while it is open; Achenar's crate in Mechanical (var 2: shut with
+the page, shut without, open without, open with it, by the crate open, var 3); and
+Sirrus's bottom drawer in Stoneship (var 35: open without the page, open with it, or
+shut, by the drawer open, var 21) ([the chests of drawers](#stoneship-the-chests-of-drawers)).
+Taking a page gates nothing in the age; it gates the brothers' endings on Myst Island.
+
+Beside the pages, a few of the ages' things lead nowhere and keep nothing the game
+reads again (*observed*: the scripts): Channelwood's holoprojector in Achenar's room
+(card 3012, hotspots 1 to 4, handler 117) picks one of four recordings (var 17) that
+its monitor shows; Stoneship's telescope (card 2218, a control, handlers 105 to 107)
+looks round the sea, Achenar's hologram (card 2013) is moved by a slider (handlers 113
+to 115) and the cloud orbs play a movie while the pointer is over them (handlers 121,
+122); Mechanical's bird (card 6027, hotspot 7) sings as its crank is turned (handlers
+101 to 103), its three crystals light while the pointer is over them (handlers 127 to
+132, vars 20 to 22 from 1100), and each throne's panel opens or shuts the way through it (cards
+6220, 6226, 6238; vars 0 and 1, toggled by the panel's script, then handler 100 turns
+the way on or off, and the card's entry, `INIT` handler 200, enables it by the panel's
+variable).
+
+**State.**
+
+| Variable | Values | Life | Kept by |
+|---|---|---|---|
+| 1000, the held page | 0 none, 1 to 6 the blue pages and 7 to 12 the red, library first, then Selenitic, Mechanical, Stoneship, Channelwood, the fireplace; 13 the white page | progress | engine |
+| 1001, 1002, the red and blue books | bit 0 the library's page, then Selenitic, Mechanical, Stoneship, Channelwood | the game | saved game |
+| 102, 103, the red and blue page present | 0, 1: computed from 1000, 1001, 1002 and the books gone | — | — |
+| Channelwood 102 | 0 shut, 1 open without the page, 2 open with it: computed, also from 18 | — | — |
+| Channelwood 18, the bed drawer open | 0, 1 | Sirrus's room: shut each time play comes to it | engine |
+| Mechanical 2 | 0 to 3: computed, also from 3, the crate open | — | — |
+| Stoneship 35 | 0 open without the page, 1 open with it, 2 shut: computed, also from 21 | — | — |
+| Channelwood 17, the recording | 4 | the age | engine |
+| Mechanical 20 to 22, a crystal lit | 0, 1: computed from 1100, the crystal lit while the pointer is over it | — | — |
+| Mechanical 0, 1, Achenar's and Sirrus's throne panels open | 0, 1 | the age | saved game |
+
+The pages are the game's progress, which save codes and the pages screen already carry
+([the fireplace](#myst-island-the-fireplace)); an age's page needs no state of its own.
+
+**On the disc.** *Direct.* Each page's place is a button while the page is there, which
+takes it, and while it is held, which puts it back, as the library's and the fireplace's
+pages are; the page held shows on the pages screen and is kept by the save code. The
+places hidden under a drawer or the crate are read together with it, so the picture
+shows the drawer or crate open with the page, or without it once it is taken, and the
+page's button is there only while it can be seen. Sirrus's bed drawer opens by its
+button and shuts by the button the data gives it, and is shut again on coming back to
+his room, as the room's entry does in the game. The holoprojector's buttons set the
+recording, which the monitor's picture shows; the recordings themselves are movies,
+left for later, as are the telescope's views, the hologram's slider, the cloud orbs'
+movies and the bird's song, which the disc gives no button (nothing they keep is read
+again). The crystals are shown unlit (vars 20 to 22 fixed at 0). Each throne's way
+through is a button while its panel's variable is set, whether or not the data
+enables it, as the throne's entry handler does. Nothing the game lets the player take
+is lost: every page is taken and put back where the game allows, and nothing new is
+reachable.
+
+The page formulas are in `ld-myst/src/age_pages.rs` (vars 102 and 103, with the three
+covers), read as the library's pages are (`state.rs`, `PagePresent`); handlers 117, 118
+and 203 are lowered in `actions.rs`, the drawer's hotspots tied to var 18 in
+`lower_state.rs` (`ENABLED_WITH`), and the thrones' entry handler 200 as enabling its
+target by its variable word ([lowering.md › Actions](lowering.md#actions)).
+
+**Tests.** `ld-vm/tests/pages.rs` builds a small stack for each age with its two pages,
+Channelwood's with Sirrus's bed drawer laid out as in the game, and checks that each
+page is taken, shown as held on the pages screen and kept by the save code at the age's
+arrival, and put back; that the bed drawer's page and its shut button are there only
+while the drawer is open. `ld-vm/tests/real_pages.rs` (ignored) does the same on the
+real disc for each age, opening Stoneship's bottom drawer and Channelwood's bed drawer
+first.

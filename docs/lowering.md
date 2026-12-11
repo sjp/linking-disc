@@ -143,21 +143,26 @@ computed ones.
 | 3, 7, 15, 19–29, 31 | the tank valve and the pipe valves (vars 8–14), by where they send the water |
 | 4, 32 | the same and the pipe bridge (var 6): [puzzles.md](puzzles.md#channelwood-the-water) |
 | 33 | the spiral stair's upper door (var 16), 1 while it is open |
+| 102, 103 | the page held and the books (1000–1002), and for 102 Sirrus's bed drawer (18): [puzzles.md](puzzles.md#the-ages-pages) |
 
 | Stoneship var | Computed from |
 |---|---|
 | 0–4, 11, 12 | the part drained (1100), the chest's valve and water (vars 6, 10), the chest open (7), the key (8) and the trapdoor (5): the pump's buttons, the chest floating, the lighthouse's and the key's pictures, and the trapdoor unlockable: [puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse) |
-| 13, 19, 30, 31, 33 | the power (var 14), the ship's chamber light (16), the part drained, a room's door (18) and a side door (15): [puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose) |
+| 13, 19, 30, 31, 33, 36 | the power (var 14), the ship's chamber light (16), the part drained, a room's door (18), a side door (15) and the cabin door's card's scratch value (105): [puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose) |
+| 35, 102, 103 | the page held and the books (1000–1002), and for 35 the drawer open (21): [puzzles.md](puzzles.md#the-ages-pages) |
 
 | Mechanical var | Computed from |
 |---|---|
 | 7 | the elevator's step (var 11), 1 at the step the door opens at: [puzzles.md](puzzles.md#mechanical-the-elevator-rotation) |
 | 6 | the fortress's direction (var 5), 1 at the direction at which the doorways show the big cog: [puzzles.md](puzzles.md#mechanical-the-fortress-rotation) |
+| 2, 102, 103 | the page held and the books (1000–1002), and for 2 Achenar's crate (3): [puzzles.md](puzzles.md#the-ages-pages) |
+| 20–22 | fixed at 0: the crystals are shown unlit |
 
 | Selenitic var | Computed from |
 |---|---|
 | 7, 25, 31–33 | the maze runner's position (1100): the window, the compass, and whether forward, a turn and back lead elsewhere in the engine's table: [puzzles.md](puzzles.md#selenitic-the-maze-runner) |
 | 1107–1126 | a receiver source's angle (1102–1106), its digits: [puzzles.md](puzzles.md#selenitic-the-sound-receiver) |
+| 102, 103 | the page held and the books (1000–1002): [puzzles.md](puzzles.md#the-ages-pages) |
 | 1127–1136 | a receiver source's angle and its emitter (vars 0–4), its arrows' lights near the engine's angle |
 
 Selenitic's receiver's source lights and digits (9–17) are not read: each of the receiver's cards
@@ -250,10 +255,28 @@ the data is enabled for the values that the scripts turning it on set, and one e
 in the data for every value but those that the scripts turning it off set. A hotspot
 switched by scripts that set no variable, or by a flip, is taken as the data has it,
 except where a script turns it on as it changes a variable through a handler or a
-toggle, which `ENABLED_WITH` in `lower_state.rs` ties to the variable being 1:
+toggle, which `ENABLED_WITH` in `lower_state.rs` ties to a value of the variable:
 Stoneship's way into a brother's room once handler 101 opens its door (cards 2255 and
 2294, var 18) and the Myst book on the ship's cabin's table once it is raised (card
-2080, var 20).
+2080, var 20), both at 1; Channelwood's Sirrus's bed drawer (card 3318, var 18: the
+drawer at 0, its red page and the button that shuts it at 1). Mechanical's thrones' ways
+through (cards 6220, 6226 and 6238) are enabled by their card's `INIT` handler 200
+while the panel's variable it names in its variable word is not 0, whatever the data
+says.
+
+A hotspot that the data enables and that lies wholly under an earlier hotspot of the
+card that is always enabled (enabled in the data, not zip mode, and switched by nothing
+on the card: no script turns it on or off, no `INIT` handler takes it as its target,
+and no table ties it to a variable) gives no button: the engine finds the earlier one
+first wherever the player clicks, so no player can use it. Hotspots that an `INIT`
+handler or a redesign gives buttons of their own are kept, and so are those a redesign
+changes on its copies of a card (the sound lock's close-ups lead back by hotspot 7). On
+the real disc these are 15: Myst Island 4359 hotspot 2 and 4690 hotspot 3; Channelwood
+3050 hotspot 7, 3155, 3170, 3270 and 3347 hotspot 2, 3237 hotspot 4 and 3535 hotspot 1;
+Mechanical 6002 and 6052 hotspot 4 and 6094 hotspot 3; Selenitic 1147 hotspot 7 (the
+turn left under the sound lock's button), 1179 hotspot 2 and 1191 hotspot 3. Each
+duplicates the earlier hotspot's way or lies under a button; the report counts them
+with the hotspots dropped.
 
 A button's ID is the hotspot's position in the card's `RLST`, plus 100 for each
 further card the same hotspot goes to; its hint comes from the cursor as in the
@@ -324,6 +347,9 @@ listed in a book, as putting it in ends the game.
 | Channelwood 104, 122 (the tank valve) | opens it (var 8 = 1) and shuts it (0) |
 | Channelwood 102 (stepping into an elevator) | goes to the card of its second argument |
 | Channelwood 201, 202 (`INIT`: the hotspot a lever runs, the valve a handle sets) | none: they name what the card's controls work, below |
+| Channelwood 117 (the holoprojector's buttons) | the recording (var 17) set to its argument ([puzzles.md](puzzles.md#the-ages-pages)) |
+| Channelwood 118 (Sirrus's bed drawer), 203 (`INIT` of his room's cards) | the drawer open (var 18 = 1), and shut (0) |
+| Mechanical 100 (after a throne's panel is toggled) | none: the way through is enabled by the panel's variable, as its card's `INIT` handler 200 does |
 | Mechanical 204 (`INIT` of the elevator room) | none: the cog is drawn at rest |
 | Mechanical 205 (`INIT` of the fortress's rotation room), 206 and 209 (`INIT` of the simulator) | none: the speed lever's button turns the fortress, and the simulator keeps nothing |
 | Selenitic 105–109 and 111 (the receiver's source buttons and the sound after them), 102 (its sigma button), 203 (its `INIT`) | none: the card shown is the source, and the sounds are for later ([puzzles.md](puzzles.md#selenitic-the-sound-receiver)) |
@@ -336,6 +362,7 @@ listed in a book, as putting it in ends the game.
 | Stoneship 101 (a brother's room's door) | the door open (var 18 = 1) |
 | Stoneship 116 (the compass rose's buttons) | its argument 1: the ship's chamber lit (var 16 = 1); otherwise the power failed (14 = 2) and the chamber dark (16 = 0) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Stoneship 202, 204 (`INIT` of the battery), 203, 205, 206 (`INIT` of the tunnels) | none: the gauge is not drawn, and the alarm is for later |
+| Stoneship 104 (a drawer slid shut), 125 (the drawer open shut first) | no drawer open (var 21 = 0); 103 and 111 (a drawer slid open), which draw it, and 209 (`INIT` of Achenar's chest), none: the card draws the drawer var 21 names ([puzzles.md](puzzles.md#stoneship-the-chests-of-drawers)) |
 | D'ni 200 (`INIT` of Atrus's room, 5014) | the ending not decided (106 = 0): Atrus asks for the page (1) with the white page held (1000 = 13), the bad ending (3) with anything else; run by the moves into the room ([puzzles.md](puzzles.md#dni-the-ending-with-atrus)) |
 | D'ni 101 (Atrus's hand) | Atrus asking (106 = 1): he is away (2) and nothing is held (1000 = 0); away: he is back, the good ending (4), with every bit of both books set (1001 = 1002 = 127) |
 | D'ni 100, 300 (`EXIT` of Atrus's room) | none |
@@ -388,14 +415,17 @@ keeping the bitmask of the sliders at their notes
 ([puzzles.md](puzzles.md#selenitic-the-sound-lock)). On Stoneship the generator's
 handle (108, 109, 110) is one button, while the power is off or failed, that turns it on
 (`Set` 14 to 1) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose));
-the telescope (105, 106, 107) is left for later. Buttons of one
+the telescope (105, 106, 107) and Achenar's hologram's slider (113, 114, 115), which only
+move a view, get none, as does Mechanical's bird's crank (101, 102, 103), which only
+plays its song ([puzzles.md](puzzles.md#the-ages-pages)). Buttons of one
 hotspot that do the same are one button only within one band.
 
 A hover area (kind 13), which the game drives by the pointer entering and leaving it,
 gets buttons in the same way for its two handlers together: on Myst Island the side of
 the matchbox (181, 182), which strikes a held match, and the boiler's pilot (185, 147),
 which a lit match lights; the courtyard boxes' (183, 184), which show the box, give none,
-as the disc always shows it. An `INIT` handler may give buttons to the hotspot it names
+as the disc always shows it, and so do Stoneship's cloud orbs (121, 122), which play a
+movie, and Mechanical's crystals (127 to 132), which light, shown unlit. An `INIT` handler may give buttons to the hotspot it names
 as its target, which the game does not let the player use: Myst Island's 216, on each
 card that shows the tree, gives the tree's picture one that moves the tree a position
 with the boiler's pressure, as time does in the game. A hotspot whose click script is a
@@ -520,6 +550,21 @@ the actions lowered, left for each puzzle (and as links to other ages) and left 
 unknown, hotspots never enabled, the states with no
 button and the scenes waiting in them, and the computed variables read at their
 initial value with the number of places that read each.
+
+With every age lowered, the whole game leaves no action for a puzzle or as unknown.
+What the report still lists, and why:
+
+- Hotspots never enabled: on Myst Island 7 (above); on Channelwood 8, the hotspots
+  that the levers run (card 3161 hotspot 6; 3246, 3247, 3252, 3256, 3259 and 3262
+  hotspot 1; 3385 hotspot 2), which the player cannot click: their buttons are on the
+  levers ([Actions](#actions)).
+- Computed variables read at their initial value: Myst Island's 46 and 47, the number
+  of pages in each brother's book, which only pick the movie the book plays (cards
+  4363 and 4371), left for Phase 4.
+- Hotspots wholly under an earlier one, which give no button
+  ([Buttons](#buttons)).
+- Things that only play a movie or a sound, which give no button until movies come
+  ([puzzles.md](puzzles.md#the-ages-pages)).
 
 ### Myst Island, with state
 
