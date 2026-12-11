@@ -648,7 +648,16 @@ sets them from where the disc keeps its variables:
   hold in the age outside the area, and each must be a move to a state the region's
   moves lead to from every entry into the age that leads to the state pressed in from
   (so that the age's ways out are replayed from it with every frame); otherwise it is a
-  `dead_read` finding and the area is kept whole, as above;
+  `dead_read` finding and the area is kept whole, as above. A panel whose check reads every
+  control keeps, beside each control, a small flag that it is at the answer, which the
+  check reads instead (the rocket's and the sound lock's sliders): the flags are the area's *keys*, its bits' summary that tells
+  states apart everywhere. Each value of the area's bits is noted with the keys it is
+  met with, and the area's entries are pressed again only with the values met with
+  the keys of the state pressed in, so a flag that says "at the answer" is never
+  pressed again with a control elsewhere. Of the bits the area's scenes write besides
+  its own, those count as keys that the region's moves change only from the area's
+  scenes, and a move from outside the area pressed again with another value must
+  leave them as it does with its own;
 - **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
   that the arrow keys select from its own and back, and Enter is pressed on each
   button the arrow keys select.
@@ -661,7 +670,9 @@ game of an island and an age, whose two puzzles explore 142 + 286 + 242 states t
 apart (against 112,692 for every state), as do a book of 12 pages that only its own
 scene keeps and a puzzle whose door shows a switch read with the age's page, 142 + 184
 + 286 (against 120,248), and finds a puzzle that play cannot set back from within its
-own scenes. The paths are then the arrow keys
+own scenes. A panel of two controls of 8 positions each, checked by their flags,
+explores 238 states taken apart (against 83,888), and the controls' areas fail once
+something else changes the flags. The paths are then the arrow keys
 and presses of the way the exploration found, played out and checked on the machine:
 the same on every run, but not always the shortest.
 

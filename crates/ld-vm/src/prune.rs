@@ -71,6 +71,15 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
     used
 }
 
+/// The variables a scene changes.
+fn written_in(scene: &Scene) -> BTreeSet<VariableId> {
+    let mut written: BTreeSet<VariableId> = scene.on_enter.iter().map(|e| e.variable()).collect();
+    for b in &scene.buttons {
+        written.extend(b.action.effects.iter().map(|e| e.variable()));
+    }
+    written
+}
+
 /// `options` with what lets the exploration of `disc`'s program, compiled under
 /// `limits`, take its state apart, from where the disc keeps its variables:
 ///
@@ -100,7 +109,9 @@ fn used_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   on entering them) that only the region's scenes use, but not every scene they
 ///   are kept in, in groups as above, are each an [`Area`] of the scenes that use
 ///   them: a puzzle of an age, whose state the age's other scenes do not read, or the
-///   controls of a panel, each shown and set on a close-up of its own;
+///   controls of a panel, each shown and set on a close-up of its own. The region's
+///   own variables the area's scenes write besides are its [`Area::keys`]: a flag
+///   that a control is at the answer, which the panel's check reads;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
@@ -222,6 +233,7 @@ fn split_options(
         let area = Area {
             bits: bits(&mut variables.iter().copied()),
             scenes,
+            keys: [0; GPRMS as usize],
         };
         if game_only
             && area.scenes.is_disjoint(&in_regions)
@@ -256,11 +268,26 @@ fn split_options(
     // are kept in use.
     let regions: Vec<BTreeSet<SceneId>> =
         options.regions.iter().map(|r| r.scenes.clone()).collect();
+    let local: BTreeSet<VariableId> = disc
+        .variables
+        .iter()
+        .filter(|v| matches!(v.life, Life::Local(_)))
+        .map(|v| v.id)
+        .collect();
     for region in &regions {
         for (variables, scenes) in own_groups(disc, region) {
+            // What the area's scenes write of the region's own state but the area's
+            // may summarise it: a panel's flag that a control is at the answer.
+            let written: BTreeSet<VariableId> = scenes
+                .iter()
+                .filter_map(|s| by_id.get(s))
+                .flat_map(|s| written_in(s))
+                .filter(|v| local.contains(v) && !variables.contains(v))
+                .collect();
             let area = Area {
                 bits: bits(&mut variables.iter().copied()),
                 scenes,
+                keys: bits(&mut written.into_iter()),
             };
             if area.scenes != *region && !failed.contains(&area) {
                 options.areas.push(area);

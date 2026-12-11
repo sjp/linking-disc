@@ -7,7 +7,9 @@
 //! them, and so do a book whose page only its own scene keeps and a puzzle that shows
 //! a switch read with the rest of the island; a puzzle that play cannot set back from
 //! within its own scenes is found. The disc's own screens shown in the age are explored
-//! once for what they read, not once for every state of the age.
+//! once for what they read, not once for every state of the age. A panel whose check
+//! reads a flag kept beside each control keeps its controls apart, unless something
+//! else changes the flags.
 
 use std::collections::BTreeSet;
 
@@ -854,4 +856,168 @@ fn the_controls_of_a_panel_add_their_states() {
     // or not, rather than one on every scene of the panel for each position of the
     // other control.
     assert!(many - few <= 2 * 2 * 4, "{few} then {many} states");
+}
+
+/// Which of the panel's controls are at the answer, a bit for each, kept beside them.
+const AT_ANSWER: VariableId = VariableId(12);
+/// The position of each control the panel's check wants.
+const ANSWER: u16 = 2;
+
+/// [`game_with_panel`] where each close-up's button keeps its control's bit of
+/// [`AT_ANSWER`] as it turns the control, and a button on every card of the panel
+/// opens a door, scene 603, with both controls at [`ANSWER`]; the door leads back to
+/// scene 100.
+fn game_with_checked_panel(values: u16) -> Disc {
+    let mut disc = game_with_panel(values);
+    let add = |variable, amount| Effect::Add {
+        variable,
+        amount,
+        at_end: AtEnd::Wrap,
+    };
+    let subtract = |variable, amount| Effect::Subtract {
+        variable,
+        amount,
+        at_end: AtEnd::Clamp,
+    };
+    let all = (1 << 2) - 1;
+    for (place, (id, control)) in [(601, CONTROL_A), (602, CONTROL_B)].into_iter().enumerate() {
+        let bit = 1 << place;
+        let scene = disc
+            .scenes
+            .iter_mut()
+            .find(|s| s.id == SceneId(id))
+            .unwrap();
+        let other = (0..values).filter(|&v| v != ANSWER - 1 && v != ANSWER);
+        scene.buttons[0].when = Some(Condition::Or(
+            other.map(|v| Condition::equals(control, v)).collect(),
+        ));
+        scene.buttons.push(button(
+            2,
+            vec![add(control, 1), add(AT_ANSWER, bit)],
+            None,
+            Some(Condition::equals(control, ANSWER - 1)),
+        ));
+        scene.buttons.push(button(
+            3,
+            vec![add(control, 1), subtract(AT_ANSWER, bit)],
+            None,
+            Some(Condition::equals(control, ANSWER)),
+        ));
+    }
+    let panel = [600, 601, 602, 603];
+    for scene in disc.scenes.iter_mut().filter(|s| panel.contains(&s.id.0)) {
+        scene.buttons.push(button(
+            4,
+            Vec::new(),
+            Some(603),
+            Some(Condition::equals(AT_ANSWER, all)),
+        ));
+    }
+    disc.scenes.push(scene(
+        603,
+        vec![button(0, Vec::new(), Some(100), None)],
+        Vec::new(),
+    ));
+    let panel: Vec<SceneId> = panel[..3].iter().map(|&s| SceneId(s)).collect();
+    disc.variables.push(Variable {
+        id: AT_ANSWER,
+        values: all + 1,
+        initial: 0,
+        life: Life::Local(panel),
+    });
+    disc.checkpoints.as_mut().unwrap().regions[0]
+        .scenes
+        .push(SceneId(603));
+    disc
+}
+
+#[test]
+fn a_panel_checked_by_flags_keeps_its_controls_apart() {
+    let limits = Limits::NATIVE;
+    let states = |values: u16| {
+        let disc = game_with_checked_panel(values);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        // Each control is an area of its close-up, which the flags summarise.
+        for close_up in [601, 602] {
+            let area = split
+                .areas
+                .iter()
+                .find(|a| a.scenes == BTreeSet::from([SceneId(close_up)]))
+                .unwrap();
+            assert!(area.keys.iter().any(|&k| k != 0));
+        }
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        // The door opens.
+        assert!(
+            parts
+                .paths
+                .iter()
+                .any(|p| program.menu(p.menu).unwrap().scene == SceneId(603))
+        );
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        (parts.states, every.states)
+    };
+    let (few, few_every) = states(4);
+    let (many, many_every) = states(8);
+    println!("taken apart: {few}, {many}; every state: {few_every}, {many_every}");
+    // Each position adds a state on its control's close-up, for each value of the
+    // flags, with the age's page taken or not.
+    assert!(many - few <= 2 * 2 * 4 * 4, "{few} then {many} states");
+}
+
+#[test]
+fn flags_changed_away_from_their_controls_summarise_nothing() {
+    // A button on the panel's card that clears the flags without the controls: they
+    // no longer follow the controls, so the controls' areas do not hold.
+    let mut disc = game_with_checked_panel(4);
+    let panel = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(600))
+        .unwrap();
+    panel.buttons.push(button(
+        3,
+        vec![Effect::Set {
+            variable: AT_ANSWER,
+            value: 0,
+        }],
+        None,
+        None,
+    ));
+    panel.buttons.sort_by_key(|b| b.id);
+    let limits = Limits::NATIVE;
+    let program = program(&disc, &limits);
+    let full = every_state(&disc);
+    let split = exploration_options(&disc, &limits, &full).unwrap();
+    let parts = check(&program, &split);
+    assert!(
+        parts
+            .findings
+            .iter()
+            .any(|f| f.kind() == FindingKind::DeadRead),
+        "{:?}",
+        parts.findings
+    );
+    let every = check(&program, &full);
+    let pruned = compile_pruned(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &limits,
+        &full,
+    )
+    .unwrap();
+    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+    assert_eq!(pruned.report.paths.len(), every.paths.len());
 }

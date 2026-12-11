@@ -429,12 +429,24 @@ pub struct Options {
 /// the region outside the area: each must be a move to a state the region's moves
 /// lead to from every entry into the region they lead to the state pressed in from,
 /// so that the ways out of the region are replayed from there with every frame.
+///
+/// Such an area may have *keys*: bits outside it, which tell states apart everywhere,
+/// that summarise its bits (a panel's flag that a control is at the answer, which the
+/// panel's check reads). Each value of the area's bits is noted with the keys it is
+/// met with, and its moves are pressed again only with the values met with the keys
+/// of the state pressed in. Of the keys given, those count that the region's moves
+/// change only from the area's scenes: there play changes the summary with the bits,
+/// and elsewhere the summary keeps the value it was left with; a move from outside
+/// the area pressed again with another value must leave them as it does with its
+/// own, or it is a [`Finding::DeadRead`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
     /// The scenes.
     pub scenes: BTreeSet<SceneId>,
     /// The bits.
     pub bits: Bits,
+    /// The keys that may summarise the bits; none for an area outside every region.
+    pub keys: Bits,
 }
 
 /// A part of the game the exploration explores once for all the values of some
@@ -1232,8 +1244,18 @@ struct Explorer<'a, 'o> {
     outside_area_bits: Bits,
     /// The areas of each scene in some, as bits.
     areas_of_scene: HashMap<SceneId, u64>,
-    /// The values each area's bits hold in the states visited outside it.
-    area_values: Vec<BTreeSet<Bits>>,
+    /// The keys each area's bits may be summarised by ([`Area::keys`]).
+    area_keys: Vec<Bits>,
+    /// The values each area's bits hold in the states visited outside it, each with
+    /// the bits of its keys there.
+    area_values: Vec<BTreeSet<(Bits, Bits)>>,
+    /// The bits the moves within its region change from the area's scenes, and from
+    /// its region's other scenes, for each area within a region.
+    changed_within: Vec<Bits>,
+    changed_outside: Vec<Bits>,
+    /// The keys that summarise each area's bits, once the exploration is done: those
+    /// of its keys that only the moves from its scenes change.
+    summaries: Vec<Bits>,
     /// The key presses to try again with each value of the areas' bits: the state,
     /// with the button selected, the key and the areas, in the order met.
     entries_to_check: Vec<(State, Key, u64)>,
@@ -1307,6 +1329,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
         }
         let areas_of_scene = areas.into_iter().collect();
         let area_values = vec![BTreeSet::new(); area_bits.len()];
+        let area_keys: Vec<Bits> = options.areas.iter().take(64).map(|a| a.keys).collect();
         let reach = if options.by_menu {
             disc.titlesets
                 .iter()
@@ -1343,7 +1366,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
             notes: Notes::default(),
             recall: Recall::default(),
             bounded: false,
+            changed_within: vec![NO_BITS; area_bits.len()],
+            changed_outside: vec![NO_BITS; area_bits.len()],
+            summaries: vec![NO_BITS; area_bits.len()],
             area_bits,
+            area_keys,
             areas_of_scene,
             area_values,
             entries_to_check: Vec::new(),
@@ -1533,9 +1560,56 @@ impl<'a, 'o> Explorer<'a, 'o> {
             let at = self.area_regions[i];
             if outside & 1 << i != 0 && (at.is_none() || at == context.region) {
                 let value = std::array::from_fn(|g| state.registers.gprms[g] & b[g]);
-                self.area_values[i].insert(value);
+                let keys = &self.area_keys[i];
+                let key = std::array::from_fn(|g| state.registers.gprms[g] & keys[g]);
+                self.area_values[i].insert((key, value));
             }
         }
+    }
+
+    /// Notes the bits a move within the region of context `here` changed from `from`
+    /// to `to`, for the areas within the region: from their scenes or from others.
+    fn note_changes(&mut self, here: &Context, from: &State, to: &State) {
+        let Some(region) = here.region else {
+            return;
+        };
+        for i in 0..self.area_bits.len() {
+            if self.area_regions[i] != Some(region) {
+                continue;
+            }
+            let changed = if here.areas & 1 << i != 0 {
+                &mut self.changed_within[i]
+            } else {
+                &mut self.changed_outside[i]
+            };
+            for g in 0..GPRMS as usize {
+                changed[g] |= from.registers.gprms[g] ^ to.registers.gprms[g];
+            }
+        }
+    }
+
+    /// Sets [`Explorer::summaries`] from the changes the moves made.
+    fn find_summaries(&mut self) {
+        for i in 0..self.area_bits.len() {
+            let (keys, within, outside) = (
+                self.area_keys[i],
+                self.changed_within[i],
+                self.changed_outside[i],
+            );
+            self.summaries[i] = std::array::from_fn(|g| keys[g] & within[g] & !outside[g]);
+        }
+    }
+
+    /// The values of area `i`'s bits met outside it with the summary `state` has.
+    fn values_for(&self, i: usize, state: &State) -> Vec<Bits> {
+        let summary = &self.summaries[i];
+        self.area_values[i]
+            .iter()
+            .filter(|(key, _)| {
+                (0..GPRMS as usize).all(|g| (key[g] ^ state.registers.gprms[g]) & summary[g] == 0)
+            })
+            .map(|&(_, value)| value)
+            .collect()
     }
 
     /// The frame bits of `state` in `context` that tell entries into a region apart:
@@ -1666,27 +1740,20 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let Some(region) = context.region else {
             return false;
         };
-        let mut states = vec![from];
-        for (i, b) in self.area_bits.iter().enumerate() {
-            if areas & 1 << i == 0 {
-                continue;
+        let Some(states) = self.with_values(from, areas, MOST) else {
+            return false;
+        };
+        // The summaries of the areas the state is outside of, which the press must
+        // leave as it does with the state's own values.
+        let mut summaries = NO_BITS;
+        for (i, summary) in self.summaries.iter().enumerate() {
+            if self.area_regions[i] == Some(region) && context.areas & 1 << i == 0 {
+                for g in 0..GPRMS as usize {
+                    summaries[g] |= summary[g];
+                }
             }
-            if states.len() * self.area_values[i].len() > MOST {
-                return false;
-            }
-            states = states
-                .iter()
-                .flat_map(|s| {
-                    self.area_values[i].iter().map(move |v| {
-                        let mut s = *s;
-                        for g in 0..GPRMS as usize {
-                            s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
-                        }
-                        s
-                    })
-                })
-                .collect();
         }
+        let own = self.vm.press(from, key).ok();
         let has = |bits: &Vec<u64>, n: usize| bits[n / 64] & 1 << (n % 64) != 0;
         states.iter().all(|&s| {
             if s == from {
@@ -1699,6 +1766,13 @@ impl<'a, 'o> Explorer<'a, 'o> {
             };
             let to = self.context(&next);
             if to.region != Some(region) || !taint.keeps(&context.frame) {
+                return false;
+            }
+            let kept = own.is_some_and(|own| {
+                (0..GPRMS as usize)
+                    .all(|g| (own.registers.gprms[g] ^ next.registers.gprms[g]) & summaries[g] == 0)
+            });
+            if !kept {
                 return false;
             }
             let Some(&target) = self.region_nodes.get(&(region, self.key(next, &to))) else {
@@ -1715,18 +1789,35 @@ impl<'a, 'o> Explorer<'a, 'o> {
     fn leads_to_known(&self, from: State, key: Key, areas: u64) -> bool {
         /// The most combinations of values tried for one key press.
         const MOST: usize = 1 << 16;
-        let mut states = vec![from];
+        let Some(states) = self.with_values(from, areas, MOST) else {
+            return false;
+        };
+        states.iter().all(|&s| {
+            s == from
+                || match self.vm.press(s, key) {
+                    Ok(next) => self.known(next, &self.context(&next)),
+                    // A fault is reported where play meets it.
+                    Err(_) => true,
+                }
+        })
+    }
+
+    /// `state` with each combination of the values of the bits of the areas `areas`
+    /// met outside them with its summaries; `None` if there are more than `most`.
+    fn with_values(&self, state: State, areas: u64, most: usize) -> Option<Vec<State>> {
+        let mut states = vec![state];
         for (i, b) in self.area_bits.iter().enumerate() {
             if areas & 1 << i == 0 {
                 continue;
             }
-            if states.len() * self.area_values[i].len() > MOST {
-                return false;
+            let values = self.values_for(i, &state);
+            if states.len() * values.len() > most {
+                return None;
             }
             states = states
                 .iter()
                 .flat_map(|s| {
-                    self.area_values[i].iter().map(move |v| {
+                    values.iter().map(move |v| {
                         let mut s = *s;
                         for g in 0..GPRMS as usize {
                             s.registers.gprms[g] = s.registers.gprms[g] & !b[g] | v[g];
@@ -1736,14 +1827,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 })
                 .collect();
         }
-        states.iter().all(|&s| {
-            s == from
-                || match self.vm.press(s, key) {
-                    Ok(next) => self.known(next, &self.context(&next)),
-                    // A fault is reported where play meets it.
-                    Err(_) => true,
-                }
-        })
+        Some(states)
     }
 
     /// The state as the exploration tells it apart from others: untracked registers
@@ -2110,6 +2194,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 let leaves_keypad = keypad && !self.typing.contains_key(&next.menu);
                 if to.region == Some(region) && taint.keeps(&frame) && !leaves_keypad {
                     self.note_values(&next, &to);
+                    self.note_changes(&here, &state, &next);
                     if entered != 0 && self.region_entries_noted.insert((n, button, key, entered)) {
                         self.region_entries.push((n, button, key, entered));
                     }
@@ -2256,6 +2341,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 return (edges, new, false);
             }
             self.note_values(&result, &there);
+            let start = self.nodes[from].state;
+            self.note_changes(here, &start, &result);
             let result_key = self.key(result, &there);
             let call = Call {
                 button,
@@ -2375,6 +2462,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             }
         }
         if !self.bounded {
+            self.find_summaries();
             self.check_entries();
             self.check_region_entries();
         }
