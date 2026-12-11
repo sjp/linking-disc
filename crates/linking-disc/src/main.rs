@@ -1,5 +1,6 @@
 //! `linking-disc` command-line interface.
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -73,6 +74,10 @@ enum Command {
         /// How VIDEO_TS is authored: natively, or with dvdauthor to compare the two.
         #[arg(long = "backend", value_name = "BACKEND", value_enum, default_value_t)]
         authoring: pipeline::Authoring,
+        /// The number of threads to make the stills in; 1 makes them one at a time. It
+        /// changes no output [default: the number of CPUs].
+        #[arg(long, value_name = "N", value_parser = parse_jobs)]
+        jobs: Option<NonZeroUsize>,
     },
     /// Rebuild in a fresh work cache and check every stage against the expected
     /// hashes, naming the first stage that differs.
@@ -80,6 +85,10 @@ enum Command {
         /// The video standard [default: both].
         #[arg(long)]
         standard: Option<VideoStandard>,
+        /// The number of threads to make the stills in; 1 makes them one at a time. It
+        /// changes no output [default: the number of CPUs].
+        #[arg(long, value_name = "N", value_parser = parse_jobs)]
+        jobs: Option<NonZeroUsize>,
     },
     /// Check the external tools against the pinned versions.
     Tools {
@@ -160,6 +169,7 @@ fn run(cli: Cli) -> Result<()> {
             stack,
             out,
             authoring,
+            jobs,
         } => pipeline::run(
             &source,
             &tools,
@@ -169,14 +179,21 @@ fn run(cli: Cli) -> Result<()> {
                 standard,
                 out,
                 authoring,
+                jobs: jobs.unwrap_or_else(default_jobs),
             },
         ),
-        Command::Verify { standard } => {
+        Command::Verify { standard, jobs } => {
             let standards = match standard {
                 Some(standard) => vec![standard],
                 None => vec![VideoStandard::Pal, VideoStandard::Ntsc],
             };
-            verify::run(&source, &tools, Path::new(WORK_DIR), &standards)
+            verify::run(
+                &source,
+                &tools,
+                Path::new(WORK_DIR),
+                &standards,
+                jobs.unwrap_or_else(default_jobs),
+            )
         }
         Command::Inventory { json } => inventory::run(&source, &tools, Path::new(WORK_DIR), json),
         Command::Debug(DebugCommand::DumpImages { stack }) => {
@@ -198,6 +215,20 @@ fn run(cli: Cli) -> Result<()> {
     }
 }
 
+/// Parses `--jobs`: a number of threads, at least 1.
+fn parse_jobs(text: &str) -> Result<NonZeroUsize, String> {
+    let n: usize = text
+        .parse()
+        .map_err(|_| format!("{text:?} is not a number of threads"))?;
+    NonZeroUsize::new(n).ok_or_else(|| "at least one thread is needed".to_owned())
+}
+
+/// The number of threads to make the stills in when `--jobs` is not given: one per
+/// CPU, or 1 if their number cannot be found.
+fn default_jobs() -> NonZeroUsize {
+    std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
+}
+
 fn main() -> Result<()> {
     run(Cli::parse())
 }
@@ -210,5 +241,14 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn jobs_must_be_a_positive_number() {
+        assert_eq!(parse_jobs("4"), Ok(NonZeroUsize::new(4).unwrap()));
+        assert!(parse_jobs("0").is_err());
+        assert!(parse_jobs("-1").is_err());
+        assert!(parse_jobs("all").is_err());
+        assert!(Cli::try_parse_from(["linking-disc", "build", "--jobs", "0"]).is_err());
     }
 }

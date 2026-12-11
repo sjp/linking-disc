@@ -16,10 +16,12 @@
 //! them, and to the report on the general parameter registers (`….registers.json`):
 //! what each is for, and where each state variable is kept.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::fs::{self, File};
 use std::io::{Read, Seek};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
@@ -29,13 +31,14 @@ use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
-use ld_media::{Layer, Line, composite, draw_lines, encode_still};
+use ld_media::{Layer, Line, Screen, composite, draw_lines, encode_still};
 use ld_mohawk::{Archive, decode_image};
 use ld_myst::{
     Age, Game, ImageRef, NavGraph, Stack, Still, lower_game, lower_stack_with_state, start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
+use rayon::prelude::*;
 
 use crate::PIPELINE_VERSION;
 use crate::extract;
@@ -88,6 +91,8 @@ pub struct Options {
     pub standard: VideoStandard,
     pub out: PathBuf,
     pub authoring: Authoring,
+    /// The number of threads the stills are made in. It changes no output.
+    pub jobs: NonZeroUsize,
 }
 
 /// The base name of the output files of a build: of the whole game, or of one age.
@@ -453,39 +458,61 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let ages = ages_json(&game, &pruned);
 
     // The stills the program shows, each made from the archive of the first age that
-    // has it, in age and hash order.
+    // has it, in age and hash order, then the disc's own screens (the title and pause
+    // menus of a disc with state): chosen in order, made in parallel, gathered in
+    // order.
     let shown: BTreeSet<MediaRef> = program.menus().filter_map(|(_, m)| m.still).collect();
-    let mut stills = BTreeMap::new();
-    let mut still_keys = Vec::new();
-    let mut still_hashes = Vec::new();
-    let mut still_bytes = 0;
-    for (lowering, archive) in game.ages.iter().zip(archives.iter_mut()) {
+    let mut jobs = Vec::new();
+    let mut chosen = BTreeSet::new();
+    for (age, lowering) in game.ages.iter().enumerate() {
         for (hash, recipe) in &lowering.stills {
             let still = MediaRef {
                 hash: *hash,
                 kind: MediaKind::Still,
             };
-            if !shown.contains(&still) || stills.contains_key(&still) {
-                continue;
+            if shown.contains(&still) && chosen.insert(still) {
+                jobs.push((still, StillJob::Card { age, recipe }));
             }
-            let decoded = render_still(archive, recipe)?;
-            let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
-                .with_context(|| format!("cannot encode still {hash}"))?;
-            still_keys.push(encoded.key.to_string());
-            still_hashes.push(file_digest(&encoded.path)?.to_string());
-            still_bytes += encoded.bytes;
-            stills.insert(still, encoded.path);
         }
     }
-    // The disc's own screens (the title and pause menus of a disc with state), after
-    // the game's stills.
     for screen in &program.screens {
-        let encoded = encode_still(&cache, &tools.ffmpeg, &screen.screen.render(), standard)
-            .with_context(|| format!("cannot encode the screen {}", screen.screen.heading()))?;
+        jobs.push((screen.still, StillJob::Screen(&screen.screen)));
+    }
+    let age_names: Vec<&str> = stacks.iter().map(|s| s.name.as_str()).collect();
+    let encoded = map_in_order(
+        options.jobs,
+        &jobs,
+        BTreeMap::new,
+        |archives, (still, job)| match job {
+            StillJob::Card { age, recipe } => {
+                let archive = match archives.entry(*age) {
+                    btree_map::Entry::Occupied(e) => e.into_mut(),
+                    btree_map::Entry::Vacant(e) => {
+                        e.insert(extract::open_archive(&extracted.entry, age_names[*age])?)
+                    }
+                };
+                let decoded = render_still(archive, recipe)?;
+                let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
+                    .with_context(|| format!("cannot encode still {}", still.hash))?;
+                Ok((file_digest(&encoded.path)?, encoded))
+            }
+            StillJob::Screen(screen) => {
+                let encoded = encode_still(&cache, &tools.ffmpeg, &screen.render(), standard)
+                    .with_context(|| format!("cannot encode the screen {}", screen.heading()))?;
+                Ok((file_digest(&encoded.path)?, encoded))
+            }
+        },
+    )
+    .context("cannot make the stills")?;
+    let mut stills = BTreeMap::new();
+    let mut still_keys = Vec::new();
+    let mut still_hashes = Vec::new();
+    let mut still_bytes = 0;
+    for ((still, _), (digest, encoded)) in jobs.iter().zip(encoded) {
         still_keys.push(encoded.key.to_string());
-        still_hashes.push(file_digest(&encoded.path)?.to_string());
+        still_hashes.push(digest.to_string());
         still_bytes += encoded.bytes;
-        stills.insert(screen.still, encoded.path);
+        stills.insert(*still, encoded.path);
     }
     // One key and one output hash for all the stills: the SHA-256 of their keys, and of
     // the SHA-256 of their files, in still order (the screens last), one per line.
@@ -674,7 +701,55 @@ fn ages_json(game: &Game, pruned: &Pruned) -> Json {
     )
 }
 
-/// The SHA-256 of the file at `path`.
+/// A still to make: a card's, from its age's archive, or one of the disc's own screens.
+enum StillJob<'a> {
+    Card { age: usize, recipe: &'a Still },
+    Screen(&'a Screen),
+}
+
+/// Runs `f` on each of `items` in a pool of `jobs` threads, with a state for each
+/// worker that `init` makes, and returns the results in the order of `items`. If any
+/// fails, the error is the first in the order of `items`, however many threads there
+/// are: the items before a failure are always tried, those after it may not be.
+fn map_in_order<T, S, R>(
+    jobs: NonZeroUsize,
+    items: &[T],
+    init: impl Fn() -> S + Sync + Send,
+    f: impl Fn(&mut S, &T) -> Result<R> + Sync + Send,
+) -> Result<Vec<R>>
+where
+    T: Sync,
+    R: Send,
+{
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(jobs.get())
+        .build()
+        .context("cannot start the worker threads")?;
+    let first_failure = AtomicUsize::new(usize::MAX);
+    let results: Vec<Option<Result<R>>> = pool.install(|| {
+        items
+            .par_iter()
+            .enumerate()
+            .map_init(init, |state, (i, item)| {
+                if i > first_failure.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let result = f(state, item);
+                if result.is_err() {
+                    first_failure.fetch_min(i, Ordering::Relaxed);
+                }
+                Some(result)
+            })
+            .collect()
+    });
+    // Every item before the first failure was tried, so the first `None` can only come
+    // after it, where collecting has stopped.
+    results
+        .into_iter()
+        .map(|r| r.expect("every item before the first failure is tried"))
+        .collect()
+}
+
 /// The picture of a still: its image, with the parts of its layers, then its lines,
 /// drawn over it.
 fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Result<RgbImage> {
@@ -718,6 +793,7 @@ fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Resu
     Ok(picture)
 }
 
+/// The SHA-256 of the file at `path`.
 fn file_digest(path: &Path) -> Result<Digest> {
     let file = File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
     let (digest, _) =
@@ -773,6 +849,43 @@ mod tests {
         // 30 years of 365 days and 7 leap days (1972, …, 1996), in seconds.
         assert_eq!(SOURCE_DATE_EPOCH, (30 * 365 + 7) * 86_400);
         assert!((1..=ld_udf::MAX_EPOCH).contains(&SOURCE_DATE_EPOCH));
+    }
+
+    #[test]
+    fn work_in_parallel_is_gathered_in_order() {
+        let items: Vec<u32> = (0..200).collect();
+        for jobs in [1, 2, 3, 8] {
+            let jobs = NonZeroUsize::new(jobs).unwrap();
+            let squares = map_in_order(jobs, &items, || (), |_, &n| Ok(n * n)).unwrap();
+            assert_eq!(squares, items.iter().map(|n| n * n).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn the_first_failure_in_order_is_reported_whatever_the_threads() {
+        let items: Vec<u32> = (0..500).collect();
+        let fails = [37, 38, 120, 250, 499];
+        for jobs in [1, 2, 3, 4, 8, 16] {
+            let jobs = NonZeroUsize::new(jobs).unwrap();
+            for _ in 0..5 {
+                let error = map_in_order(
+                    jobs,
+                    &items,
+                    || (),
+                    |_, &n| {
+                        // Failures come at once and the rest take a while, so with
+                        // several threads a later failure often comes first in time.
+                        if fails.contains(&n) {
+                            bail!("item {n} fails");
+                        }
+                        std::thread::sleep(std::time::Duration::from_micros(200));
+                        Ok(n)
+                    },
+                )
+                .unwrap_err();
+                assert_eq!(error.to_string(), "item 37 fails", "with {jobs} threads");
+            }
+        }
     }
 
     #[test]

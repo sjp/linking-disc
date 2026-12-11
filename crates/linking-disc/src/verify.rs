@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -179,9 +180,16 @@ pub fn first_difference(expected: &[Expected], built: &[Expected]) -> Option<Dif
 }
 
 /// The `verify` command: builds the game for each of `standards` in a fresh work cache
-/// under `work` and compares each stage with the expected hashes. Fails if any stage
-/// differs or if there are no expected hashes for the input on this architecture.
-pub fn run(source: &Source, tools: &Tools, work: &Path, standards: &[VideoStandard]) -> Result<()> {
+/// under `work`, making the stills in `jobs` threads, and compares each stage with the
+/// expected hashes. Fails if any stage differs or if there are no expected hashes for
+/// the input on this architecture.
+pub fn run(
+    source: &Source,
+    tools: &Tools,
+    work: &Path,
+    standards: &[VideoStandard],
+    jobs: NonZeroUsize,
+) -> Result<()> {
     let InputIdentity::Known(known) = &source.identity else {
         bail!(
             "cannot verify an unknown source image: expected hashes are only recorded for \
@@ -204,6 +212,7 @@ pub fn run(source: &Source, tools: &Tools, work: &Path, standards: &[VideoStanda
             standard,
             out: dir.join("out"),
             authoring: pipeline::Authoring::Native,
+            jobs,
         };
         let build = pipeline::build(source, tools, &dir, &options)?;
         let built = rows(known.id, standard, ARCH, &build.stages);

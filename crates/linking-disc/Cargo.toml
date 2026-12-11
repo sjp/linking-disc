@@ -21,6 +21,7 @@ ld-myst = { path = "../ld-myst" }
 ld-source = { path = "../ld-source" }
 ld-udf = { path = "../ld-udf" }
 ld-vm = { path = "../ld-vm" }
+rayon.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
