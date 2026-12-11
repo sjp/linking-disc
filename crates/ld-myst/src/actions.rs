@@ -27,6 +27,7 @@ use crate::imager::{
 };
 use crate::maze;
 use crate::observatory;
+use crate::power;
 use crate::pump;
 use crate::receiver;
 use crate::rocket;
@@ -342,8 +343,11 @@ pub(crate) fn handler_cases(stack: &str, number: u16, entry: &ScriptEntry) -> Op
         // door button opens onto the station at the entry or the exit.
         ("selen", n) if let Some(cases) = maze::handler_cases(n, entry) => cases,
         // Stoneship's key falls down the lighthouse's stairs if held, and the chest's
-        // card's entry marks it shut.
+        // card's entry marks it shut; a compass rose button lights the ship's chamber
+        // or makes the power fail; the battery's gauge and the tunnels' alarm keep
+        // nothing.
         ("stone", n) if let Some(cases) = pump::handler_cases(n, entry) => cases,
+        ("stone", n) if let Some(cases) = power::handler_cases(n, entry) => cases,
         // Opening the door of a brother's room, which its card's entry shuts again.
         ("stone", 101) => vec![Case::always(vec![Write::Set(18, 1)])],
         _ => return None,
@@ -433,6 +437,8 @@ pub(crate) fn control_buttons(
         // A slider of the sound lock, named by its variable: a note up or down on its
         // close-up, its close-up elsewhere.
         ("selen", sound_lock::SLIDER) => sound_lock::SLIDER_PANEL.buttons(card, variable),
+        // Stoneship's generator's handle: the battery charged, so the power comes on.
+        ("stone", power::HANDLE) => Some(power::handle_buttons()),
         _ => None,
     }
 }
@@ -533,6 +539,16 @@ pub(crate) fn toggle_cases(stack: &str, number: u16) -> Option<Vec<Case>> {
         "myst" => courtyard::toggle_cases(number),
         "mechan" => code_lock::toggle_cases(number),
         "stone" => pump::toggle_cases(number),
+        _ => None,
+    }
+}
+
+/// The cases of setting a catalogue number to a value (opcode 1) that does more than
+/// set it, which the lowering carries to the disc, `None` for any other: shutting
+/// Stoneship's side doors also turns a failed power off.
+pub(crate) fn set_cases(stack: &str, number: u16, value: u16) -> Option<Vec<Case>> {
+    match stack {
+        "stone" => power::set_cases(number, value),
         _ => None,
     }
 }

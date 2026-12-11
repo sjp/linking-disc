@@ -16,8 +16,8 @@ use ld_mohawk::{Action as HotspotAction, Archive, CardImage, CardTarget, Opcode,
 
 use crate::actions::{
     Band, Case, ControlButton, Left, When, Write, control_buttons, handler_cases, hotspot_buttons,
-    hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons, take_from_vault,
-    take_page, target_buttons, toggle_cases, vault_page,
+    hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons, set_cases,
+    take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
@@ -450,10 +450,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             }])
         };
         Ok(match entry.opcode {
-            Opcode::SetVariable => one(Write::Set(
-                entry.var,
-                *entry.args.first().ok_or(Left::Unknown)?,
-            )),
+            Opcode::SetVariable => {
+                let value = *entry.args.first().ok_or(Left::Unknown)?;
+                set_cases(stack, entry.var, value).or_else(|| one(Write::Set(entry.var, value)))
+            }
             Opcode::ToggleVariable => {
                 toggle_cases(stack, entry.var).or_else(|| one(Write::Toggle(entry.var)))
             }

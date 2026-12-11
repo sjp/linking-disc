@@ -41,6 +41,7 @@ mod nav;
 mod observatory;
 mod output;
 mod pages;
+mod power;
 mod pump;
 mod receiver;
 mod rocket;
