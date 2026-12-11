@@ -35,13 +35,14 @@ use std::process::{Command, Output};
 use ld_cache::Digest;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
+use ld_compile::enter_code::DELETE;
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef};
 use ld_dvd::{DiscMedia, menu_overlay};
 use ld_ir::{ButtonId, MediaRef, SceneId, VideoStandard};
 use ld_mohawk::Archive;
 use ld_myst::{Age, NavGraph, Stack, lower_game, start_card};
 use ld_testkit::ScratchDir;
-use ld_vm::{FindingKind, Key, Options, State, Vm, compile_pruned};
+use ld_vm::{FindingKind, Key, Options, State, Vm, checkpoint_codes, compile_pruned};
 use serde_json::Value;
 
 /// The ages `build` builds the game from, in its order.
@@ -113,7 +114,7 @@ fn program(
     dir: &Path,
     standard: VideoStandard,
     limits: &Limits,
-) -> (CompiledDisc, BTreeMap<MenuRef, [bool; 4]>) {
+) -> (CompiledDisc, BTreeMap<MenuRef, [bool; 4]>, Vec<Vec<u8>>) {
     // The ages as `build` lowers them: each whose archive was extracted, with cards.
     let files = sorted_dir_entries(&dir.join("work/extract"))
         .unwrap()
@@ -174,23 +175,49 @@ fn program(
             (at, used)
         })
         .collect();
-    (program, inks)
+    let codes = checkpoint_codes(&pruned.disc);
+    (program, inks, codes)
 }
 
 /// Every state `ld-vm` reaches from first play, with the shortest key sequence to it,
-/// breadth first with the keys in [`Key::ALL`] order.
-fn states(vm: &Vm<'_>) -> Vec<(State, Vec<Key>)> {
+/// breadth first with the keys in [`Key::ALL`] order; on the keypads, the symbols
+/// typed are only those of a prefix of one of `codes` (the code of each checkpoint),
+/// as every code typed in full would be far too many states.
+fn states(vm: &Vm<'_>, codes: &[Vec<u8>]) -> Vec<(State, Vec<Key>)> {
+    let program = vm.disc();
+    let typed_on = |state: &State| {
+        let scene = program.menu(state.menu).unwrap().scene;
+        codes
+            .first()
+            .and_then(|c| (0..=c.len()).find(|&t| SceneId::keypad(t) == scene))
+    };
     let start = vm.start().unwrap();
     let mut seen = BTreeSet::from([start]);
-    let mut queue = VecDeque::from([(start, Vec::new())]);
+    let mut queue = VecDeque::from([(start, Vec::new(), Vec::<u8>::new())]);
     let mut states = Vec::new();
-    while let Some((state, keys)) = queue.pop_front() {
+    while let Some((state, keys, typed)) = queue.pop_front() {
         for key in Key::ALL {
             let next = vm.press(state, key).unwrap();
+            let mut more = typed.clone();
+            if key == Key::Enter && typed_on(&state).is_some() {
+                let menu = program.menu(state.menu).unwrap();
+                let source = menu.button(state.button).unwrap().source;
+                if source == DELETE {
+                    more.pop();
+                } else if source.0 < 32 {
+                    more.push(u8::try_from(source.0).unwrap());
+                    if !codes.iter().any(|c| c.starts_with(&more)) {
+                        continue;
+                    }
+                }
+            }
+            if typed_on(&next).is_none() {
+                more.clear();
+            }
             if seen.insert(next) {
                 let mut to = keys.clone();
                 to.push(key);
-                queue.push_back((next, to));
+                queue.push_back((next, to, more));
             }
         }
         states.push((state, keys));
@@ -302,7 +329,7 @@ fn play(
         .join(format!("linking-disc-{standard}.manifest.json"));
     let manifest: Value = serde_json::from_str(&fs::read_to_string(manifest).unwrap()).unwrap();
 
-    let (program, inks) = program(dir, standard, &limits);
+    let (program, inks, codes) = program(dir, standard, &limits);
     assert_eq!(
         manifest["stages"][2]["output_sha256"],
         Digest::of_bytes(program.to_json().as_bytes()).to_string(),
@@ -311,7 +338,7 @@ fn play(
 
     // From every state, every key; and the steps `ld-vm` takes along each sequence.
     let vm = Vm::new(&program);
-    let states = states(&vm);
+    let states = states(&vm, &codes);
     assert!(states.len() > 1, "{standard}: the disc goes somewhere");
     let mut script = String::new();
     let mut steps = Vec::new();
