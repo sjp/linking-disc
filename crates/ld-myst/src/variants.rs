@@ -188,8 +188,14 @@ const RANGES: &[(&str, u16, u16)] = &[
 ];
 
 /// Computed variables that the planned redesigns read as one value: the Mechanical
-/// elevator's cog is shown at rest.
-pub(crate) const FIXED: &[(&str, u16, u16)] = &[("mechan", 12, 5)];
+/// elevator's cog is shown at rest, and its three crystals, which light while the
+/// pointer is over them, unlit.
+pub(crate) const FIXED: &[(&str, u16, u16)] = &[
+    ("mechan", 12, 5),
+    ("mechan", 20, 0),
+    ("mechan", 21, 0),
+    ("mechan", 22, 0),
+];
 
 /// Places that age handlers draw from state that no image list on the card names, by
 /// archive and card: the numbers of the state, catalogued or from [`RANGES`].

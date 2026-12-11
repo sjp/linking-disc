@@ -138,6 +138,15 @@ const BOOKCASE_MOVED: u16 = 303;
 /// Channelwood's holoprojector's buttons' handler, and the recording they pick.
 const HOLOPROJECTOR: u16 = 117;
 const RECORDING: u16 = 17;
+/// Controls and hover areas that only play a movie, move a picture or light one while
+/// the pointer is over them, by their handlers: Stoneship's telescope, Achenar's
+/// hologram's slider and the cloud orbs; Mechanical's bird's crank and its three
+/// crystals.
+const TELESCOPE: [u16; 3] = [105, 106, 107];
+const HOLOGRAM_SLIDER: [u16; 3] = [113, 114, 115];
+const CLOUD_ORB: [u16; 2] = [121, 122];
+const BIRD_CRANK: [u16; 3] = [101, 102, 103];
+const CRYSTALS: [[u16; 2]; 3] = [[127, 128], [129, 130], [131, 132]];
 /// The variable words that name the red and the blue book to handlers 115 and 300.
 const RED_BOOK: u16 = 100;
 const BLUE_BOOK: u16 = 101;
@@ -480,6 +489,10 @@ pub(crate) fn control_buttons(
         ("selen", sound_lock::SLIDER) => sound_lock::SLIDER_PANEL.buttons(card, variable),
         // Stoneship's generator's handle: the battery charged, so the power comes on.
         ("stone", power::HANDLE) => Some(power::handle_buttons()),
+        // Controls that only play a movie or move a picture, keeping nothing:
+        // Stoneship's telescope and Achenar's hologram's slider, Mechanical's bird's
+        // crank. Nothing until movies come.
+        ("stone", TELESCOPE | HOLOGRAM_SLIDER) | ("mechan", BIRD_CRANK) => Some(Vec::new()),
         _ => None,
     }
 }
@@ -524,6 +537,10 @@ pub(crate) fn hover_buttons(stack: &str, handlers: [u16; 2]) -> Option<Vec<Contr
         ("myst", PILOT_LIGHT) => Some(pilot_buttons()),
         // A courtyard box shows while the pointer is over it; the disc always shows it.
         ("myst", courtyard::HOVER) => Some(Vec::new()),
+        // Stoneship's cloud orbs play a movie while the pointer is over them, and
+        // Mechanical's crystals light: nothing until movies come, the crystals unlit.
+        ("stone", CLOUD_ORB) => Some(Vec::new()),
+        ("mechan", h) if CRYSTALS.contains(&h) => Some(Vec::new()),
         _ => None,
     }
 }
