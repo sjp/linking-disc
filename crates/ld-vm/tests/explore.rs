@@ -10,7 +10,9 @@
 //! once for what they read, not once for every state of the age. A panel whose check
 //! reads a flag kept beside each control keeps its controls apart, unless something
 //! else changes the flags. The island's walks, which read nothing, are explored once
-//! rather than once for every value of the island's shared state.
+//! rather than once for every value of the island's shared state. A lever of the age
+//! whose bits a panel's control shares is the lever's own in its scenes, and the
+//! screens shown there are a way there and back.
 
 use std::collections::BTreeSet;
 
@@ -1191,4 +1193,162 @@ fn walks_left_into_a_puzzle_by_another_way_reach_what_every_state_reaches() {
         let state = vm.replay(&path.keys).unwrap().last().state;
         assert_eq!(state.menu, path.menu);
     }
+}
+
+/// A control of a panel of the age, which play resets on entering the panel, and a
+/// lever of another part of the age, which play resets on entering that part: each
+/// is kept only in its own scenes, so they share their place in the registers.
+const PANEL_CONTROL: VariableId = VariableId(14);
+const SHARED_LEVER: VariableId = VariableId(15);
+
+/// [`game`] with a counter of `values` positions in the island's shared state, as in
+/// [`game_with_walk`] but without the walk, and two parts of the age off scene 200: a
+/// panel, scene 220, whose close-up, scene 221, turns a control of 4 positions and
+/// shows it, and a lever in scene 230, which play takes to scene 231, which shows it.
+/// The control is kept in scenes 220 and 221 and the lever in scenes 230 and 231.
+fn game_with_shared_bits(values: u16) -> Disc {
+    let mut disc = game();
+    disc.scenes[0].buttons.push(button(
+        3,
+        vec![Effect::Add {
+            variable: MARKER,
+            amount: 1,
+            at_end: AtEnd::Wrap,
+        }],
+        None,
+        None,
+    ));
+    disc.scenes[1].variants.push(variant(
+        Condition::And(vec![
+            Condition::equals(MARKER, values - 1),
+            Condition::equals(PAGE, 1),
+        ]),
+        114,
+    ));
+    disc.scenes[2].buttons.extend([
+        button(3, Vec::new(), Some(220), None),
+        button(4, Vec::new(), Some(230), None),
+    ]);
+    let turn = vec![Effect::Add {
+        variable: PANEL_CONTROL,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    disc.scenes.extend([
+        scene(
+            220,
+            vec![
+                button(0, Vec::new(), Some(200), None),
+                button(1, Vec::new(), Some(221), None),
+            ],
+            Vec::new(),
+        ),
+        scene(
+            221,
+            vec![
+                button(0, turn, None, None),
+                button(1, Vec::new(), Some(220), None),
+            ],
+            (1..4)
+                .map(|v| variant(Condition::equals(PANEL_CONTROL, v), 220 + v as u8))
+                .collect(),
+        ),
+        scene(
+            230,
+            vec![
+                button(0, toggle(SHARED_LEVER), None, None),
+                button(1, Vec::new(), Some(200), None),
+                button(2, Vec::new(), Some(231), None),
+            ],
+            Vec::new(),
+        ),
+        scene(
+            231,
+            vec![button(0, Vec::new(), Some(230), None)],
+            vec![variant(Condition::equals(SHARED_LEVER, 1), 231)],
+        ),
+    ]);
+    let age: Vec<SceneId> = [200, 201, 220, 221, 230, 231].map(SceneId).to_vec();
+    for v in &mut disc.variables {
+        if v.id == LEVER {
+            v.life = Life::Local(age.clone());
+        }
+    }
+    disc.variables.extend([
+        Variable {
+            id: MARKER,
+            values,
+            initial: 0,
+            life: Life::Game,
+        },
+        Variable {
+            id: PANEL_CONTROL,
+            values: 4,
+            initial: 0,
+            life: Life::Local(vec![SceneId(220), SceneId(221)]),
+        },
+        Variable {
+            id: SHARED_LEVER,
+            values: 2,
+            initial: 0,
+            life: Life::Local(vec![SceneId(230), SceneId(231)]),
+        },
+    ]);
+    disc.checkpoints.as_mut().unwrap().regions[1].scenes = age;
+    disc
+}
+
+#[test]
+fn bits_an_age_part_shares_with_a_panel_are_its_own_there() {
+    let limits = Limits::NATIVE;
+    let states = |values: u16, shared: bool| {
+        let mut disc = game_with_shared_bits(values);
+        if !shared {
+            // Without the lever's part, nothing shares the control's bits.
+            disc.scenes[2].buttons.pop();
+        }
+        let allocation = ld_compile::allocate(&disc, &limits).unwrap();
+        let (control, lever) = (
+            allocation.field(PANEL_CONTROL).copied().unwrap(),
+            allocation.field(SHARED_LEVER).copied().unwrap(),
+        );
+        assert!(control.gprm == lever.gprm && control.mask() & lever.mask() != 0);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        // The control is an area of its close-up, within the age.
+        assert!(
+            split
+                .areas
+                .iter()
+                .any(|a| a.scenes == BTreeSet::from([SceneId(221)]))
+        );
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        (parts.states, every.states)
+    };
+    let (few, few_every) = states(4, true);
+    let (many, many_every) = states(8, true);
+    let (few_alone, _) = states(4, false);
+    let (many_alone, _) = states(8, false);
+    println!(
+        "taken apart: {few}, {many}; without the lever's part: {few_alone}, {many_alone}; \
+         every state: {few_every}, {many_every}"
+    );
+    // The lever's part adds its states once, not once for each value of the island's
+    // shared state: the screens shown from it are a way there and back.
+    assert_eq!(
+        many - few,
+        many_alone - few_alone,
+        "{few} then {many} states"
+    );
 }

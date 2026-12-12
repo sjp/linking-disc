@@ -698,7 +698,13 @@ sets them from where the disc keeps its variables:
   change and others only read (whether the observatory's year has centuries, by which
   the years' close-up draws their tens) ties no scene to that group: it is one of
   its keys. A move that, followed bit by bit, keeps the area's bits and the region's
-  frame is pressed again once for all the values rather than once for each;
+  frame is pressed again once for all the values rather than once for each. A
+  variable kept only in some scenes shares its place in the registers with one kept
+  only in others (the sound lock's sliders and the sound receiver's angles, say):
+  in the scenes of the other, those bits are that variable's, not the area's
+  (`Area::elsewhere`), so they tell states apart there, and a scene reading its own
+  variable there neither enters the area nor makes a way through the screens and
+  back a way out of the age;
 - **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
   that the arrow keys select from its own and back, and Enter is pressed on each
   button the arrow keys select.
@@ -716,7 +722,10 @@ counter of 8 values in the island's shared state, explores 284 states taken apar
 (704 with the walk outside every region; against 28,542 for every state). A panel of
 two controls of 8 positions each, checked by their flags, explores 168 states taken
 apart (against 83,888), and the controls' areas fail once
-something else changes the flags. The paths are then the arrow keys
+something else changes the flags. A lever of the age that shares its bits with a
+panel's control adds its 36 states once, rather than once for each of the 8 values
+of a counter of the island (310 states taken apart, against 102,152 for every
+state). The paths are then the arrow keys
 and presses of the way the exploration found, played out and checked on the machine:
 the same on every run, but not always the shortest.
 
@@ -860,7 +869,21 @@ read the shared state 0.64 million (about 22,800 each for the clock's views and
 switches), the island's puzzles 0.32 million, and the disc's screens 1.9 million,
 most of them shown from Selenitic, as ways out of the age replayed for each value of
 the island's state rather than ways there and back; the observatory's close-ups 0.8 million and
-Mechanical's code lock 0.5 million. With the clock's
+Mechanical's code lock 0.5 million. Selenitic's sound lock and sound receiver keep
+their controls in the same bits (each panel's own, reset as play enters it), and each
+panel's areas held those bits in the other panel's scenes too, so that coming back
+from the screens there read an area: with the bits each panel's own in its scenes,
+the screens shown from Selenitic are ways there and back, and bounded at five million
+states the check takes about 280 s and 3.8 GB (3,948 menus not reached). Bounded at
+ten million it takes about 570 s and 8.8 GB at the peak, and still stops at the
+bound (3,929 menus not reached): Mechanical takes 2.9 million states (0.64 million
+for each close-up of the code lock: its wheels for each value of the game's progress
+met), the island's scenes that read the shared state 2.4 million (about 62,000 each
+for the clock's views), the island's puzzles 0.9 million and its walks 0.85 million
+(over 62,000 values of the shared state for each part of the walks), the
+observatory's close-ups 0.8 million, the screens shown from Selenitic 0.58 million
+(once for each of its scenes and each value of the progress met) and the fireplace
+0.44 million. With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs

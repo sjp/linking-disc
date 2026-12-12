@@ -439,6 +439,11 @@ pub struct Options {
 /// and elsewhere the summary keeps the value it was left with; a move from outside
 /// the area pressed again with another value must leave them as it does with its
 /// own, or it is a [`Finding::DeadRead`].
+///
+/// A variable kept only in some scenes may share its place in the registers with one
+/// kept only in others. Where some of the area's bits hold such another variable (a
+/// lever of another part of the age, say), they are that variable's: there they tell
+/// states apart, and are neither read nor kept as the area's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Area {
     /// The scenes.
@@ -447,6 +452,9 @@ pub struct Area {
     pub bits: Bits,
     /// The keys that may summarise the bits; none for an area outside every region.
     pub keys: Bits,
+    /// The scenes outside the area where some of its bits hold another variable, with
+    /// those bits.
+    pub elsewhere: BTreeMap<SceneId, Bits>,
 }
 
 /// A part of the game the exploration explores once for all the values of some
@@ -1104,6 +1112,8 @@ const NO_BITS: Bits = [0; GPRMS as usize];
 /// frame, and the bits that do not tell states apart.
 #[derive(Clone, Copy, Debug)]
 struct Context {
+    /// The scene, or for the disc's own screens the scene play was last in, if known.
+    scene: Option<SceneId>,
     /// The region, as its index in [`Options::regions`], or one past the last for the
     /// disc's own screens explored apart from the regions.
     region: Option<usize>,
@@ -1268,6 +1278,8 @@ struct Explorer<'a, 'o> {
     areas_of_scene: HashMap<SceneId, u64>,
     /// The keys each area's bits may be summarised by ([`Area::keys`]).
     area_keys: Vec<Bits>,
+    /// Where some of each area's bits hold another variable ([`Area::elsewhere`]).
+    area_elsewhere: Vec<HashMap<SceneId, Bits>>,
     /// The values each area's bits hold in the states visited outside it, each with
     /// the bits of its keys there.
     area_values: Vec<BTreeSet<(Bits, Bits)>>,
@@ -1368,6 +1380,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let areas_of_scene = areas.into_iter().collect();
         let area_values = vec![BTreeSet::new(); area_bits.len()];
         let area_keys: Vec<Bits> = options.areas.iter().take(64).map(|a| a.keys).collect();
+        let area_elsewhere = options
+            .areas
+            .iter()
+            .take(64)
+            .map(|a| a.elsewhere.iter().map(|(&s, &b)| (s, b)).collect())
+            .collect();
         let reach = if options.by_menu {
             disc.titlesets
                 .iter()
@@ -1409,6 +1427,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             summaries: vec![NO_BITS; area_bits.len()],
             area_bits,
             area_keys,
+            area_elsewhere,
             areas_of_scene,
             area_values,
             entries_to_check: Vec::new(),
@@ -1508,8 +1527,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
         // within it.
         let mut free = NO_BITS;
         if region != Some(self.screen_region()) {
-            for (i, b) in self.area_bits.iter().enumerate() {
+            for i in 0..self.area_bits.len() {
                 if self.area_regions[i] == region && areas & 1 << i == 0 {
+                    let b = self.area_bits_at(i, home);
                     for g in 0..GPRMS as usize {
                         free[g] |= b[g];
                     }
@@ -1517,6 +1537,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             }
         }
         Context {
+            scene: home,
             region,
             frame,
             dead,
@@ -1533,11 +1554,22 @@ impl<'a, 'o> Explorer<'a, 'o> {
         self.options.screen_frame != NO_BITS
     }
 
-    /// The bits of the areas `areas`.
-    fn bits_of(&self, areas: u64) -> Bits {
+    /// The bits of area `i` in scene `scene`: all of them, but those that hold another
+    /// variable there ([`Area::elsewhere`]).
+    fn area_bits_at(&self, i: usize, scene: Option<SceneId>) -> Bits {
+        let b = self.area_bits[i];
+        match scene.and_then(|s| self.area_elsewhere[i].get(&s)) {
+            Some(other) => std::array::from_fn(|g| b[g] & !other[g]),
+            None => b,
+        }
+    }
+
+    /// The bits of the areas `areas` in scene `scene`.
+    fn bits_of(&self, areas: u64, scene: Option<SceneId>) -> Bits {
         let mut bits = NO_BITS;
-        for (i, b) in self.area_bits.iter().enumerate() {
+        for i in 0..self.area_bits.len() {
             if areas & 1 << i != 0 {
+                let b = self.area_bits_at(i, scene);
                 for g in 0..GPRMS as usize {
                     bits[g] |= b[g];
                 }
@@ -1600,9 +1632,10 @@ impl<'a, 'o> Explorer<'a, 'o> {
     /// outside every region, and of those within the region `state` is in.
     fn note_values(&mut self, state: &State, context: &Context) {
         let outside = self.all_areas() & !context.areas;
-        for (i, b) in self.area_bits.iter().enumerate() {
+        for i in 0..self.area_bits.len() {
             let at = self.area_regions[i];
             if outside & 1 << i != 0 && (at.is_none() || at == context.region) {
+                let b = self.area_bits_at(i, context.scene);
                 let value = std::array::from_fn(|g| state.registers.gprms[g] & b[g]);
                 let keys = &self.area_keys[i];
                 let key = std::array::from_fn(|g| state.registers.gprms[g] & keys[g]);
@@ -1807,7 +1840,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let Some(region) = context.region else {
             return false;
         };
-        let bits = self.bits_of(areas);
+        let bits = self.bits_of(areas, context.scene);
         let mut kept = Taint::new(&bits, &NO_BITS);
         let Ok(next) = self.vm.press_tainted(from, key, &mut |_| {}, &mut kept) else {
             return false;
@@ -1970,12 +2003,20 @@ impl<'a, 'o> Explorer<'a, 'o> {
     /// `state` with each combination of the values of the bits of the areas `areas`
     /// met outside them with its summaries; `None` if there are more than `most`.
     fn with_values(&self, state: State, areas: u64, most: usize) -> Option<Vec<State>> {
+        let scene = self.context(&state).scene;
         let mut states = vec![state];
-        for (i, b) in self.area_bits.iter().enumerate() {
+        for i in 0..self.area_bits.len() {
             if areas & 1 << i == 0 {
                 continue;
             }
-            let values = self.values_for(i, &state);
+            let b = self.area_bits_at(i, scene);
+            let values: Vec<Bits> = self
+                .values_for(i, &state)
+                .into_iter()
+                .map(|v| std::array::from_fn(|g| v[g] & b[g]))
+                .collect::<BTreeSet<Bits>>()
+                .into_iter()
+                .collect();
             if states.len() * values.len() > most {
                 return None;
             }

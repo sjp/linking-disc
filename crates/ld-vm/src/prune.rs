@@ -111,7 +111,9 @@ fn written_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   them: a puzzle of an age, whose state the age's other scenes do not read, or the
 ///   controls of a panel, each shown and set on a close-up of its own. The region's
 ///   own variables the area's scenes write besides are its [`Area::keys`]: a flag
-///   that a control is at the answer, which the panel's check reads;
+///   that a control is at the answer, which the panel's check reads. Where some of an
+///   area's bits hold another variable, kept only in other scenes, they are that
+///   variable's ([`Area::elsewhere`]);
 /// - each area outside those regions is a [`Region`] too, of its scenes, whose frame
 ///   is every game-long variable they do not use and whose loose bits are the area's
 ///   ([`Region::loose`]): a puzzle of the island is explored once for each way into it
@@ -175,6 +177,31 @@ fn split_options(
         }
         options.dead.insert(scene.id, dead);
     }
+
+    // Where the bits of `variables` (those of an area of `scenes`) hold another
+    // variable, kept only in other scenes and sharing their place in the registers.
+    let elsewhere = |variables: &BTreeSet<VariableId>, scenes: &BTreeSet<SceneId>| {
+        let area = bits(&mut variables.iter().copied());
+        let mut out: BTreeMap<SceneId, Bits> = BTreeMap::new();
+        for v in disc.variables.iter().filter(|v| !variables.contains(&v.id)) {
+            let own = bits(&mut std::iter::once(v.id));
+            let shared: Bits = std::array::from_fn(|g| own[g] & area[g]);
+            if shared == [0; GPRMS as usize] {
+                continue;
+            }
+            let kept: Vec<SceneId> = match &v.life {
+                Life::Local(list) => list.clone(),
+                Life::Game | Life::Progress => disc.scenes.iter().map(|s| s.id).collect(),
+            };
+            for s in kept.into_iter().filter(|s| !scenes.contains(s)) {
+                let held = out.entry(s).or_insert([0; GPRMS as usize]);
+                for g in 0..GPRMS as usize {
+                    held[g] |= shared[g];
+                }
+            }
+        }
+        out
+    };
 
     let game_long: BTreeSet<VariableId> = disc
         .variables
@@ -304,6 +331,7 @@ fn split_options(
         let area = Area {
             bits: bits(&mut variables.iter().copied()),
             keys: bits(&mut keys.into_iter()),
+            elsewhere: elsewhere(&variables, &scenes),
             scenes,
         };
         if game_only
@@ -366,6 +394,7 @@ fn split_options(
                 .collect();
             let area = Area {
                 bits: bits(&mut variables.iter().copied()),
+                elsewhere: elsewhere(&variables, &scenes),
                 scenes,
                 keys: bits(&mut written.into_iter()),
             };
