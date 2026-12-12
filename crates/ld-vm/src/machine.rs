@@ -758,10 +758,40 @@ impl Shadow for Taint {
                         SetOp::Add => u32::from(a) + u32::from(b) <= u32::from(low),
                         _ => a >= b,
                     };
-                if !alone {
+                // Or they all lie below the constant's lowest bit, which neither change
+                // nor carry, and the rest does not pass either end of the range.
+                let below = (1u16 << c.trailing_zeros().min(15)) - 1;
+                let high = gprms[d] & !below;
+                let under = c != 0
+                    && tainted & !below == 0
+                    && match set.op {
+                        SetOp::Add => u32::from(high) + u32::from(c) <= 0xffff,
+                        _ => high >= c,
+                    };
+                if !alone && !under {
                     self.read(d, u16::MAX);
                     self.mix(d, (0, 0));
                 }
+            }
+            (SetOp::Mul | SetOp::Div, Ok(1)) => {}
+            (SetOp::Div, Ok(c)) if c.is_power_of_two() => {
+                // A shift down: the bits below the divisor's are dropped, the others
+                // moved.
+                let k = c.trailing_zeros();
+                self.derived[d] = self.frame(d) >> k;
+                self.kept[d] = 0;
+                self.dead[d] >>= k;
+            }
+            (SetOp::Mul, Ok(c))
+                if c.is_power_of_two()
+                    && u32::from(gprms[d] | self.frame(d) | self.dead[d]) << c.trailing_zeros()
+                        <= 0xffff =>
+            {
+                // A shift up that no value of the tainted bits takes past the range.
+                let k = c.trailing_zeros();
+                self.derived[d] = self.frame(d) << k;
+                self.kept[d] = 0;
+                self.dead[d] <<= k;
             }
             (_, operand) => {
                 // Multiplication and division, or addition of tainted values.
@@ -831,5 +861,75 @@ fn overflows(set: Set, gprms: &[u16; GPRMS as usize]) -> bool {
         SetOp::Mul => a * b > 0xffff,
         SetOp::Div | SetOp::Mod => b == 0,
         SetOp::Mov | SetOp::Swap | SetOp::And | SetOp::Or | SetOp::Xor => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn constant(gprm: u8, op: SetOp, value: u16) -> Set {
+        Set {
+            gprm,
+            op,
+            operand: Operand::Constant(value),
+        }
+    }
+
+    /// A taint of the bits `frame` of register 0.
+    fn taint(frame: u16) -> Taint {
+        let mut bits = [0; GPRMS as usize];
+        bits[0] = frame;
+        Taint::new(&bits, &[0; GPRMS as usize])
+    }
+
+    #[test]
+    fn a_field_above_the_frame_is_read_and_stepped_without_reading_it() {
+        // Register 0 holds a field in its top seven bits and the frame below them.
+        let frame = 0x01ff;
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = (40 << 9) | 0x0123;
+        let mut t = taint(frame);
+        // Read into register 1, shifted down: the frame's bits drop out.
+        let read = Set {
+            gprm: 1,
+            op: SetOp::Mov,
+            operand: Operand::Gprm(0),
+        };
+        t.set(read, &gprms);
+        gprms[1] = gprms[0];
+        t.set(constant(1, SetOp::Div, 1 << 9), &gprms);
+        gprms[1] >>= 9;
+        assert_eq!(t.frame(1), 0);
+        t.test(Test {
+            gprm: 1,
+            compare: ld_ir::Comparison::Gt,
+            value: 98,
+        });
+        // Shifted up again and added in place, above the frame.
+        t.set(constant(1, SetOp::Mul, 1 << 9), &gprms);
+        t.set(constant(0, SetOp::Add, 10 << 9), &gprms);
+        t.set(constant(0, SetOp::Sub, 5 << 9), &gprms);
+        assert!(t.keeps(&[frame, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn a_step_that_may_carry_through_the_frame_reads_it() {
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x00f0;
+        // The frame in the middle, the constant below it.
+        let mut t = taint(0x0f00);
+        t.set(constant(0, SetOp::Add, 0x0010), &gprms);
+        assert!(t.reads_frame);
+        // A shift up that may take the frame past the range.
+        let mut t = taint(0x0f00);
+        t.set(constant(0, SetOp::Mul, 1 << 5), &gprms);
+        assert!(t.reads_frame);
+        // Past the top of the range, the frame's value would not matter, but the
+        // step leaves the range.
+        gprms[0] = 0xff00;
+        let mut t = taint(0x00ff);
+        t.set(constant(0, SetOp::Add, 0x0200), &gprms);
+        assert!(t.reads_frame);
     }
 }
