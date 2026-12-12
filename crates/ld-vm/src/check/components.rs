@@ -1,6 +1,8 @@
 //! The exploration with the game's state taken apart by components
 //! ([`Options::components`]).
 
+use std::cell::Cell;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[allow(
     clippy::disallowed_types,
@@ -105,6 +107,20 @@ const MOST_RUNS: usize = 1 << 20;
 /// needs, for the witness search to find its way.
 const MOST_NEEDS: usize = 4;
 
+/// The bits of a component that a key press's runs read, and the values of those bits
+/// it was made for.
+#[allow(
+    clippy::disallowed_types,
+    reason = "the set is only looked up, never iterated"
+)]
+struct Read {
+    mask: Bits,
+    /// The values of the bits `taken` among the first `upto` values of the component.
+    made_for: HashSet<Bits>,
+    taken: Bits,
+    upto: u32,
+}
+
 /// What the exploration by components keeps besides the nodes.
 #[allow(
     clippy::disallowed_types,
@@ -124,7 +140,10 @@ pub(super) struct Components {
     known_transforms: HashSet<(usize, Transform)>,
     /// The key presses whose runs read each component.
     deps: Vec<Vec<Move>>,
-    known_deps: HashSet<(usize, Move)>,
+    /// For each component and key press whose runs read it, the bits of it they read,
+    /// and the values of it the press was made for: their bits read, and how many of
+    /// the first values they are.
+    read_by: HashMap<(usize, Move), Read>,
     /// The key presses to make again with a new value of a component (its index in
     /// the component's values).
     dirty: VecDeque<(Move, usize, u32)>,
@@ -189,7 +208,7 @@ impl Components {
             transforms: vec![Vec::new(); n],
             known_transforms: HashSet::default(),
             deps: vec![Vec::new(); n],
-            known_deps: HashSet::default(),
+            read_by: HashMap::default(),
             dirty: VecDeque::new(),
             node_of: HashMap::default(),
             edges: Vec::new(),
@@ -267,8 +286,34 @@ impl Explorer<'_, '_> {
             let Some((at, c, value)) = self.parts().dirty.pop_front() else {
                 break;
             };
+            if self.read_alike(at, c, value) {
+                continue;
+            }
             self.expand(at, Some((c, value)));
         }
+    }
+
+    /// Whether the key press `at` was made for a value of component `c` alike in every
+    /// bit of it that its runs read to its `i`th value: the press's runs with the new
+    /// value would go as theirs do. Every value before it was made or was alike to one
+    /// made, as the values to make it for again are taken in order.
+    fn read_alike(&mut self, at: Move, c: usize, i: u32) -> bool {
+        let parts = self.parts();
+        let values = &parts.values[c].list;
+        let Some(read) = parts.read_by.get_mut(&(c, at)) else {
+            return false;
+        };
+        if read.taken != read.mask {
+            // The bits read have grown: taken again.
+            read.made_for.clear();
+            read.upto = 0;
+            read.taken = read.mask;
+        }
+        for v in &values[read.upto as usize..i as usize] {
+            read.made_for.insert(and(v, &read.mask));
+        }
+        read.upto = read.upto.max(i);
+        !read.made_for.insert(and(&values[i as usize], &read.mask))
     }
 
     /// Makes the key press `at` with every value of the components its runs read that
@@ -296,6 +341,10 @@ impl Explorer<'_, '_> {
     /// values (or takes `run`, made so), then, for the first component whose bits it
     /// reads beyond those its value was chosen by, again with each value kept that
     /// differs in them; once every bit read is chosen, follows the state it leads to.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "the set is only looked up, never iterated"
+    )]
     fn enumerate(
         &mut self,
         at: Move,
@@ -335,8 +384,20 @@ impl Explorer<'_, '_> {
                 continue;
             }
             let parts = self.parts();
-            if parts.known_deps.insert((c, at)) {
-                parts.deps[c].push(at);
+            match parts.read_by.entry((c, at)) {
+                Entry::Occupied(mut e) => {
+                    let r = e.get_mut();
+                    r.mask = or(&r.mask, &read);
+                }
+                Entry::Vacant(e) => {
+                    e.insert(Read {
+                        mask: read,
+                        made_for: HashSet::default(),
+                        taken: NO_BITS,
+                        upto: 0,
+                    });
+                    parts.deps[c].push(at);
+                }
             }
             let given = assign.iter().find(|g| g.0 == c);
             let chosen = given.map_or(NO_BITS, |g| g.1);
@@ -598,15 +659,24 @@ impl Explorer<'_, '_> {
 
     /// Takes the moves and what each node needed, for the paths.
     pub(super) fn take_graph(&mut self) -> Graph {
+        let menus = self.nodes.iter().map(|n| n.state.menu).collect();
+        let kept = self.nodes.iter().map(|n| self.kept(&n.state)).collect();
         let parts = self.parts();
+        let made_from = parts
+            .values
+            .iter()
+            .enumerate()
+            .map(|(c, v)| MadeFrom::of(c, v))
+            .collect();
         Graph {
             edges: std::mem::take(&mut parts.edges),
             node_of: std::mem::take(&mut parts.node_of),
             values: std::mem::take(&mut parts.values),
             transforms: std::mem::take(&mut parts.transforms),
             bits: parts.bits.clone(),
-            menus: self.nodes.iter().map(|n| n.state.menu).collect(),
-            kept: self.nodes.iter().map(|n| self.kept(&n.state)).collect(),
+            menus,
+            kept,
+            made_from,
         }
     }
 }
@@ -626,6 +696,42 @@ pub(super) struct Graph {
     menus: Vec<MenuRef>,
     /// The components each node keeps.
     kept: Vec<Kept>,
+    /// For each component, its values by what they were first made from.
+    made_from: Vec<MadeFrom>,
+}
+
+/// The values of a component by what they were first made from: by changing another
+/// value in place, by a press that needed some of its bits to hold some value, or by
+/// a press that needed none.
+#[derive(Default)]
+struct MadeFrom {
+    changed: BTreeMap<u32, Vec<u32>>,
+    needing: BTreeMap<Bits, BTreeMap<Bits, Vec<u32>>>,
+    any: Vec<u32>,
+}
+
+impl MadeFrom {
+    fn of(c: usize, values: &Values) -> MadeFrom {
+        let mut out = MadeFrom::default();
+        for (v, made) in values.made.iter().enumerate() {
+            let Some(made) = made else {
+                continue;
+            };
+            let v = v as u32;
+            match (made.from, made.needs.iter().find(|g| g.0 == c)) {
+                (Some(w), _) => out.changed.entry(w).or_default().push(v),
+                (None, Some(&(_, mask, needed))) => out
+                    .needing
+                    .entry(mask)
+                    .or_default()
+                    .entry(needed)
+                    .or_default()
+                    .push(v),
+                (None, None) => out.any.push(v),
+            }
+        }
+        out
+    }
 }
 
 /// A path found to a menu: the keys, the state they lead to, and whether they were
@@ -649,7 +755,13 @@ impl Graph {
     /// bits `mask` are `value`: among those that first made each value of it, from
     /// the value they needed it to hold (or from any, if they needed none), and those
     /// that change it in place.
-    fn value_route(&self, c: usize, from: Bits, mask: &Bits, value: &Bits) -> Option<Vec<Step>> {
+    fn value_route(
+        &self,
+        c: usize,
+        from: Bits,
+        (mask, value): (&Bits, &Bits),
+        work: &Cell<usize>,
+    ) -> Option<Vec<Step>> {
         let values = &self.values[c];
         let start = *values.index.get(&from)?;
         let mut back: BTreeMap<u32, (u32, Step)> = BTreeMap::new();
@@ -668,7 +780,7 @@ impl Graph {
                 steps.reverse();
                 return Some(steps);
             }
-            if seen.len() > MOST_ROUTED_VALUES {
+            if seen.len() > MOST_ROUTED_VALUES || !spend(work) {
                 return None;
             }
             let mut next = |v: u32, made: &Made| {
@@ -685,17 +797,21 @@ impl Graph {
                     next(v, made);
                 }
             }
-            for (v, made) in values.made.iter().enumerate() {
-                let Some(made) = made else {
-                    continue;
-                };
-                let from_here = match (made.from, made.needs.iter().find(|g| g.0 == c)) {
-                    (Some(w), _) => w == u,
-                    (None, Some(&(_, m, needed))) => and(&held, &m) == needed,
-                    (None, None) => true,
-                };
-                if from_here {
-                    next(v as u32, made);
+            let index = &self.made_from[c];
+            let needing = index
+                .needing
+                .iter()
+                .filter_map(|(m, by)| by.get(&and(&held, m)));
+            let from_here = index
+                .changed
+                .get(&u)
+                .into_iter()
+                .chain(needing)
+                .flatten()
+                .chain(&index.any);
+            for &v in from_here {
+                if let Some(made) = &values.made[v as usize] {
+                    next(v, made);
                 }
             }
         }
@@ -744,6 +860,11 @@ const MOST_SEARCHED: usize = 4096;
 /// The most states the witness search tries in all in such looks, for each node.
 const SEARCHED_PER_NODE: usize = 4096;
 
+/// The most states the witness search tries in all in such looks, and the most key
+/// presses it makes in all, whatever the number of nodes.
+const MOST_SEARCHED_IN_ALL: usize = 4_000_000;
+const MOST_PRESSES_IN_ALL: usize = 4_000_000;
+
 /// The most moves into a node the witness search tries, whose needs play does not
 /// hold.
 const MOST_REPAIRS: usize = 8;
@@ -777,6 +898,20 @@ struct Witnesses<'g, 'a> {
     /// `most_searched`.
     searched: usize,
     most_searched: usize,
+    /// The steps taken in looking for ways through the moves found and the values,
+    /// which may be at most [`MOST_WORK`].
+    work: Cell<usize>,
+}
+
+/// The most steps the witness search takes in all in looking for ways through the
+/// moves found and the values of components.
+const MOST_WORK: usize = 200_000_000;
+
+/// Counts a step of the witness search's looking for ways; false past [`MOST_WORK`].
+fn spend(work: &Cell<usize>) -> bool {
+    let done = work.get() + 1;
+    work.set(done);
+    done <= MOST_WORK
 }
 
 impl Witnesses<'_, '_> {
@@ -1003,7 +1138,7 @@ impl Witnesses<'_, '_> {
             let current = and(&play.state.registers.gprms, &self.graph.bits[c]);
             let Some(step) = self
                 .graph
-                .value_route(c, current, &mask, &value)
+                .value_route(c, current, (&mask, &value), &self.work)
                 .and_then(|steps| steps.into_iter().next())
             else {
                 break;
@@ -1187,6 +1322,9 @@ impl Witnesses<'_, '_> {
         let mut queue = VecDeque::from([from]);
         let mut seen = BTreeSet::from([from]);
         while let Some(n) = queue.pop_front() {
+            if !spend(&self.work) {
+                return None;
+            }
             if n == to {
                 let mut route = Vec::new();
                 let mut m = to;
@@ -1249,7 +1387,10 @@ pub(super) fn paths(
         presses: 0,
         total: 0,
         searched: 0,
-        most_searched: SEARCHED_PER_NODE.saturating_mul(nodes.len()),
+        work: Cell::new(0),
+        most_searched: SEARCHED_PER_NODE
+            .saturating_mul(nodes.len())
+            .min(MOST_SEARCHED_IN_ALL),
     };
     if let Ok(start) = vm.start() {
         search.reached(&Play {
@@ -1258,7 +1399,9 @@ pub(super) fn paths(
         });
     }
     search.forward();
-    let budget = PRESSES_PER_NODE.saturating_mul(nodes.len());
+    let budget = PRESSES_PER_NODE
+        .saturating_mul(nodes.len())
+        .min(MOST_PRESSES_IN_ALL);
     let mut tried = vec![false; nodes.len()];
     loop {
         // The nodes not reached that some move leads to from one reached, of menus
@@ -1275,15 +1418,20 @@ pub(super) fn paths(
         if frontier.is_empty() || search.total >= budget {
             break;
         }
+        // The nodes of menus not shown yet first, one for each menu; the others only
+        // once none is left, for the ways on from them.
         let (unshown, rest): (Vec<usize>, Vec<usize>) = frontier
             .into_iter()
             .partition(|&n| !search.hits.contains_key(&nodes[n].state.menu));
-        for n in unshown.into_iter().chain(rest) {
+        let ways_on = unshown.is_empty();
+        for n in if ways_on { rest } else { unshown } {
             if search.total >= budget {
                 break;
             }
             tried[n] = true;
-            if search.found[n].is_none() {
+            if search.found[n].is_none()
+                && (ways_on || !search.hits.contains_key(&nodes[n].state.menu))
+            {
                 search.repair(n);
                 search.forward();
             }

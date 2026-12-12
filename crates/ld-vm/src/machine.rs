@@ -985,7 +985,16 @@ impl Provenance {
         let own = !constant & cb;
         let theirs = !constant & ca;
         let both = !(constant | own | theirs);
-        let from_operand = r.map_or(NO_BITS, |g| self.sources(g, theirs));
+        // The operand's bits that hold original bits in place, of the register whose
+        // original bits `d` holds in place (or `d` keeps none of its own): they stay
+        // in place, as a field written back where it was read from.
+        let carried = match r {
+            Some(g) if self.from[g] == self.from[d] || self.same[d] & !(theirs | constant) == 0 => {
+                theirs & self.same[g]
+            }
+            _ => 0,
+        };
+        let from_operand = r.map_or(NO_BITS, |g| self.sources(g, theirs & !carried));
         let from_both = or_bits(
             &self.sources(d, both),
             &r.map_or(NO_BITS, |g| self.sources(g, both)),
@@ -994,8 +1003,15 @@ impl Provenance {
             self.flip[d] ^= own & b & self.same[d];
         }
         self.clear(d, constant);
-        self.make(d, theirs, from_operand);
+        self.make(d, theirs & !carried, from_operand);
         self.make(d, both, from_both);
+        if let Some(g) = r.filter(|_| carried != 0) {
+            self.clear(d, carried);
+            self.from[d] = self.from[g];
+            self.same[d] |= carried;
+            let flipped = if op == SetOp::Xor { a & carried } else { 0 };
+            self.flip[d] |= (self.flip[g] & carried) ^ flipped;
+        }
     }
 
     /// Arithmetic `op` with operand register `r` (or a constant) on register `d`,
@@ -1108,12 +1124,24 @@ impl Shadow for Provenance {
     fn test(&mut self, test: Test, gprms: &[u16; GPRMS as usize]) {
         use ld_ir::Comparison;
         let g = usize::from(test.gprm);
-        let dependent = self.dependent(g);
         let held = test.holds(gprms);
+        // A comparison with a bound whose low bits are 0 goes the same way whatever
+        // the register's bits below them: `x < v` as `x / 2^t < v / 2^t`.
+        let v = u32::from(test.value);
+        let bound = match test.compare {
+            Comparison::Lt | Comparison::Ge => Some(v),
+            Comparison::Le | Comparison::Gt => Some(v + 1),
+            Comparison::Eq | Comparison::Ne => None,
+        };
+        let low = match bound {
+            Some(0) | None => 0,
+            Some(b) if b > 0xffff => u16::MAX,
+            Some(b) => ((1 << b.trailing_zeros()) - 1) as u16,
+        };
+        let dependent = self.dependent(g) & !low;
         self.decide(self.sources(g, dependent), held);
         // Every run that goes the same way has a value the test bounds: equal to the
         // constant, or at most some value, whose higher bits are then all 0.
-        let v = u32::from(test.value);
         let at_most = match (test.compare, held) {
             (Comparison::Eq, true) | (Comparison::Ne, false) => {
                 self.clear(g, u16::MAX);
@@ -1297,6 +1325,66 @@ mod tests {
         assert_eq!(p.kept(0), (0xff0f, 0));
         assert_eq!(p.sources(0, 0x00f0), field);
         assert_eq!(p.dependent(1) & 0xff00, 0);
+    }
+
+    #[test]
+    fn a_field_stepped_by_its_upper_digit_keeps_its_lower_bits_in_place() {
+        // Register 0 holds a field of 12 bits, stepped through a scratch register by
+        // 0x100: the bits below it pass through the scratch register unchanged.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x5312;
+        let mut p = traced(
+            &mut gprms,
+            &[
+                register(1, SetOp::Mov, 0),
+                constant(1, SetOp::And, 0x0fff),
+                constant(1, SetOp::Add, 0x0100),
+            ],
+        );
+        // It wraps at the top of the field: not here.
+        p.test(
+            Test {
+                gprm: 1,
+                compare: ld_ir::Comparison::Ge,
+                value: 0x1000,
+            },
+            &gprms,
+        );
+        for set in [constant(0, SetOp::And, !0x0fff), register(0, SetOp::Or, 1)] {
+            p.set(set, &gprms);
+            set.apply(&mut gprms);
+        }
+        assert_eq!(gprms[0], 0x5412);
+        // Bits 8 to 11 are made from themselves; the rest stay in place.
+        assert_eq!(p.kept(0), (0xf0ff, 0));
+        let mut digit = [0; GPRMS as usize];
+        digit[0] = 0x0f00;
+        assert_eq!(p.sources(0, 0x0f00), digit);
+    }
+
+    #[test]
+    fn a_comparison_with_a_round_bound_decides_on_the_bits_above_it() {
+        // Register 0 holds two fields: its low byte, and above it a count of 256s.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x0312;
+        let decided = |compare, value| {
+            let mut p = Provenance::default();
+            p.test(
+                Test {
+                    gprm: 0,
+                    compare,
+                    value,
+                },
+                &gprms,
+            );
+            p.decisions.iter().map(|(b, _)| b[0]).collect::<Vec<u16>>()
+        };
+        // Below 0x0400 whatever the low byte: the bits from 10 up decide it.
+        assert_eq!(decided(ld_ir::Comparison::Lt, 0x0400), [0xfc00]);
+        // At most 0x02ff: the bits from 8 up.
+        assert_eq!(decided(ld_ir::Comparison::Le, 0x02ff), [0xff00]);
+        // Equal to it: every bit.
+        assert_eq!(decided(ld_ir::Comparison::Eq, 0x0312), [0xffff]);
     }
 
     #[test]
