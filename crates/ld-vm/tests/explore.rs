@@ -9,7 +9,8 @@
 //! within its own scenes is found. The disc's own screens shown in the age are explored
 //! once for what they read, not once for every state of the age. A panel whose check
 //! reads a flag kept beside each control keeps its controls apart, unless something
-//! else changes the flags.
+//! else changes the flags. The island's walks, which read nothing, are explored once
+//! rather than once for every value of the island's shared state.
 
 use std::collections::BTreeSet;
 
@@ -462,8 +463,10 @@ fn two_puzzles_add_their_states() {
 fn a_puzzle_play_cannot_set_back_is_found() {
     // The first puzzle's dial is turned in the door's scene, which play cannot leave
     // back to the dial's: so play that comes back to the dial's scene through scene
-    // 102 shows a position there that it cannot give from within the puzzle.
-    let mut disc = game_with(&[PUZZLE_A]);
+    // 102 shows a position there that it cannot give from within the puzzle. Scene
+    // 102 also leads to the scene beyond the door, so that the walks between them,
+    // whose frame holds the dial, are entered there as they are at scene 102.
+    let mut disc = walk_beyond(game_with(&[PUZZLE_A]));
     let turn = disc
         .scenes
         .iter_mut()
@@ -515,6 +518,19 @@ fn a_puzzle_play_cannot_set_back_is_found() {
         dial_looks(&pruned.program, &pruned.report),
         dial_looks(&program, &every)
     );
+}
+
+/// `disc` with a button in scene 102 to the scene beyond the first puzzle's door.
+fn walk_beyond(mut disc: Disc) -> Disc {
+    let hub = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(102))
+        .unwrap();
+    let id = hub.buttons.len() as u32;
+    hub.buttons
+        .push(button(id, Vec::new(), Some(PUZZLE_A.2 + 2), None));
+    disc
 }
 
 /// A book off scene 102, in scene 500: a button turns its page on by one, going round,
@@ -1025,4 +1041,154 @@ fn flags_changed_away_from_their_controls_summarise_nothing() {
     .unwrap();
     assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
     assert_eq!(pruned.report.paths.len(), every.paths.len());
+}
+
+/// A counter of the island, kept for the whole game, which scene 101 reads with the
+/// age's page: part of the island's shared state.
+const MARKER: VariableId = VariableId(13);
+
+/// [`game`] with a counter of `values` positions, turned on by one in scene 100 and
+/// read in scene 101 with the age's page, and a walk of `length` scenes from scene 100
+/// and back, from scene 700 on, none of which reads or changes anything: each leads to
+/// the next and the one before, the first and last back to scene 100, and the middle
+/// one to scene 101.
+fn game_with_walk(length: u32, values: u16) -> Disc {
+    let mut disc = game();
+    let turn = vec![Effect::Add {
+        variable: MARKER,
+        amount: 1,
+        at_end: AtEnd::Wrap,
+    }];
+    disc.scenes[0].buttons.extend([
+        button(3, Vec::new(), Some(700), None),
+        button(4, turn, None, None),
+    ]);
+    disc.scenes[1].variants.push(variant(
+        Condition::And(vec![
+            Condition::equals(MARKER, values - 1),
+            Condition::equals(PAGE, 1),
+        ]),
+        114,
+    ));
+    for i in 0..length {
+        let id = 700 + i;
+        let next = if i + 1 == length { 100 } else { id + 1 };
+        let back = if i == 0 { 100 } else { id - 1 };
+        let mut buttons = vec![
+            button(0, Vec::new(), Some(next), None),
+            button(1, Vec::new(), Some(back), None),
+        ];
+        if i == length / 2 {
+            buttons.push(button(2, Vec::new(), Some(101), None));
+        }
+        disc.scenes.push(scene(id, buttons, Vec::new()));
+    }
+    disc.variables.push(Variable {
+        id: MARKER,
+        values,
+        initial: 0,
+        life: Life::Game,
+    });
+    disc.checkpoints.as_mut().unwrap().regions[0]
+        .scenes
+        .extend((0..length).map(|i| SceneId(700 + i)));
+    disc
+}
+
+#[test]
+fn the_island_walks_are_explored_once_for_its_shared_state() {
+    let limits = Limits::NATIVE;
+    let length = 6;
+    let states = |values: u16| {
+        let disc = game_with_walk(length, values);
+        let program = program(&disc, &limits);
+        let full = every_state(&disc);
+        let split = exploration_options(&disc, &limits, &full).unwrap();
+        // The walk is a region of walks, whose frame holds the counter.
+        let walks: Vec<_> = split.regions.iter().filter(|r| r.walks).collect();
+        assert_eq!(walks.len(), 1);
+        assert_eq!(
+            walks[0].scenes,
+            (0..length).map(|i| SceneId(700 + i)).collect()
+        );
+        let field = ld_compile::allocate(&disc, &limits)
+            .unwrap()
+            .field(MARKER)
+            .copied()
+            .unwrap();
+        assert_ne!(walks[0].frame[usize::from(field.gprm)] & field.mask(), 0);
+        let every = check(&program, &full);
+        let parts = check(&program, &split);
+        assert!(every.passed(), "{:?}", every.findings);
+        assert!(parts.passed(), "{:?}", parts.findings);
+        assert_eq!(reached(&parts), reached(&every));
+        let vm = Vm::new(&program);
+        for path in &parts.paths {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+            assert_eq!(Some(state.registers.gprms), path.gprms);
+        }
+        // Without the region of walks, the walk's scenes are explored once for every
+        // value of the island's shared state.
+        let mut no_walks = split.clone();
+        no_walks.regions.retain(|r| !r.walks);
+        let without = check(&program, &no_walks);
+        assert!(without.passed(), "{:?}", without.findings);
+        assert_eq!(reached(&without), reached(&every));
+        (parts.states, without.states, every.states)
+    };
+    let (few, few_without, few_every) = states(4);
+    let (many, many_without, many_every) = states(8);
+    println!(
+        "taken apart: {few}, {many}; without the walks' region: {few_without}, \
+         {many_without}; every state: {few_every}, {many_every}"
+    );
+    // Each value of the counter adds states on the scenes that read the island's state
+    // and on the way into the walk, not on each of the walk's scenes.
+    assert!(
+        (many - few) * 2 < many_without - few_without,
+        "{few} then {many} states, against {few_without} then {many_without}"
+    );
+}
+
+#[test]
+fn walks_left_into_a_puzzle_by_another_way_reach_what_every_state_reaches() {
+    // The first puzzle's dial is turned in the door's scene, which play leaves only by
+    // the scene beyond, a walk: play there holds a position of the dial that it then
+    // takes back to the dial's scene through scene 102. The walks' entries are told
+    // apart where their moves cannot lead to one another, so the exploration follows
+    // it as play does.
+    let mut disc = game_with(&[PUZZLE_A]);
+    let turn = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(300))
+        .unwrap()
+        .buttons
+        .remove(0);
+    disc.scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(301))
+        .unwrap()
+        .buttons[0] = turn;
+    let limits = Limits::NATIVE;
+    let program = program(&disc, &limits);
+    let full = every_state(&disc);
+    let split = exploration_options(&disc, &limits, &full).unwrap();
+    assert!(
+        split
+            .regions
+            .iter()
+            .any(|r| r.walks && r.scenes.contains(&SceneId(302)))
+    );
+    let every = check(&program, &full);
+    let parts = check(&program, &split);
+    assert!(every.passed(), "{:?}", every.findings);
+    assert!(parts.passed(), "{:?}", parts.findings);
+    assert_eq!(reached(&parts), reached(&every));
+    let vm = Vm::new(&program);
+    for path in &parts.paths {
+        let state = vm.replay(&path.keys).unwrap().last().state;
+        assert_eq!(state.menu, path.menu);
+    }
 }

@@ -661,6 +661,17 @@ sets them from where the disc keeps its variables:
   a state already explored if the area's moves lead to it from an entry followed with
   the same frame. A path into the area is found again by the area's moves from the
   state play entered it in, so the paths stay playable;
+- **walks**: the scenes of a checkpoint region left outside every region above that
+  use no variable at all (most of the island's walks between its puzzles, switches
+  and books) are a region of their own, whose frame is the state kept over them (the
+  island's shared state and its puzzles'). Its entries are taken as those of a
+  puzzle's region are: an entry is the walk state it is, which stands for every state
+  the walks lead to from it and back, so the walks are explored once, and their ways
+  out (into the scenes that read the shared state, the puzzles, the ages and the
+  screens) replayed once for each such part of them and each value of the frame met,
+  rather than every walk explored once for every value of the shared state. A value of
+  a puzzle's bits that play takes through the walks is kept as the puzzles' are
+  outside them, and the entries into the puzzle pressed again with it at the end;
 - **areas within a region**: the variables kept only in some scenes (reset on entering
   them: an age's own, or a panel's controls) that only some of those scenes use, all
   within one region, are put in groups in the same way, and each group is an area of
@@ -696,13 +707,15 @@ Each part of a state that is left out is either checked to be unread (dead bits,
 frames' moves), put back where it matters (the frames' ways out), or checked to lead
 only to states explored (the areas' entries), so the menus reached are those the
 exploration of every state reaches. `ld-vm/tests/explore.rs` checks this on a small
-game of an island and an age, whose two puzzles explore 226 states taken apart (118
-with neither, 173 and 171 with one each; against 112,692 for every state), as do a
+game of an island and an age, whose two puzzles explore 191 states taken apart (104
+with neither, 152 and 150 with one each; against 112,692 for every state), as do a
 book of 12 pages that only its own scene keeps and a puzzle whose door shows a switch
-read with the age's page, 203 (against 120,248), and finds a puzzle that play cannot
-set back from within its own scenes. A panel of two controls of 8 positions each,
-checked by their flags, explores 182 states taken apart (against 83,888), and the
-controls' areas fail once
+read with the age's page, 182 (against 120,248), and finds a puzzle that play cannot
+set back from within its own scenes. A walk of six scenes that read nothing, with a
+counter of 8 values in the island's shared state, explores 284 states taken apart
+(704 with the walk outside every region; against 28,542 for every state). A panel of
+two controls of 8 positions each, checked by their flags, explores 168 states taken
+apart (against 83,888), and the controls' areas fail once
 something else changes the flags. The paths are then the arrow keys
 and presses of the way the exploration found, played out and checked on the machine:
 the same on every run, but not always the shortest.
@@ -838,7 +851,16 @@ compile and check in a release build, 6.9 GB at the peak; 4,330 menus not reache
 the island's walks take 4.7 million states, for over 63,000 values of the island's
 shared state met (the marker switches, the pages, the pilot light, the rocket's
 power, the ending and the match), and Mechanical's code lock 2.5 million, as the
-exploration now reaches more of the age. With the clock's
+exploration now reaches more of the age. With the island's walks a region (171
+scenes), the check does not finish within its bound of ten million states on this
+machine: it passes 9 GB in about half an hour. Bounded at five million states it
+takes about 810 s and 6.2 GB: the walks take 0.25 million states for about 23,000
+values of the island's shared state met and still growing, the island's scenes that
+read the shared state 0.64 million (about 22,800 each for the clock's views and
+switches), the island's puzzles 0.32 million, and the disc's screens 1.9 million,
+most of them shown from Selenitic, as ways out of the age replayed for each value of
+the island's state rather than ways there and back; the observatory's close-ups 0.8 million and
+Mechanical's code lock 0.5 million. With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs

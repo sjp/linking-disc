@@ -116,6 +116,9 @@ fn written_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   is every game-long variable they do not use and whose loose bits are the area's
 ///   ([`Region::loose`]): a puzzle of the island is explored once for each way into it
 ///   play cannot set to another, not once for every state of the rest of the island;
+/// - the scenes of each checkpoint region left outside those regions that use no
+///   variable at all (the island's walks between its puzzles and switches) are a
+///   [`Region`] of walks ([`Region::walks`]), whose frame is the state kept over them;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
@@ -192,6 +195,7 @@ fn split_options(
                 scenes: region.scenes.iter().copied().collect(),
                 frame: bits(&mut game_long.iter().copied()),
                 loose: [0; GPRMS as usize],
+                walks: false,
             });
         }
     }
@@ -335,6 +339,7 @@ fn split_options(
                 scenes,
                 frame,
                 loose: [0; GPRMS as usize],
+                walks: false,
             });
         }
     }
@@ -390,7 +395,40 @@ fn split_options(
             scenes,
             frame,
             loose,
+            walks: false,
         });
+    }
+
+    // The scenes of each checkpoint region left outside every region that use no
+    // variable at all (the island's walks between its puzzles, switches and books) are
+    // a region of walks, whose frame is the state kept over them: they are explored
+    // once, rather than once for every value of the island's shared state, and their
+    // ways out replayed for each value met.
+    let in_any: BTreeSet<SceneId> = options
+        .regions
+        .iter()
+        .flat_map(|r| r.scenes.iter().copied())
+        .collect();
+    for region in disc.checkpoints.iter().flat_map(|c| &c.regions) {
+        let walks: BTreeSet<SceneId> = region
+            .scenes
+            .iter()
+            .filter(|s| !in_any.contains(s))
+            .filter(|s| by_id.get(s).is_some_and(|scene| used_in(scene).is_empty()))
+            .copied()
+            .collect();
+        if walks.is_empty() {
+            continue;
+        }
+        let frame = bits(&mut around(disc, &walks));
+        if frame != [0; GPRMS as usize] {
+            options.regions.push(Region {
+                scenes: walks,
+                frame,
+                loose: [0; GPRMS as usize],
+                walks: true,
+            });
+        }
     }
     Ok(options)
 }

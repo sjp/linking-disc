@@ -481,6 +481,12 @@ pub struct Area {
 /// entered) is taken as that entry, whose ways out are replayed with its frame. Any
 /// other entry is explored as a new one. The paths into the region are found again
 /// by the region's moves from the state each entry was in.
+///
+/// A region of *walks* (the scenes of the island that read none of its state, say)
+/// takes its entries so too, though it has no loose bits: an entry is the region
+/// state it is, which stands for every state the region's moves lead to from it and
+/// back, so the walks are explored once and their ways out replayed once for each
+/// such part of them and each frame met, whichever scene play enters them by.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
     /// The scenes.
@@ -490,6 +496,9 @@ pub struct Region {
     /// The loose bits; none for a region whose entries are told apart by all their
     /// bits but the frame's.
     pub loose: Bits,
+    /// Whether the region is one of walks, whose entries are taken as the part of
+    /// the region's moves they are in, as with loose bits.
+    pub walks: bool,
 }
 
 /// The registers a save code is typed into.
@@ -1282,13 +1291,14 @@ struct Explorer<'a, 'o> {
     /// areas within it: the node, the button selected, the key and the areas, in the
     /// order met.
     region_entries: Vec<(usize, u32, Key, u64)>,
-    /// The loose bits of each region ([`Region::loose`]).
-    loose: Vec<Bits>,
-    /// For the states of regions with loose bits, the node standing for the states
+    /// Whether each region takes its entries as the part of its moves they are in:
+    /// those with loose bits ([`Region::loose`]) and those of walks ([`Region::walks`]).
+    parts: Vec<bool>,
+    /// For the states of regions with loose bits or of walks, the node standing for the states
     /// the region's moves lead to and back from (its strongly connected part).
     class_of: HashMap<usize, usize>,
     /// The (node of [`Explorer::class_of`], frame bits as [`Explorer::frame_key`] gives
-    /// them) of every entry into a region with loose bits followed.
+    /// them) of every entry into a region with loose bits or of walks followed.
     loose_pairs: HashSet<(usize, Bits)>,
     /// Once the exploration is done, for each node of [`Explorer::class_of`], those
     /// whose states the region's moves lead to it from.
@@ -1407,7 +1417,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
             outside_area_bits: NO_BITS,
             area_regions,
             region_entries: Vec::new(),
-            loose: options.regions.iter().map(|r| r.loose).collect(),
+            parts: options
+                .regions
+                .iter()
+                .map(|r| r.loose != NO_BITS || r.walks)
+                .collect(),
             class_of: Default::default(),
             loose_pairs: Default::default(),
             class_preds: Default::default(),
@@ -2195,9 +2209,10 @@ impl<'a, 'o> Explorer<'a, 'o> {
         std::array::from_fn(|g| state.registers.gprms[g] & context.frame[g])
     }
 
-    /// Whether region `region` has loose bits.
+    /// Whether region `region` takes its entries as the part of its moves they are in:
+    /// it has loose bits, or is one of walks.
     fn is_loose(&self, region: usize) -> bool {
-        self.loose.get(region).is_some_and(|&l| l != NO_BITS)
+        self.parts.get(region).copied().unwrap_or(false)
     }
 
     /// The node that stands for node `n`, a state of a region with loose bits, and for
