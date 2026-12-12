@@ -119,6 +119,11 @@ struct Read {
     made_for: HashSet<Bits>,
     taken: Bits,
     upto: u32,
+    /// The values from which the press is still to be made again: those before were
+    /// pressed, alike to one pressed, or met when its runs first read the component.
+    next: u32,
+    /// Whether it is in the queue of presses to make again.
+    queued: bool,
 }
 
 /// What the exploration by components keeps besides the nodes.
@@ -144,9 +149,9 @@ pub(super) struct Components {
     /// and the values of it the press was made for: their bits read, and how many of
     /// the first values they are.
     read_by: HashMap<(usize, Move), Read>,
-    /// The key presses to make again with a new value of a component (its index in
-    /// the component's values).
-    dirty: VecDeque<(Move, usize, u32)>,
+    /// The components and key presses whose runs read them, to make again with the
+    /// component's new values.
+    dirty: VecDeque<(usize, Move)>,
     /// The node of each key.
     node_of: HashMap<State, usize>,
     /// The moves from each node: for each key press and node it leads to, the first
@@ -283,13 +288,29 @@ impl Explorer<'_, '_> {
                 }
                 continue;
             }
-            let Some((at, c, value)) = self.parts().dirty.pop_front() else {
+            let Some((c, at)) = self.parts().dirty.pop_front() else {
                 break;
             };
-            if self.read_alike(at, c, value) {
-                continue;
+            let parts = self.parts();
+            if let Some(read) = parts.read_by.get_mut(&(c, at)) {
+                read.queued = false;
             }
-            self.expand(at, Some((c, value)));
+            // Each new value in turn; those met meanwhile too.
+            while !self.bounded {
+                let parts = self.parts();
+                let count = parts.values[c].list.len() as u32;
+                let Some(read) = parts.read_by.get_mut(&(c, at)) else {
+                    break;
+                };
+                if read.next >= count {
+                    break;
+                }
+                let value = read.next;
+                read.next += 1;
+                if !self.read_alike(at, c, value) {
+                    self.expand(at, Some((c, value)));
+                }
+            }
         }
     }
 
@@ -390,11 +411,14 @@ impl Explorer<'_, '_> {
                     r.mask = or(&r.mask, &read);
                 }
                 Entry::Vacant(e) => {
+                    // The values met so far are taken below.
                     e.insert(Read {
                         mask: read,
                         made_for: HashSet::default(),
                         taken: NO_BITS,
                         upto: 0,
+                        next: parts.values[c].list.len() as u32,
+                        queued: false,
                     });
                     parts.deps[c].push(at);
                 }
@@ -445,7 +469,15 @@ impl Explorer<'_, '_> {
                 *r = (*r & !bits[g]) | value[g];
             }
         }
+        // A decision that may depend on some bits or others depends, where it can, on
+        // bits that tell nodes apart or whose values are already given: so it needs no
+        // other value of a component.
         let mut provenance = Provenance::default();
+        let all = self.parts_ref().all;
+        provenance.prefer = std::array::from_fn(|g| !all[g]);
+        for &(_, mask, _) in assign {
+            provenance.prefer = or(&provenance.prefer, &mask);
+        }
         let notes = &mut self.notes;
         let next = match self
             .vm
@@ -628,7 +660,12 @@ impl Explorer<'_, '_> {
                 }
             }
             for &at in &parts.deps[c] {
-                parts.dirty.push_back((at, c, i));
+                if let Some(read) = parts.read_by.get_mut(&(c, at))
+                    && !read.queued
+                {
+                    read.queued = true;
+                    parts.dirty.push_back((c, at));
+                }
             }
         }
     }

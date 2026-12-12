@@ -868,6 +868,10 @@ pub(crate) struct Provenance {
     /// The decisions that depended on original bits, in the order made: the bits, and
     /// whether the test held (or the arithmetic stayed within the range).
     pub decisions: Vec<(Bits, bool)>,
+    /// The original bits a decision had better depend on, where it may depend on some
+    /// or others: a test that a register differs from a constant depends on any one of
+    /// the bits that differ, and one made from these is taken first.
+    pub prefer: Bits,
 }
 
 const NO_BITS: Bits = [0; GPRMS as usize];
@@ -897,6 +901,7 @@ impl Default for Provenance {
             mixed: [NO_BITS; GPRMS as usize],
             read: NO_BITS,
             decisions: Vec::new(),
+            prefer: NO_BITS,
         }
     }
 }
@@ -954,6 +959,31 @@ impl Provenance {
         self.flip[d] = self.flip[g];
         self.made[d] = self.made[g];
         self.mixed[d] = self.mixed[g];
+    }
+
+    /// The original bits that decide that register `g` differs from a constant in the
+    /// bits `diff`: those of one bit that differs, as any run with the same original
+    /// bits makes that bit the same and so differs too. None if a bit that holds a
+    /// constant differs; else those of a bit made from [`Provenance::prefer`] alone if
+    /// there is one, or from the fewest original bits.
+    fn differing(&self, g: usize, diff: u16) -> Bits {
+        if diff & !self.dependent(g) != 0 {
+            return NO_BITS;
+        }
+        let mut best: Option<(bool, u32, Bits)> = None;
+        for j in 0..16 {
+            if diff & 1 << j == 0 {
+                continue;
+            }
+            let sources = self.sources(g, 1 << j);
+            let preferred = (0..GPRMS as usize).all(|r| sources[r] & !self.prefer[r] == 0);
+            let count: u32 = sources.iter().map(|b| b.count_ones()).sum();
+            let rank = (!preferred, count);
+            if best.is_none_or(|(p, c, _)| rank < (p, c)) {
+                best = Some((rank.0, rank.1, sources));
+            }
+        }
+        best.map_or(NO_BITS, |(_, _, sources)| sources)
     }
 
     /// Notes a decision on the original bits `sources` that went the way `held` says.
@@ -1139,6 +1169,14 @@ impl Shadow for Provenance {
             Some(b) => ((1 << b.trailing_zeros()) - 1) as u16,
         };
         let dependent = self.dependent(g) & !low;
+        let differs = matches!(
+            (test.compare, held),
+            (Comparison::Eq, false) | (Comparison::Ne, true)
+        );
+        if differs {
+            self.decide(self.differing(g, gprms[g] ^ test.value), held);
+            return;
+        }
         self.decide(self.sources(g, dependent), held);
         // Every run that goes the same way has a value the test bounds: equal to the
         // constant, or at most some value, whose higher bits are then all 0.
@@ -1385,6 +1423,40 @@ mod tests {
         assert_eq!(decided(ld_ir::Comparison::Le, 0x02ff), [0xff00]);
         // Equal to it: every bit.
         assert_eq!(decided(ld_ir::Comparison::Eq, 0x0312), [0xffff]);
+    }
+
+    #[test]
+    fn a_register_that_differs_from_a_constant_decides_on_one_bit_that_differs() {
+        // Register 0 holds two fields, its high and its low byte.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x1234;
+        let decided = |value, prefer: u16, sets: &[Set]| {
+            let mut gprms = gprms;
+            let mut p = traced(&mut gprms, sets);
+            p.prefer[0] = prefer;
+            p.test(
+                Test {
+                    gprm: 0,
+                    compare: ld_ir::Comparison::Eq,
+                    value,
+                },
+                &gprms,
+            );
+            p.decisions.iter().map(|(b, _)| b[0]).collect::<Vec<u16>>()
+        };
+        // The high byte differs in bits 10 and 14: the lowest is taken.
+        assert_eq!(decided(0x5634, 0, &[]), [0x0400]);
+        // Both bytes differ: a bit of the byte preferred.
+        assert_eq!(decided(0x1235, 0xff00, &[]), [0x0001]);
+        assert_eq!(decided(0x1334, 0x00ff, &[]), [0x0100]);
+        assert_eq!(decided(0x1335, 0x00ff, &[]), [0x0001]);
+        // The high byte cleared to a constant that differs: no original bit decides.
+        assert_eq!(
+            decided(0x1234, 0, &[constant(0, SetOp::And, 0x00ff)]),
+            Vec::<u16>::new()
+        );
+        // Equal: every bit decides.
+        assert_eq!(decided(0x1234, 0x00ff, &[]), [0xffff]);
     }
 
     #[test]
