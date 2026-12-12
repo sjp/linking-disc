@@ -23,6 +23,8 @@ use thiserror::Error;
 
 use crate::machine::{Bits, Fault, Key, Note, Origin, Recall, Registers, State, Taint, Vm};
 
+mod components;
+
 /// What refers to a button by number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(tag = "link", rename_all = "snake_case")]
@@ -153,6 +155,16 @@ pub enum Finding {
         /// The scene of the menu.
         scene: SceneId,
     },
+    /// The exploration, with the state taken apart by [`Component`]s, reached the menu,
+    /// but the search for play on the machine that shows it found none: the menu may
+    /// be for a combination of values no play gives. Its path is the way the
+    /// exploration found, which need not show it.
+    UnconfirmedMenu {
+        /// The menu.
+        menu: MenuRef,
+        /// The scene of the menu.
+        scene: SceneId,
+    },
     /// The exploration stopped at the most states it may visit, so states, and the
     /// findings in them, may be missing.
     StateBound {
@@ -177,6 +189,7 @@ impl Finding {
             Finding::UnwrittenRead { .. } => FindingKind::UnwrittenRead,
             Finding::Overflow { .. } => FindingKind::Overflow,
             Finding::DeadRead { .. } => FindingKind::DeadRead,
+            Finding::UnconfirmedMenu { .. } => FindingKind::UnconfirmedMenu,
             Finding::StateBound { .. } => FindingKind::StateBound,
         }
     }
@@ -246,6 +259,11 @@ impl fmt::Display for Finding {
                 f,
                 "{menu} ({scene}): a key press reads register bits taken as dead there"
             ),
+            Finding::UnconfirmedMenu { menu, scene } => write!(
+                f,
+                "{menu} ({scene}) is reached with values taken apart, but no play found \
+                 shows it"
+            ),
             Finding::StateBound { states } => {
                 write!(f, "the exploration stopped after {states} states")
             }
@@ -281,13 +299,15 @@ pub enum FindingKind {
     Overflow,
     /// [`Finding::DeadRead`].
     DeadRead,
+    /// [`Finding::UnconfirmedMenu`].
+    UnconfirmedMenu,
     /// [`Finding::StateBound`].
     StateBound,
 }
 
 impl FindingKind {
     /// Every kind.
-    pub const ALL: [FindingKind; 13] = [
+    pub const ALL: [FindingKind; 14] = [
         FindingKind::NoStart,
         FindingKind::DanglingCommand,
         FindingKind::MissingButton,
@@ -300,6 +320,7 @@ impl FindingKind {
         FindingKind::UnwrittenRead,
         FindingKind::Overflow,
         FindingKind::DeadRead,
+        FindingKind::UnconfirmedMenu,
         FindingKind::StateBound,
     ];
 
@@ -318,6 +339,7 @@ impl FindingKind {
             FindingKind::UnwrittenRead => "unwritten_read",
             FindingKind::Overflow => "overflow",
             FindingKind::DeadRead => "dead_read",
+            FindingKind::UnconfirmedMenu => "unconfirmed_menu",
             FindingKind::StateBound => "state_bound",
         }
     }
@@ -400,6 +422,35 @@ pub struct Options {
     /// register bits kept for the whole game: see [`Area`]. None by default; at most
     /// 64 are taken.
     pub areas: Vec<Area>,
+    /// The parts of the game's state explored apart from one another: see
+    /// [`Component`]. When there are some, the exploration takes the state apart by
+    /// them and the dead bits alone, and leaves out [`Options::regions`],
+    /// [`Options::areas`] and [`Options::screen_frame`]. None by default.
+    pub components: Vec<Component>,
+}
+
+/// Register bits whose values the exploration keeps apart from the rest of the state:
+/// a variable, say, or a few that play changes together.
+///
+/// States are told apart without the bits of any component. For each component, the
+/// exploration keeps every value its bits take in the states it follows, and a key
+/// press is made with every value kept of the components it reads, as the machine
+/// follows the bits it reads and the bits it makes its result from: a press that
+/// reads none is made once, and one that reads a component again with each new value
+/// it takes. A press that changes a component in place makes the change to every
+/// value kept. So each component is explored once for every value it takes, rather
+/// than once for every value of every other: the states followed stand for every
+/// combination of the values kept, which takes in every state play reaches. A
+/// combination no play gives can only add states, and the menus they show are kept
+/// although no play may show them; the paths are confirmed on the machine (see
+/// [`check`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Component {
+    /// The bits.
+    pub bits: Bits,
+    /// The scenes whose menus keep the bits, or `None` for every scene: elsewhere the
+    /// bits are dead ([`Options::dead`]).
+    pub scenes: Option<BTreeSet<SceneId>>,
 }
 
 /// Scenes that alone read and change some register bits, which keep their value while
@@ -530,6 +581,7 @@ impl Default for Options {
             screen_frame: [0; GPRMS as usize],
             by_menu: false,
             areas: Vec::new(),
+            components: Vec::new(),
         }
     }
 }
@@ -560,6 +612,12 @@ pub struct MenuPath {
     /// The registers once the keys are pressed, if the program uses any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gprms: Option<[u16; GPRMS as usize]>,
+    /// Whether no play was found that shows the menu
+    /// ([`Finding::UnconfirmedMenu`]): the keys are then the way the exploration
+    /// found, which need not show it, and the registers those it explored the menu
+    /// with.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
 }
 
 /// The result of checking a compiled disc.
@@ -615,8 +673,13 @@ impl Report {
                     format!(", still {}, buttons {}", &hash[..12], buttons.join(" "))
                 }
             };
+            let unconfirmed = if path.unconfirmed {
+                " (unconfirmed)"
+            } else {
+                ""
+            };
             text.push_str(&format!(
-                "titleset {} menu {} ({}{look}): {keys}\n",
+                "titleset {} menu {} ({}{look}): {keys}{unconfirmed}\n",
                 path.menu.titleset, path.menu.menu, path.scene
             ));
         }
@@ -755,16 +818,29 @@ pub(crate) fn check_areas(disc: &CompiledDisc, options: &Options) -> (Report, u6
         .iter()
         .map(|(&menu, &node)| {
             let m = disc.menu(menu).expect("reached menus exist");
-            let (keys, state) = explored.path(&vm, node);
+            let (keys, state, confirmed) = match &explored.found {
+                Some(found) => found[&menu].clone(),
+                None => {
+                    let (keys, state) = explored.path(&vm, node);
+                    (keys, state, true)
+                }
+            };
             MenuPath {
                 menu,
                 scene: m.scene,
                 look: look(disc, menu),
                 keys,
                 gprms: (!stateless).then_some(state.registers.gprms),
+                unconfirmed: !confirmed,
             }
         })
-        .collect();
+        .collect::<Vec<MenuPath>>();
+    for path in paths.iter().filter(|p| p.unconfirmed) {
+        found.insert(Finding::UnconfirmedMenu {
+            menu: path.menu,
+            scene: path.scene,
+        });
+    }
     let (allowed, findings) = found
         .into_iter()
         .partition(|f| options.allow.contains(&f.kind()));
@@ -968,6 +1044,8 @@ struct Explored {
     by_menu: bool,
     /// The areas that gave a [`Finding::DeadRead`], as bits.
     failed_areas: u64,
+    /// With the state taken apart by components, the path found to each menu shown.
+    found: Option<BTreeMap<MenuRef, components::Found>>,
 }
 
 impl Explored {
@@ -1315,6 +1393,8 @@ struct Explorer<'a, 'o> {
     /// Once the exploration is done, for each node of [`Explorer::class_of`], those
     /// whose states the region's moves lead to it from.
     class_preds: HashMap<usize, Vec<usize>>,
+    /// The exploration by components, if the options give some.
+    components: Option<components::Components>,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1444,6 +1524,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             class_of: Default::default(),
             loose_pairs: Default::default(),
             class_preds: Default::default(),
+            components: components::Components::new(disc, options),
         };
         for (i, b) in explorer.area_bits.iter().enumerate() {
             if explorer.area_regions[i].is_none() {
@@ -1504,6 +1585,17 @@ impl<'a, 'o> Explorer<'a, 'o> {
             for r in ACCUMULATORS {
                 dead[usize::from(r.gprm())] = 0;
             }
+        }
+        if let Some(parts) = &self.components {
+            // Every component's bits are free: they tell no states apart.
+            return Context {
+                scene: home,
+                region: None,
+                frame: NO_BITS,
+                dead,
+                free: parts.all(),
+                areas: 0,
+            };
         }
         let areas = home
             .and_then(|s| self.areas_of_scene.get(&s).copied())
@@ -2805,6 +2897,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             vm.start_noting(&mut |n| notes.note(n))
         };
         match start {
+            Ok(first) if self.components.is_some() => self.explore_components(first),
             Ok(first) => {
                 let context = self.context(&first);
                 self.follow(first, context, Parent::Start, false);
@@ -2812,6 +2905,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
             Err(fault) => self.notes.faults.push(fault),
         }
         'explore: loop {
+            if self.components.is_some() {
+                break;
+            }
             while let Some((state, context, parent)) = self.pending.pop_front() {
                 if self.bounded {
                     break 'explore;
@@ -2850,7 +2946,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 );
             }
         }
-        if !self.bounded {
+        if !self.bounded && self.components.is_none() {
             self.find_class_preds();
             self.find_summaries();
             self.check_entries();
@@ -2875,8 +2971,17 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 _ => Finding::JumpLoop { menu, scene },
             });
         }
+        let paths = self.components.is_some().then(|| {
+            let graph = self.take_graph();
+            let explorer = &self;
+            components::paths(&self.nodes, &self.shown, &vm, &graph, &|s| {
+                let context = explorer.context(&s);
+                explorer.key(s, &context)
+            })
+        });
         let explored = Explored {
             start,
+            found: paths,
             nodes: self.nodes,
             shown: self.shown,
             entered: self.notes.entered,

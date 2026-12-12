@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ld_compile::savecode::SaveCodes;
 use ld_compile::{
-    AdjacencyOverrides, CompileError, CompiledDisc, GPRMS, KeptLooks, Limits, ProgramRegister,
-    ShownLook, allocate, compile_keeping,
+    AdjacencyOverrides, Allocation, CompileError, CompiledDisc, GPRMS, KeptLooks, Limits,
+    ProgramRegister, ShownLook, allocate, compile_keeping,
 };
 use ld_ir::{Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
-use crate::check::{Area, Finding, FindingKind, Options, Region, Report, check_areas};
+use crate::check::{Area, Component, Finding, FindingKind, Options, Region, Report, check_areas};
 use crate::machine::Bits;
 
 /// The most times a disc is compiled again without what the last check did not reach.
@@ -153,30 +153,8 @@ fn split_options(
         }
         bits
     };
-    let scratch = usize::from(ProgramRegister::Scratch.gprm());
-    let accumulators = (
-        usize::from(ProgramRegister::SaveCode.gprm()),
-        usize::from(ProgramRegister::SaveCodeRest.gprm()),
-    );
-    // Bits no variable has are always 0: a comparison of a whole register holding one
-    // variable alone reads them, and they tell no states apart either way.
+    options.dead = dead_bits(disc, &allocation);
     let held = bits(&mut disc.variables.iter().map(|v| v.id));
-    for scene in &disc.scenes {
-        let live = bits(&mut disc.variables.iter().filter_map(|v| match &v.life {
-            Life::Local(scenes) if !scenes.contains(&scene.id) => None,
-            _ => Some(v.id),
-        }));
-        let mut dead: Bits = [0; GPRMS as usize];
-        for g in allocation.game.iter() {
-            let g = usize::from(g);
-            dead[g] = held[g] & !live[g];
-        }
-        // The scratch register, and the save code's registers outside the screens.
-        for g in [scratch, accumulators.0, accumulators.1] {
-            dead[g] = u16::MAX;
-        }
-        options.dead.insert(scene.id, dead);
-    }
 
     // Where the bits of `variables` (those of an area of `scenes`) hold another
     // variable, kept only in other scenes and sharing their place in the registers.
@@ -460,6 +438,141 @@ fn split_options(
         }
     }
     Ok(options)
+}
+
+/// The bits dead in each scene of `disc`, with its variables kept as `allocation`
+/// says: those of the variables local to other scenes, which play resets on entering
+/// them, the scratch register, and the save code's registers (bits no variable has
+/// are not: they are always 0, and a comparison of a whole register reads them).
+fn dead_bits(disc: &Disc, allocation: &Allocation) -> BTreeMap<SceneId, Bits> {
+    let bits = |variables: &mut dyn Iterator<Item = VariableId>| {
+        let mut bits: Bits = [0; GPRMS as usize];
+        for v in variables {
+            if let Some(f) = allocation.field(v) {
+                bits[usize::from(f.gprm)] |= f.mask();
+            }
+        }
+        bits
+    };
+    let scratch = usize::from(ProgramRegister::Scratch.gprm());
+    let accumulators = (
+        usize::from(ProgramRegister::SaveCode.gprm()),
+        usize::from(ProgramRegister::SaveCodeRest.gprm()),
+    );
+    let held = bits(&mut disc.variables.iter().map(|v| v.id));
+    disc.scenes
+        .iter()
+        .map(|scene| {
+            let live = bits(&mut disc.variables.iter().filter_map(|v| match &v.life {
+                Life::Local(scenes) if !scenes.contains(&scene.id) => None,
+                _ => Some(v.id),
+            }));
+            let mut dead: Bits = [0; GPRMS as usize];
+            for g in allocation.game.iter() {
+                let g = usize::from(g);
+                dead[g] = held[g] & !live[g];
+            }
+            for g in [scratch, accumulators.0, accumulators.1] {
+                dead[g] = u16::MAX;
+            }
+            (scene.id, dead)
+        })
+        .collect()
+}
+
+/// `options` with what lets the exploration of `disc`'s program, compiled under
+/// `limits`, take its state apart by [`Component`]s, from where the disc keeps its
+/// variables:
+///
+/// - the dead bits of each scene, as [`exploration_options`] gives them;
+/// - each variable is a component, kept in the scenes it is local to, or in every
+///   scene; but variables of the same life that a button changes together, other
+///   than each to a constant, are one component, while their values together are at
+///   most [`MOST_JOINT_VALUES`]: play may tie their values to each other (a dial and
+///   the flag that it is at its answer, say), and kept apart, every combination of
+///   them would be explored;
+/// - states are told apart by menu ([`Options::by_menu`]).
+///
+/// The exploration then stands for every state play reaches, and perhaps more
+/// ([`Component`] says why).
+pub fn component_options(
+    disc: &Disc,
+    limits: &Limits,
+    options: &Options,
+) -> Result<Options, CompileError> {
+    let mut options = options.clone();
+    options.by_menu = true;
+    let allocation = allocate(disc, limits)?;
+    options.dead = dead_bits(disc, &allocation);
+    options.components = components(disc, &allocation);
+    Ok(options)
+}
+
+/// The most values a component of several variables may take, all told: a press that
+/// reads a component is made with each of its values.
+pub const MOST_JOINT_VALUES: u64 = 4096;
+
+/// The components of `disc`'s state, as [`component_options`] says.
+fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
+    let index: BTreeMap<VariableId, usize> = disc
+        .variables
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (v.id, i))
+        .collect();
+    let mut parent: Vec<usize> = (0..disc.variables.len()).collect();
+    let mut values: Vec<u64> = disc.variables.iter().map(|v| u64::from(v.values)).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for scene in &disc.scenes {
+        for b in &scene.buttons {
+            let effects = &b.action.effects;
+            if effects
+                .iter()
+                .all(|e| matches!(e, ld_ir::Effect::Set { .. }))
+            {
+                continue;
+            }
+            let changed: Vec<usize> = effects
+                .iter()
+                .filter_map(|e| index.get(&e.variable()).copied())
+                .collect();
+            for (k, &i) in changed.iter().enumerate() {
+                for &j in &changed[..k] {
+                    let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                    if a != b
+                        && disc.variables[i].life == disc.variables[j].life
+                        && values[a] * values[b] <= MOST_JOINT_VALUES
+                    {
+                        let (low, high) = (a.min(b), a.max(b));
+                        parent[high] = low;
+                        values[low] *= values[high];
+                    }
+                }
+            }
+        }
+    }
+    let mut groups: BTreeMap<usize, Component> = BTreeMap::new();
+    for (i, v) in disc.variables.iter().enumerate() {
+        let Some(f) = allocation.field(v.id) else {
+            continue;
+        };
+        let r = root(&mut parent, i);
+        let c = groups.entry(r).or_insert_with(|| Component {
+            bits: [0; GPRMS as usize],
+            scenes: match &v.life {
+                Life::Local(list) => Some(list.iter().copied().collect()),
+                Life::Game | Life::Progress => None,
+            },
+        });
+        c.bits[usize::from(f.gprm)] |= f.mask();
+    }
+    groups.into_values().collect()
 }
 
 /// The variables kept for the whole game (in save codes or not), and those kept over
@@ -746,6 +859,7 @@ pub fn compile_pruned(
                             || program.menu(menu).is_some_and(|m| m.still.is_none())
                     }
                     Finding::UnreachableMenu { .. } => bounded,
+                    Finding::UnconfirmedMenu { .. } => true,
                     _ => false,
                 });
         report.findings = findings;

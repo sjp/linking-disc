@@ -24,7 +24,7 @@ use ld_ir::{
 };
 use ld_vm::{
     Finding, FindingKind, Options, Report, Vm, check, checkpoint_codes, compile_pruned,
-    exploration_options,
+    component_options, exploration_options,
 };
 
 /// The island's switches, kept for the whole game but not in save codes.
@@ -233,6 +233,76 @@ fn reached(report: &Report) -> (BTreeSet<MenuRef>, BTreeSet<Finding>) {
     (menus, unreached)
 }
 
+/// The scenes of `menus`.
+fn scenes(program: &CompiledDisc, menus: &BTreeSet<MenuRef>) -> BTreeSet<SceneId> {
+    menus
+        .iter()
+        .map(|&m| program.menu(m).unwrap().scene)
+        .collect()
+}
+
+/// Explores `program` (compiled from `disc` under `limits`) by components, as
+/// `compile_pruned` does, and checks it against `every` (the exploration of every
+/// state): it reaches every menu of the game's scenes that `every` reaches, and finds
+/// play on the machine that shows each of them, whose path plays to the menu with its
+/// registers. Returns the report and the game's menus it reaches that `every` does
+/// not, which no play shows (those found from a combination of values that no play
+/// gives): these have no play found, and are reported as unconfirmed.
+fn by_components(
+    disc: &Disc,
+    limits: &Limits,
+    program: &CompiledDisc,
+    every: &Report,
+) -> (Report, BTreeSet<MenuRef>) {
+    let options = component_options(disc, limits, &every_state(disc)).unwrap();
+    assert!(!options.components.is_empty());
+    let mut allowed = options.allow.clone();
+    allowed.insert(FindingKind::UnconfirmedMenu);
+    let parts = check(
+        program,
+        &Options {
+            allow: allowed,
+            ..options
+        },
+    );
+    assert!(parts.passed(), "{:?}", parts.findings);
+    let (menus, _) = reached(&parts);
+    let (every_menus, _) = reached(every);
+    let game = |m: &MenuRef| !program.menu(*m).unwrap().scene.is_screen();
+    let missing: Vec<&MenuRef> = every_menus
+        .iter()
+        .filter(|m| game(m) && !menus.contains(m))
+        .collect();
+    assert!(missing.is_empty(), "not reached: {missing:?}");
+    let extra: BTreeSet<MenuRef> = menus
+        .iter()
+        .filter(|m| game(m) && !every_menus.contains(m))
+        .copied()
+        .collect();
+    let vm = Vm::new(program);
+    for path in &parts.paths {
+        if path.unconfirmed {
+            assert!(!every_menus.contains(&path.menu), "{path:?}");
+            assert!(parts.allowed.contains(&Finding::UnconfirmedMenu {
+                menu: path.menu,
+                scene: path.scene,
+            }));
+            continue;
+        }
+        let state = vm
+            .replay(&path.keys)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .last()
+            .state;
+        assert_eq!(state.menu, path.menu, "{path:?}");
+        assert_eq!(Some(state.registers.gprms), path.gprms);
+    }
+    for m in &extra {
+        assert!(parts.paths.iter().any(|p| p.menu == *m && p.unconfirmed));
+    }
+    (parts, extra)
+}
+
 #[test]
 fn a_part_at_a_time_reaches_what_every_state_reaches() {
     let disc = game();
@@ -252,6 +322,10 @@ fn a_part_at_a_time_reaches_what_every_state_reaches() {
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
         assert_eq!(reached(&parts), reached(&every));
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         assert!(
             parts.states < every.states,
             "{} states, against {}",
@@ -432,6 +506,10 @@ fn two_puzzles_add_their_states() {
             "each puzzle is a region with its bits loose"
         );
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -461,14 +539,9 @@ fn two_puzzles_add_their_states() {
     assert!(both_every > a_every + b_every);
 }
 
-#[test]
-fn a_puzzle_play_cannot_set_back_is_found() {
-    // The first puzzle's dial is turned in the door's scene, which play cannot leave
-    // back to the dial's: so play that comes back to the dial's scene through scene
-    // 102 shows a position there that it cannot give from within the puzzle. Scene
-    // 102 also leads to the scene beyond the door, so that the walks between them,
-    // whose frame holds the dial, are entered there as they are at scene 102.
-    let mut disc = walk_beyond(game_with(&[PUZZLE_A]));
+/// `disc` with the first puzzle's dial turned in the door's scene, 301, rather than
+/// in its own, 300.
+fn dial_in_door(mut disc: Disc) -> Disc {
     let turn = disc
         .scenes
         .iter_mut()
@@ -476,12 +549,69 @@ fn a_puzzle_play_cannot_set_back_is_found() {
         .unwrap()
         .buttons
         .remove(0);
-    let door = disc
-        .scenes
+    disc.scenes
         .iter_mut()
         .find(|s| s.id == SceneId(301))
-        .unwrap();
-    door.buttons[0] = turn;
+        .unwrap()
+        .buttons[0] = turn;
+    disc
+}
+
+#[test]
+fn menus_only_values_taken_apart_reach_are_reported_unconfirmed() {
+    // The dial is turned in the door's scene and kept for the whole game, so taken
+    // apart its every position is taken back to the dial's scene, where play shows
+    // only the positions it leaves the puzzle with. Those menus are kept, with the
+    // way the exploration found, and reported; every other menu has play found on
+    // the machine.
+    let disc = dial_in_door(walk_beyond(game_with(&[PUZZLE_A])));
+    let limits = Limits::NATIVE;
+    let program = program(&disc, &limits);
+    let full = every_state(&disc);
+    let every = check(&program, &full);
+    let options = component_options(&disc, &limits, &full).unwrap();
+    let report = check(&program, &options);
+    assert!(!report.passed());
+    let unconfirmed: BTreeSet<MenuRef> = report
+        .findings
+        .iter()
+        .map(|f| match f {
+            Finding::UnconfirmedMenu { menu, scene } => {
+                assert_eq!(*scene, SceneId(300));
+                *menu
+            }
+            f => panic!("{f}"),
+        })
+        .collect();
+    let (every_menus, _) = reached(&every);
+    assert!(!unconfirmed.is_empty());
+    assert!(unconfirmed.is_disjoint(&every_menus));
+    let vm = Vm::new(&program);
+    for path in &report.paths {
+        assert_eq!(path.unconfirmed, unconfirmed.contains(&path.menu));
+        if !path.unconfirmed {
+            let state = vm.replay(&path.keys).unwrap().last().state;
+            assert_eq!(state.menu, path.menu);
+        }
+    }
+    // Every menu of the game play shows is among them.
+    let (menus, _) = reached(&report);
+    assert!(
+        every_menus
+            .iter()
+            .filter(|&&m| !program.menu(m).unwrap().scene.is_screen())
+            .all(|m| menus.contains(m))
+    );
+}
+
+#[test]
+fn a_puzzle_play_cannot_set_back_is_found() {
+    // The first puzzle's dial is turned in the door's scene, which play cannot leave
+    // back to the dial's: so play that comes back to the dial's scene through scene
+    // 102 shows a position there that it cannot give from within the puzzle. Scene
+    // 102 also leads to the scene beyond the door, so that the walks between them,
+    // whose frame holds the dial, are entered there as they are at scene 102.
+    let disc = dial_in_door(walk_beyond(game_with(&[PUZZLE_A])));
     let limits = Limits::NATIVE;
     let program = program(&disc, &limits);
     let full = every_state(&disc);
@@ -499,6 +629,13 @@ fn a_puzzle_play_cannot_set_back_is_found() {
     // The exploration of every state shows the dial's scene at every position, and so
     // does the build's check, which explores the puzzle with the rest of the island.
     let every = check(&program, &full);
+    // Taken apart, the dial is held for the whole game, and its every position
+    // the door's scene gives is taken back to the dial's scene through scene
+    // 102: that scene is also explored at the positions play cannot take there.
+    // No play is found for them, and they are reported as unconfirmed.
+    let (_, extra) = by_components(&disc, &limits, &program, &every);
+    assert!(!extra.is_empty());
+    assert_eq!(scenes(&program, &extra), BTreeSet::from([SceneId(300)]));
     assert!(every.passed(), "{:?}", every.findings);
     let pruned = compile_pruned(
         &disc,
@@ -616,6 +753,10 @@ fn a_book_and_a_puzzle_showing_a_shared_switch_add_their_states() {
             .count();
         assert_eq!(regions, usize::from(pages > 0), "the book is a region");
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -673,6 +814,10 @@ fn the_screens_shown_in_an_age_are_explored_once_for_its_state() {
         let full = every_state(&disc);
         let split = exploration_options(&disc, &limits, &full).unwrap();
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -768,6 +913,10 @@ fn the_age_puzzles_add_their_states() {
             ]
         );
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -860,6 +1009,10 @@ fn the_controls_of_a_panel_add_their_states() {
             );
         }
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -972,6 +1125,14 @@ fn a_panel_checked_by_flags_keeps_its_controls_apart() {
             assert!(area.keys.iter().any(|&k| k != 0));
         }
         let every = check(&program, &full);
+        // Taken apart, a close-up's press reads its own control and the flags, and
+        // the other control is taken at the positions met with any flags: so the
+        // close-ups are also explored at looks that need a control at the answer
+        // with its flag clear, or past it with its flag set, which no play gives.
+        // No play is found for them, and they are reported as unconfirmed.
+        let (_, extra) = by_components(&disc, &limits, &program, &every);
+        assert!(!extra.is_empty());
+        assert!(scenes(&program, &extra).is_subset(&BTreeSet::from([SceneId(601), SceneId(602)])));
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -1033,6 +1194,14 @@ fn flags_changed_away_from_their_controls_summarise_nothing() {
         parts.findings
     );
     let every = check(&program, &full);
+    // Taken apart, a close-up's press reads its own control and the flags, and
+    // the other control is taken at the positions met with any flags: so the
+    // close-ups are also explored at looks that need a control at the answer
+    // with its flag clear, or past it with its flag set, which no play gives.
+    // No play is found for them, and they are reported as unconfirmed.
+    let (_, extra) = by_components(&disc, &limits, &program, &every);
+    assert!(!extra.is_empty());
+    assert!(scenes(&program, &extra).is_subset(&BTreeSet::from([SceneId(601), SceneId(602)])));
     let pruned = compile_pruned(
         &disc,
         &AdjacencyOverrides::default(),
@@ -1120,6 +1289,10 @@ fn the_island_walks_are_explored_once_for_its_shared_state() {
             .unwrap();
         assert_ne!(walks[0].frame[usize::from(field.gprm)] & field.mask(), 0);
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -1160,19 +1333,7 @@ fn walks_left_into_a_puzzle_by_another_way_reach_what_every_state_reaches() {
     // takes back to the dial's scene through scene 102. The walks' entries are told
     // apart where their moves cannot lead to one another, so the exploration follows
     // it as play does.
-    let mut disc = game_with(&[PUZZLE_A]);
-    let turn = disc
-        .scenes
-        .iter_mut()
-        .find(|s| s.id == SceneId(300))
-        .unwrap()
-        .buttons
-        .remove(0);
-    disc.scenes
-        .iter_mut()
-        .find(|s| s.id == SceneId(301))
-        .unwrap()
-        .buttons[0] = turn;
+    let disc = dial_in_door(game_with(&[PUZZLE_A]));
     let limits = Limits::NATIVE;
     let program = program(&disc, &limits);
     let full = every_state(&disc);
@@ -1184,6 +1345,13 @@ fn walks_left_into_a_puzzle_by_another_way_reach_what_every_state_reaches() {
             .any(|r| r.walks && r.scenes.contains(&SceneId(302)))
     );
     let every = check(&program, &full);
+    // Taken apart, the dial is held for the whole game, and its every position
+    // the door's scene gives is taken back to the dial's scene through scene
+    // 102: that scene is also explored at the positions play cannot take there.
+    // No play is found for them, and they are reported as unconfirmed.
+    let (_, extra) = by_components(&disc, &limits, &program, &every);
+    assert!(!extra.is_empty());
+    assert_eq!(scenes(&program, &extra), BTreeSet::from([SceneId(300)]));
     let parts = check(&program, &split);
     assert!(every.passed(), "{:?}", every.findings);
     assert!(parts.passed(), "{:?}", parts.findings);
@@ -1324,6 +1492,10 @@ fn bits_an_age_part_shares_with_a_panel_are_its_own_there() {
                 .any(|a| a.scenes == BTreeSet::from([SceneId(221)]))
         );
         let every = check(&program, &full);
+        assert_eq!(
+            by_components(&disc, &limits, &program, &every).1,
+            BTreeSet::new()
+        );
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);

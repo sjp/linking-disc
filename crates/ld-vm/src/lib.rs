@@ -18,9 +18,12 @@ mod prune;
 mod run;
 
 pub use check::{
-    Area, DEFAULT_MAX_STATES, Finding, FindingKind, Link, Look, MenuPath, Options,
+    Area, Component, DEFAULT_MAX_STATES, Finding, FindingKind, Link, Look, MenuPath, Options,
     ParseFindingKindError, Region, Report, check,
 };
 pub use machine::{Bits, Fault, Key, Origin, ParseKeyError, Registers, State, Vm};
-pub use prune::{Pruned, checkpoint_codes, compile_pruned, exploration_options};
+pub use prune::{
+    MOST_JOINT_VALUES, Pruned, checkpoint_codes, compile_pruned, component_options,
+    exploration_options,
+};
 pub use run::{RunError, Step, Trace, parse_keys};

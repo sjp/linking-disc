@@ -300,6 +300,18 @@ impl<'a> Vm<'a> {
         self.press_shadowed(state, key, note, taint)
     }
 
+    /// The state after `key` is pressed in `state`, as [`Vm::press`] gives it, with
+    /// where each bit of the registers it leaves came from.
+    pub(crate) fn press_traced(
+        &self,
+        state: State,
+        key: Key,
+        note: &mut dyn FnMut(Note),
+        provenance: &mut Provenance,
+    ) -> Result<State, Fault> {
+        self.press_shadowed(state, key, note, provenance)
+    }
+
     /// The state after `key` is pressed in `state`, as [`Vm::press`] gives it, taking
     /// from `recall` where the jumps it makes led before.
     pub(crate) fn press_recalling(
@@ -500,7 +512,7 @@ impl<'a> Vm<'a> {
                             gprm: test.gprm,
                         });
                     }
-                    shadow.test(test);
+                    shadow.test(test, &registers.gprms);
                     if !test.holds(&registers.gprms) {
                         i += usize::from(then);
                     }
@@ -520,8 +532,8 @@ pub type Bits = [u16; GPRMS as usize];
 trait Shadow {
     /// `set` is about to run on registers holding `gprms`.
     fn set(&mut self, set: Set, gprms: &[u16; GPRMS as usize]);
-    /// `test` is about to be made.
-    fn test(&mut self, test: Test);
+    /// `test` is about to be made on registers holding `gprms`.
+    fn test(&mut self, test: Test, gprms: &[u16; GPRMS as usize]);
     /// What jumping to `at` with `registers` led to before, if it is known.
     fn recall(&self, _at: MenuRef, _registers: &Registers) -> Option<Result<State, Fault>> {
         None
@@ -535,7 +547,7 @@ trait Shadow {
 /// Follows nothing.
 impl Shadow for () {
     fn set(&mut self, _: Set, _: &[u16; GPRMS as usize]) {}
-    fn test(&mut self, _: Test) {}
+    fn test(&mut self, _: Test, _: &[u16; GPRMS as usize]) {}
 }
 
 /// Remembers where jumps led, for key presses that make the same jumps with the same
@@ -554,7 +566,7 @@ impl Recall {
 
 impl Shadow for Recall {
     fn set(&mut self, _: Set, _: &[u16; GPRMS as usize]) {}
-    fn test(&mut self, _: Test) {}
+    fn test(&mut self, _: Test, _: &[u16; GPRMS as usize]) {}
     fn recall(&self, at: MenuRef, registers: &Registers) -> Option<Result<State, Fault>> {
         self.jumps
             .iter()
@@ -810,7 +822,7 @@ impl Shadow for Taint {
         }
     }
 
-    fn test(&mut self, test: Test) {
+    fn test(&mut self, test: Test, _: &[u16; GPRMS as usize]) {
         self.read(usize::from(test.gprm), u16::MAX);
     }
 
@@ -826,6 +838,298 @@ impl Shadow for Taint {
             if self.keeps(&self.frame.clone()) {
                 self.jump = Some((at, *registers));
             }
+        }
+    }
+}
+
+/// Where the values in the registers come from as a key press runs, bit by bit. The
+/// *original* bits are those the registers held when the press began.
+///
+/// Each bit of a register holds a constant, an original bit of one register in its
+/// own place (flipped or not), or a value made some other way from some original bits.
+/// Tests, and arithmetic whose result would leave the range for some values of the
+/// bits it is made from, are *decisions*: each is noted with the original bits it
+/// depends on and which way it went. A run from other original bits that makes every
+/// decision the same way runs the same commands, leaves the same constants and makes
+/// each other bit from the same original bits in the same way.
+#[derive(Clone, Debug)]
+pub(crate) struct Provenance {
+    /// For each register, the register whose original bits its `same` bits hold.
+    from: [u8; GPRMS as usize],
+    /// The bits holding an original bit of `from` in the same place.
+    same: [u16; GPRMS as usize],
+    /// The `same` bits that hold it flipped.
+    flip: [u16; GPRMS as usize],
+    /// The bits made some other way, from the original bits `mixed`.
+    made: [u16; GPRMS as usize],
+    mixed: [Bits; GPRMS as usize],
+    /// The original bits the decisions depended on.
+    pub read: Bits,
+    /// The decisions that depended on original bits, in the order made: the bits, and
+    /// whether the test held (or the arithmetic stayed within the range).
+    pub decisions: Vec<(Bits, bool)>,
+}
+
+const NO_BITS: Bits = [0; GPRMS as usize];
+
+fn or_bits(a: &Bits, b: &Bits) -> Bits {
+    std::array::from_fn(|g| a[g] | b[g])
+}
+
+/// The bits up to the highest one of `x`.
+fn up_to(x: u32) -> u16 {
+    if x > 0xffff {
+        u16::MAX
+    } else if x == 0 {
+        0
+    } else {
+        u16::MAX >> (x as u16).leading_zeros()
+    }
+}
+
+impl Default for Provenance {
+    fn default() -> Self {
+        Provenance {
+            from: std::array::from_fn(|g| g as u8),
+            same: [u16::MAX; GPRMS as usize],
+            flip: [0; GPRMS as usize],
+            made: [0; GPRMS as usize],
+            mixed: [NO_BITS; GPRMS as usize],
+            read: NO_BITS,
+            decisions: Vec::new(),
+        }
+    }
+}
+
+impl Provenance {
+    /// The original bits that bits `bits` of register `g` are made from.
+    pub fn sources(&self, g: usize, bits: u16) -> Bits {
+        let mut out = if self.made[g] & bits != 0 {
+            self.mixed[g]
+        } else {
+            NO_BITS
+        };
+        out[usize::from(self.from[g])] |= self.same[g] & bits;
+        out
+    }
+
+    /// The bits of register `g` that hold its own original bits in place, and those of
+    /// them flipped.
+    pub fn kept(&self, g: usize) -> (u16, u16) {
+        if usize::from(self.from[g]) == g {
+            (self.same[g], self.flip[g])
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// The bits of register `g` that do not hold a constant.
+    pub fn dependent(&self, g: usize) -> u16 {
+        self.same[g] | self.made[g]
+    }
+
+    /// Bits `bits` of register `d` now hold constants.
+    fn clear(&mut self, d: usize, bits: u16) {
+        self.same[d] &= !bits;
+        self.flip[d] &= !bits;
+        self.made[d] &= !bits;
+        if self.made[d] == 0 {
+            self.mixed[d] = NO_BITS;
+        }
+    }
+
+    /// Bits `bits` of register `d` are now made from the original bits `sources`.
+    fn make(&mut self, d: usize, bits: u16, sources: Bits) {
+        self.clear(d, bits);
+        if bits == 0 || sources == NO_BITS {
+            return;
+        }
+        self.made[d] |= bits;
+        self.mixed[d] = or_bits(&self.mixed[d], &sources);
+    }
+
+    fn copy(&mut self, d: usize, g: usize) {
+        self.from[d] = self.from[g];
+        self.same[d] = self.same[g];
+        self.flip[d] = self.flip[g];
+        self.made[d] = self.made[g];
+        self.mixed[d] = self.mixed[g];
+    }
+
+    /// Notes a decision on the original bits `sources` that went the way `held` says.
+    fn decide(&mut self, sources: Bits, held: bool) {
+        if sources != NO_BITS {
+            self.read = or_bits(&self.read, &sources);
+            self.decisions.push((sources, held));
+        }
+    }
+
+    /// `op` with operand register `r` (or a constant) on register `d`, bit by bit.
+    fn bitwise(&mut self, op: SetOp, d: usize, (a, b): (u16, u16), r: Option<usize>) {
+        if r == Some(d) {
+            if op == SetOp::Xor {
+                self.clear(d, u16::MAX);
+            }
+            return;
+        }
+        let ca = !self.dependent(d);
+        let cb = !r.map_or(0, |g| self.dependent(g));
+        // The bits whose result is a constant, the bits that are `d`'s own bit (the
+        // other a constant that leaves it), the bits that are the operand's, and the
+        // others, made from both.
+        let constant = match op {
+            SetOp::And => (ca & cb) | (ca & !a) | (cb & !b),
+            SetOp::Or => (ca & cb) | (ca & a) | (cb & b),
+            _ => ca & cb,
+        };
+        let own = !constant & cb;
+        let theirs = !constant & ca;
+        let both = !(constant | own | theirs);
+        let from_operand = r.map_or(NO_BITS, |g| self.sources(g, theirs));
+        let from_both = or_bits(
+            &self.sources(d, both),
+            &r.map_or(NO_BITS, |g| self.sources(g, both)),
+        );
+        if op == SetOp::Xor {
+            self.flip[d] ^= own & b & self.same[d];
+        }
+        self.clear(d, constant);
+        self.make(d, theirs, from_operand);
+        self.make(d, both, from_both);
+    }
+
+    /// Arithmetic `op` with operand register `r` (or a constant) on register `d`,
+    /// which hold `a` and `b`.
+    fn arithmetic(&mut self, op: SetOp, d: usize, (a, b): (u16, u16), r: Option<usize>) {
+        let da = self.dependent(d);
+        let db = r.map_or(0, |g| self.dependent(g));
+        if da == 0 && db == 0 {
+            self.clear(d, u16::MAX);
+            return;
+        }
+        let src_a = self.sources(d, da);
+        let src_b = r.map_or(NO_BITS, |g| self.sources(g, db));
+        let (min_a, max_a) = (u32::from(a & !da), u32::from(a | da));
+        let (min_b, max_b) = (u32::from(b & !db), u32::from(b | db));
+        let (a32, b32) = (u32::from(a), u32::from(b));
+        if db == 0 && matches!(op, SetOp::Add | SetOp::Sub) {
+            if b == 0 {
+                return;
+            }
+            // The bits below the constant's lowest neither change nor carry.
+            let low = (1u16 << b.trailing_zeros()) - 1;
+            let high = da & !low;
+            let (min_h, max_h) = (u32::from(a & !da & !low), u32::from((a | da) & !low));
+            let (possible, within) = match op {
+                SetOp::Add => (max_h + b32 > 0xffff, a32 + b32 <= 0xffff),
+                _ => (min_h < b32, a32 >= b32),
+            };
+            if high == 0 {
+                // The bits that change are constants.
+                self.clear(d, if within { !low } else { u16::MAX });
+                return;
+            }
+            let src_high = self.sources(d, high);
+            if possible {
+                self.decide(src_high, within);
+            }
+            if !within {
+                self.clear(d, u16::MAX);
+                return;
+            }
+            let top = match op {
+                SetOp::Add => max_h + b32,
+                _ => max_h,
+            };
+            self.make(d, !low & up_to(top), src_high);
+            return;
+        }
+        let both = or_bits(&src_a, &src_b);
+        let (possible, within, top) = match op {
+            SetOp::Add => (max_a + max_b > 0xffff, a32 + b32 <= 0xffff, max_a + max_b),
+            SetOp::Sub => (min_a < max_b, a32 >= b32, max_a),
+            SetOp::Mul => (max_a * max_b > 0xffff, a32 * b32 <= 0xffff, max_a * max_b),
+            // Division or remainder by 0 gives the top of the range.
+            SetOp::Div => (min_b == 0, b != 0, max_a / min_b.max(1)),
+            _ => (min_b == 0, b != 0, max_a.min(max_b.saturating_sub(1))),
+        };
+        if possible {
+            self.decide(both, within);
+        }
+        if !within {
+            self.clear(d, u16::MAX);
+            return;
+        }
+        let shift = (db == 0 && b.is_power_of_two()).then(|| b.trailing_zeros());
+        let bits = match (op, shift) {
+            (SetOp::Mul, Some(k)) => da << k,
+            (SetOp::Div, Some(k)) => da >> k,
+            _ => up_to(top),
+        };
+        self.make(d, u16::MAX, NO_BITS);
+        self.make(d, bits, both);
+    }
+}
+
+impl Shadow for Provenance {
+    fn set(&mut self, set: Set, gprms: &[u16; GPRMS as usize]) {
+        let d = usize::from(set.gprm);
+        let (b, r) = match set.operand {
+            Operand::Constant(c) => (c, None),
+            Operand::Gprm(g) => (gprms[usize::from(g)], Some(usize::from(g))),
+        };
+        let a = gprms[d];
+        match (set.op, r) {
+            (SetOp::Mov | SetOp::Swap, Some(g)) if g == d => {}
+            (SetOp::Mov, Some(g)) => self.copy(d, g),
+            (SetOp::Swap, Some(g)) => {
+                let ours = (
+                    self.from[d],
+                    self.same[d],
+                    self.flip[d],
+                    self.made[d],
+                    self.mixed[d],
+                );
+                self.copy(d, g);
+                (
+                    self.from[g],
+                    self.same[g],
+                    self.flip[g],
+                    self.made[g],
+                    self.mixed[g],
+                ) = ours;
+            }
+            (SetOp::Mov | SetOp::Swap, None) => self.clear(d, u16::MAX),
+            (SetOp::And | SetOp::Or | SetOp::Xor, _) => self.bitwise(set.op, d, (a, b), r),
+            (op, _) => self.arithmetic(op, d, (a, b), r),
+        }
+    }
+
+    fn test(&mut self, test: Test, gprms: &[u16; GPRMS as usize]) {
+        use ld_ir::Comparison;
+        let g = usize::from(test.gprm);
+        let dependent = self.dependent(g);
+        let held = test.holds(gprms);
+        self.decide(self.sources(g, dependent), held);
+        // Every run that goes the same way has a value the test bounds: equal to the
+        // constant, or at most some value, whose higher bits are then all 0.
+        let v = u32::from(test.value);
+        let at_most = match (test.compare, held) {
+            (Comparison::Eq, true) | (Comparison::Ne, false) => {
+                self.clear(g, u16::MAX);
+                return;
+            }
+            (Comparison::Lt, true) | (Comparison::Ge, false) => v.checked_sub(1),
+            (Comparison::Le, true) | (Comparison::Gt, false) => Some(v),
+            _ => None,
+        };
+        match at_most {
+            Some(top) => self.clear(g, !up_to(top)),
+            // Below 0: no run goes this way.
+            None if matches!(test.compare, Comparison::Lt | Comparison::Ge) => {
+                self.clear(g, u16::MAX)
+            }
+            None => {}
         }
     }
 }
@@ -901,11 +1205,14 @@ mod tests {
         t.set(constant(1, SetOp::Div, 1 << 9), &gprms);
         gprms[1] >>= 9;
         assert_eq!(t.frame(1), 0);
-        t.test(Test {
-            gprm: 1,
-            compare: ld_ir::Comparison::Gt,
-            value: 98,
-        });
+        t.test(
+            Test {
+                gprm: 1,
+                compare: ld_ir::Comparison::Gt,
+                value: 98,
+            },
+            &gprms,
+        );
         // Shifted up again and added in place, above the frame.
         t.set(constant(1, SetOp::Mul, 1 << 9), &gprms);
         t.set(constant(0, SetOp::Add, 10 << 9), &gprms);
@@ -931,5 +1238,90 @@ mod tests {
         let mut t = taint(0x00ff);
         t.set(constant(0, SetOp::Add, 0x0200), &gprms);
         assert!(t.reads_frame);
+    }
+
+    /// Runs `sets` on `gprms` with a provenance alongside.
+    fn traced(gprms: &mut [u16; GPRMS as usize], sets: &[Set]) -> Provenance {
+        let mut p = Provenance::default();
+        for &set in sets {
+            p.set(set, gprms);
+            set.apply(gprms);
+        }
+        p
+    }
+
+    fn register(gprm: u8, op: SetOp, from: u8) -> Set {
+        Set {
+            gprm,
+            op,
+            operand: Operand::Gprm(from),
+        }
+    }
+
+    #[test]
+    fn a_field_stepped_through_a_scratch_register_is_made_from_itself_alone() {
+        // Register 0 holds a field in bits 4 to 7 between two others.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0xa35c;
+        let mut p = traced(
+            &mut gprms,
+            &[
+                register(1, SetOp::Mov, 0),
+                constant(1, SetOp::And, 0x00f0),
+                constant(1, SetOp::Div, 0x10),
+                constant(1, SetOp::Add, 1),
+            ],
+        );
+        p.test(
+            Test {
+                gprm: 1,
+                compare: ld_ir::Comparison::Lt,
+                value: 16,
+            },
+            &gprms,
+        );
+        for set in [
+            constant(1, SetOp::Mul, 0x10),
+            constant(0, SetOp::And, !0x00f0),
+            register(0, SetOp::Or, 1),
+        ] {
+            p.set(set, &gprms);
+            set.apply(&mut gprms);
+        }
+        assert_eq!(gprms[0], 0xa36c);
+        let mut field = [0; GPRMS as usize];
+        field[0] = 0x00f0;
+        // The test read the field alone, and the field is made from it alone; the
+        // other fields are kept in place.
+        assert_eq!(p.decisions, vec![(field, true)]);
+        assert_eq!(p.kept(0), (0xff0f, 0));
+        assert_eq!(p.sources(0, 0x00f0), field);
+        assert_eq!(p.dependent(1) & 0xff00, 0);
+    }
+
+    #[test]
+    fn a_field_stepped_in_place_at_the_top_decides_on_itself_alone() {
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = (40 << 9) | 0x0123;
+        let p = traced(
+            &mut gprms,
+            &[
+                constant(0, SetOp::Add, 10 << 9),
+                constant(0, SetOp::Xor, 0x0003),
+            ],
+        );
+        // It may pass the top of the range, so it is a decision on the bits from the
+        // constant's lowest up; those below are kept.
+        let mut top = [0; GPRMS as usize];
+        top[0] = 0xfc00;
+        assert_eq!(p.decisions, vec![(top, true)]);
+        assert_eq!(p.kept(0), (0x03ff, 0x0003));
+        assert_eq!(p.sources(0, 0xfc00), top);
+        // Past the range, every bit is a constant.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0xfc00;
+        let p = traced(&mut gprms, &[constant(0, SetOp::Add, 10 << 9)]);
+        assert_eq!(p.decisions, vec![(top, false)]);
+        assert_eq!(p.dependent(0), 0);
     }
 }

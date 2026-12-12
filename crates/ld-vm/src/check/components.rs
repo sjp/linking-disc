@@ -1,0 +1,1302 @@
+//! The exploration with the game's state taken apart by components
+//! ([`Options::components`]).
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[allow(
+    clippy::disallowed_types,
+    reason = "the hash sets and maps are only looked up, never iterated"
+)]
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use ld_compile::{CompiledDisc, GPRMS, MenuRef, ProgramRegister};
+use ld_ir::SceneId;
+
+use super::{Explorer, Finding, NO_BITS, Options, Parent, arrows};
+use crate::machine::{Bits, Key, Provenance, State, Vm};
+
+/// A key press: the node it is made in, the button selected and the key.
+type Move = (usize, u32, Key);
+
+/// A component given a value: its index, the bits the value was chosen by, and the
+/// value (the component's bits, the others 0).
+type Given = (usize, Bits, Bits);
+
+/// What a run of a key press needed of the components: each component it read, with
+/// the bits it read and their values. Any state of the same node whose components
+/// hold those values leads the same way.
+type Needs = Rc<[Given]>;
+
+/// The components a scene's menus keep, as their indices.
+type Kept = Rc<[usize]>;
+
+/// How a value of a component was first made: by a key press, made with what it
+/// needed, from another value of the component if the press changed it in place.
+#[derive(Clone, Debug)]
+struct Made {
+    at: Move,
+    needs: Needs,
+    from: Option<u32>,
+}
+
+/// The values a component's bits take, in the order met, each with how it was first
+/// made (none for those first play gives).
+#[allow(
+    clippy::disallowed_types,
+    reason = "the map is only looked up, never iterated"
+)]
+#[derive(Default)]
+struct Values {
+    list: Vec<Bits>,
+    index: HashMap<Bits, u32>,
+    made: Vec<Option<Made>>,
+}
+
+/// A change a key press makes to a component's bits in place, for the values whose
+/// bits `guard_mask` are `guard`: the bits of `keep` are kept, those of `flip` among
+/// them flipped, and the others set to those of `constant`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Transform {
+    guard_mask: Bits,
+    guard: Bits,
+    keep: Bits,
+    flip: Bits,
+    constant: Bits,
+}
+
+impl Transform {
+    fn applies(&self, value: &Bits) -> bool {
+        (0..GPRMS as usize).all(|g| value[g] & self.guard_mask[g] == self.guard[g])
+    }
+
+    fn apply(&self, value: &Bits) -> Bits {
+        std::array::from_fn(|g| ((value[g] & self.keep[g]) ^ self.flip[g]) | self.constant[g])
+    }
+}
+
+/// A move from one node to another, as some run of a key press made it.
+#[derive(Clone, Debug)]
+pub(super) struct Edge {
+    pub button: u32,
+    pub key: Key,
+    pub needs: Needs,
+    pub to: usize,
+}
+
+/// A key press made with some components given values.
+struct Run {
+    /// The state it led to.
+    next: State,
+    /// The state it was made in, with the values given.
+    input: State,
+    provenance: Provenance,
+    /// The original bits the run read: those its decisions depended on, and those the
+    /// live bits of the state it led to are made from (other than kept in place).
+    read: Bits,
+    /// Whether it read dead bits, or left their values in live ones.
+    dead_read: bool,
+}
+
+/// The most runs one key press may take with all the values of the components it
+/// reads; past it, the exploration stops as at its bound.
+const MOST_RUNS: usize = 1 << 20;
+
+/// The most runs of a key press from a node to another that are kept, with different
+/// needs, for the witness search to find its way.
+const MOST_NEEDS: usize = 4;
+
+/// What the exploration by components keeps besides the nodes.
+#[allow(
+    clippy::disallowed_types,
+    reason = "the hash sets and maps are only looked up, never iterated"
+)]
+pub(super) struct Components {
+    /// The bits of each component.
+    bits: Vec<Bits>,
+    /// The bits of every component.
+    all: Bits,
+    /// The components each scene's menus keep.
+    of_scene: HashMap<SceneId, Kept>,
+    /// The components kept everywhere.
+    everywhere: Kept,
+    values: Vec<Values>,
+    transforms: Vec<Vec<(Transform, Made)>>,
+    known_transforms: HashSet<(usize, Transform)>,
+    /// The key presses whose runs read each component.
+    deps: Vec<Vec<Move>>,
+    known_deps: HashSet<(usize, Move)>,
+    /// The key presses to make again with a new value of a component (its index in
+    /// the component's values).
+    dirty: VecDeque<(Move, usize, u32)>,
+    /// The node of each key.
+    node_of: HashMap<State, usize>,
+    /// The moves from each node: for each key press and node it leads to, the first
+    /// few runs with different needs.
+    edges: Vec<Vec<Edge>>,
+    known_edges: HashMap<(usize, u32, Key, usize), u8>,
+}
+
+fn and(a: &Bits, b: &Bits) -> Bits {
+    std::array::from_fn(|g| a[g] & b[g])
+}
+
+fn or(a: &Bits, b: &Bits) -> Bits {
+    std::array::from_fn(|g| a[g] | b[g])
+}
+
+fn without(a: &Bits, b: &Bits) -> Bits {
+    std::array::from_fn(|g| a[g] & !b[g])
+}
+
+impl Components {
+    /// The exploration by the components of `options`, if it has some.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "the hash sets and maps are only looked up, never iterated"
+    )]
+    pub(super) fn new(disc: &CompiledDisc, options: &Options) -> Option<Components> {
+        let components = &options.components;
+        if components.is_empty() {
+            return None;
+        }
+        let bits: Vec<Bits> = components.iter().map(|c| c.bits).collect();
+        let all = bits.iter().fold(NO_BITS, |all, b| or(&all, b));
+        let kept = |scene: Option<SceneId>| -> Kept {
+            components
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| match (&c.scenes, scene) {
+                    (None, _) => true,
+                    (Some(list), Some(s)) => list.contains(&s),
+                    (Some(_), None) => false,
+                })
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let scenes: BTreeSet<SceneId> = disc
+            .menus()
+            .map(|(_, m)| m.scene)
+            .filter(|s| !s.is_screen())
+            .collect();
+        let of_scene = scenes.into_iter().map(|s| (s, kept(Some(s)))).collect();
+        let n = components.len();
+        Some(Components {
+            bits,
+            all,
+            of_scene,
+            everywhere: kept(None),
+            values: (0..n).map(|_| Values::default()).collect(),
+            transforms: vec![Vec::new(); n],
+            known_transforms: HashSet::default(),
+            deps: vec![Vec::new(); n],
+            known_deps: HashSet::default(),
+            dirty: VecDeque::new(),
+            node_of: HashMap::default(),
+            edges: Vec::new(),
+            known_edges: HashMap::default(),
+        })
+    }
+
+    /// The bits of every component.
+    pub(super) fn all(&self) -> Bits {
+        self.all
+    }
+}
+
+impl Explorer<'_, '_> {
+    fn parts(&mut self) -> &mut Components {
+        self.components.as_mut().expect("exploring by components")
+    }
+
+    fn parts_ref(&self) -> &Components {
+        self.components.as_ref().expect("exploring by components")
+    }
+
+    fn scene_of(&self, state: &State) -> SceneId {
+        self.vm
+            .disc()
+            .menu(state.menu)
+            .expect("reached menus exist")
+            .scene
+    }
+
+    /// The components the menu of `state` keeps: those of its scene, or for the
+    /// disc's own screens those of the scene play was last in.
+    fn kept(&self, state: &State) -> Kept {
+        let parts = self.parts_ref();
+        let scene = self.scene_of(state);
+        let home = if scene.is_screen() {
+            let number = state.registers.gprms[usize::from(ProgramRegister::Scene.gprm())];
+            self.scene_of_number.get(&number).copied()
+        } else {
+            Some(scene)
+        };
+        match home.and_then(|s| parts.of_scene.get(&s)) {
+            Some(kept) => Rc::clone(kept),
+            None => Rc::clone(&parts.everywhere),
+        }
+    }
+
+    /// Explores from first play by components, until nothing is left to do or the
+    /// bound is reached.
+    pub(super) fn explore_components(&mut self, first: State) {
+        let context = self.context(&first);
+        let key = self.key(first, &context);
+        let Some(n) = self.push(first, Parent::Start) else {
+            return;
+        };
+        let parts = self.parts();
+        parts.node_of.insert(key, n);
+        parts.edges.push(Vec::new());
+        self.queue.push_back(n);
+        for c in self.kept(&first).iter().copied() {
+            let value = and(&first.registers.gprms, &self.parts_ref().bits[c]);
+            self.note_value(c, value, None);
+        }
+        while !self.bounded {
+            if let Some(n) = self.queue.pop_front() {
+                let state = self.nodes[n].state;
+                for (button, key) in self.moves(&state) {
+                    if self.bounded {
+                        break;
+                    }
+                    self.expand((n, button, key), None);
+                }
+                continue;
+            }
+            let Some((at, c, value)) = self.parts().dirty.pop_front() else {
+                break;
+            };
+            self.expand(at, Some((c, value)));
+        }
+    }
+
+    /// Makes the key press `at` with every value of the components its runs read that
+    /// the exploration keeps (with component `pinned.0` given its `pinned.1`th value
+    /// alone, if given), and follows the states it leads to.
+    fn expand(&mut self, at: Move, pinned: Option<(usize, u32)>) {
+        let (n, button, _) = at;
+        let base = State {
+            button,
+            ..self.nodes[n].state
+        };
+        let from = self.kept(&base);
+        let assign: Vec<Given> = pinned
+            .map(|(c, i)| {
+                let parts = self.parts_ref();
+                (c, parts.bits[c], parts.values[c].list[i as usize])
+            })
+            .into_iter()
+            .collect();
+        let mut budget = MOST_RUNS;
+        self.enumerate(at, base, &from, assign, None, &mut budget);
+    }
+
+    /// Runs the key press `at` from `base` with the components of `assign` given their
+    /// values (or takes `run`, made so), then, for the first component whose bits it
+    /// reads beyond those its value was chosen by, again with each value kept that
+    /// differs in them; once every bit read is chosen, follows the state it leads to.
+    fn enumerate(
+        &mut self,
+        at: Move,
+        base: State,
+        from: &Kept,
+        assign: Vec<Given>,
+        run: Option<Run>,
+        budget: &mut usize,
+    ) {
+        if self.bounded {
+            return;
+        }
+        let run = match run {
+            Some(run) => run,
+            None => {
+                if *budget == 0 {
+                    self.bounded = true;
+                    return;
+                }
+                *budget -= 1;
+                match self.run_given(base, at.2, &assign) {
+                    Some(run) => run,
+                    None => return,
+                }
+            }
+        };
+        // Within the disc's own screens the values first met stand for the others, as
+        // the save code's registers do: their menus are kept whole.
+        if self.scene_of(&base).is_screen() && self.scene_of(&run.next).is_screen() {
+            self.follow_run(at, from, &[], run);
+            return;
+        }
+        let mut wanted = None;
+        for &c in from.iter() {
+            let read = and(&run.read, &self.parts_ref().bits[c]);
+            if read == NO_BITS {
+                continue;
+            }
+            let parts = self.parts();
+            if parts.known_deps.insert((c, at)) {
+                parts.deps[c].push(at);
+            }
+            let given = assign.iter().find(|g| g.0 == c);
+            let chosen = given.map_or(NO_BITS, |g| g.1);
+            if wanted.is_none() && without(&read, &chosen) != NO_BITS {
+                wanted = Some((c, or(&read, &chosen), given.copied()));
+            }
+        }
+        let Some((c, mask, given)) = wanted else {
+            self.follow_run(at, from, &assign, run);
+            return;
+        };
+        // The values of the component that differ in the bits read, the run's own
+        // first, so that it is not made again.
+        let own = and(&run.input.registers.gprms, &self.parts_ref().bits[c]);
+        let mut choices = vec![own];
+        let mut seen = BTreeSet::from([and(&own, &mask)]);
+        for v in &self.parts_ref().values[c].list {
+            if let Some((_, m, value)) = given
+                && and(v, &m) != and(&value, &m)
+            {
+                continue;
+            }
+            if seen.insert(and(v, &mask)) {
+                choices.push(*v);
+            }
+        }
+        let mut run = Some(run);
+        for v in choices {
+            let mut other: Vec<Given> = assign.iter().filter(|g| g.0 != c).copied().collect();
+            other.push((c, mask, v));
+            self.enumerate(at, base, from, other, run.take(), budget);
+            if self.bounded {
+                return;
+            }
+        }
+    }
+
+    /// Presses `key` in `base` with the components of `assign` given their values.
+    fn run_given(&mut self, base: State, key: Key, assign: &[Given]) -> Option<Run> {
+        let mut input = base;
+        for &(c, _, value) in assign {
+            let bits = self.parts_ref().bits[c];
+            for g in 0..GPRMS as usize {
+                let r = &mut input.registers.gprms[g];
+                *r = (*r & !bits[g]) | value[g];
+            }
+        }
+        let mut provenance = Provenance::default();
+        let notes = &mut self.notes;
+        let next = match self
+            .vm
+            .press_traced(input, key, &mut |x| notes.note(x), &mut provenance)
+        {
+            Ok(next) => next,
+            Err(fault) => {
+                self.notes.faults.push(fault);
+                return None;
+            }
+        };
+        let context = self.context(&input);
+        let to = self.context(&next);
+        let mut live: Bits = std::array::from_fn(|g| !to.dead[g]);
+        for g in self.options.untracked.iter() {
+            live[usize::from(g)] = 0;
+        }
+        let mut read = provenance.read;
+        let mut dead_read = false;
+        for g in 0..GPRMS as usize {
+            let (kept, _) = provenance.kept(g);
+            let made = provenance.dependent(g) & live[g] & !kept;
+            if made != 0 {
+                read = or(&read, &provenance.sources(g, made));
+            }
+            if kept & live[g] & context.dead[g] != 0 {
+                dead_read = true;
+            }
+        }
+        if and(&read, &context.dead) != NO_BITS {
+            dead_read = true;
+        }
+        Some(Run {
+            next,
+            input,
+            provenance,
+            read,
+            dead_read,
+        })
+    }
+
+    /// Notes what `run`, made with the components of `assign` given their values, does
+    /// to the components, and follows the state it leads to.
+    fn follow_run(&mut self, at: Move, from: &Kept, assign: &[Given], run: Run) {
+        let (n, button, key) = at;
+        let Run {
+            next,
+            input,
+            provenance,
+            read,
+            dead_read,
+        } = run;
+        if dead_read {
+            let scene = self.scene_of(&input);
+            self.notes.found.insert(Finding::DeadRead {
+                menu: input.menu,
+                scene,
+            });
+        }
+        if key == Key::Enter && next.menu != input.menu {
+            self.notes.way_out.insert(input.menu);
+        }
+        let needs: Needs = from
+            .iter()
+            .filter_map(|&c| {
+                let bits = self.parts_ref().bits[c];
+                let mask = and(&read, &bits);
+                (mask != NO_BITS).then(|| (c, mask, and(&input.registers.gprms, &mask)))
+            })
+            .collect();
+        let made = Made {
+            at,
+            needs: Rc::clone(&needs),
+            from: None,
+        };
+        let after = self.kept(&next);
+        for &c in after.iter() {
+            let bits = self.parts_ref().bits[c];
+            let value = and(&next.registers.gprms, &bits);
+            if from.contains(&c) {
+                let mut keep = NO_BITS;
+                let mut flip = NO_BITS;
+                for g in 0..GPRMS as usize {
+                    let (k, f) = provenance.kept(g);
+                    keep[g] = k & bits[g];
+                    flip[g] = f & bits[g];
+                }
+                if keep == bits && flip == NO_BITS {
+                    // Kept as it was: no new value.
+                    continue;
+                }
+                if keep != NO_BITS {
+                    // Changed in place: the change is made to every value kept that
+                    // the run's own value stands for.
+                    let (guard_mask, guard) = assign
+                        .iter()
+                        .find(|g| g.0 == c)
+                        .map_or((NO_BITS, NO_BITS), |&(_, mask, value)| {
+                            (mask, and(&value, &mask))
+                        });
+                    let constant = without(&value, &keep);
+                    let constant = without(&constant, &flip);
+                    let transform = Transform {
+                        guard_mask,
+                        guard,
+                        keep,
+                        flip,
+                        constant,
+                    };
+                    self.note_transform(c, transform, made.clone());
+                    continue;
+                }
+            }
+            self.note_value(c, value, Some(made.clone()));
+        }
+        let to = self.context(&next);
+        let key_of = self.key(next, &to);
+        let target = match self.parts_ref().node_of.get(&key_of) {
+            Some(&m) => m,
+            None => {
+                let Some(m) = self.push(
+                    next,
+                    Parent::Press {
+                        from: n,
+                        button,
+                        key,
+                    },
+                ) else {
+                    return;
+                };
+                let parts = self.parts();
+                parts.node_of.insert(key_of, m);
+                parts.edges.push(Vec::new());
+                self.queue.push_back(m);
+                m
+            }
+        };
+        let parts = self.parts();
+        let count = parts
+            .known_edges
+            .entry((n, button, key, target))
+            .or_insert(0);
+        if usize::from(*count) < MOST_NEEDS
+            && !parts.edges[n]
+                .iter()
+                .any(|e| e.button == button && e.key == key && e.to == target && e.needs == needs)
+        {
+            *count += 1;
+            parts.edges[n].push(Edge {
+                button,
+                key,
+                needs,
+                to: target,
+            });
+        }
+    }
+
+    /// Notes that component `c` takes the value `value`, made as `made` says: every
+    /// change in place met so far is made to it, and the key presses whose runs read
+    /// the component are made again with it.
+    fn note_value(&mut self, c: usize, value: Bits, made: Option<Made>) {
+        let mut work = vec![(c, value, made)];
+        while let Some((c, value, made)) = work.pop() {
+            let parts = self.parts();
+            let values = &mut parts.values[c];
+            if values.index.contains_key(&value) {
+                continue;
+            }
+            let i = values.list.len() as u32;
+            values.list.push(value);
+            values.index.insert(value, i);
+            values.made.push(made);
+            for (t, tmade) in &parts.transforms[c] {
+                if t.applies(&value) {
+                    let made = Made {
+                        from: Some(i),
+                        ..tmade.clone()
+                    };
+                    work.push((c, t.apply(&value), Some(made)));
+                }
+            }
+            for &at in &parts.deps[c] {
+                parts.dirty.push_back((at, c, i));
+            }
+        }
+    }
+
+    /// Notes a change key presses make to component `c` in place, made as `made` says:
+    /// it is made to every value the component takes.
+    fn note_transform(&mut self, c: usize, t: Transform, made: Made) {
+        let parts = self.parts();
+        if !parts.known_transforms.insert((c, t)) {
+            return;
+        }
+        parts.transforms[c].push((t, made.clone()));
+        let changed: Vec<(u32, Bits)> = parts.values[c]
+            .list
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| t.applies(v))
+            .map(|(i, v)| (i as u32, t.apply(v)))
+            .collect();
+        for (i, v) in changed {
+            let made = Made {
+                from: Some(i),
+                ..made.clone()
+            };
+            self.note_value(c, v, Some(made));
+        }
+    }
+
+    /// Takes the moves and what each node needed, for the paths.
+    pub(super) fn take_graph(&mut self) -> Graph {
+        let parts = self.parts();
+        Graph {
+            edges: std::mem::take(&mut parts.edges),
+            node_of: std::mem::take(&mut parts.node_of),
+            values: std::mem::take(&mut parts.values),
+            transforms: std::mem::take(&mut parts.transforms),
+            bits: parts.bits.clone(),
+            menus: self.nodes.iter().map(|n| n.state.menu).collect(),
+            kept: self.nodes.iter().map(|n| self.kept(&n.state)).collect(),
+        }
+    }
+}
+
+/// What the exploration by components found, for finding the paths.
+#[allow(
+    clippy::disallowed_types,
+    reason = "the map is only looked up, never iterated"
+)]
+pub(super) struct Graph {
+    edges: Vec<Vec<Edge>>,
+    node_of: HashMap<State, usize>,
+    values: Vec<Values>,
+    transforms: Vec<Vec<(Transform, Made)>>,
+    bits: Vec<Bits>,
+    /// The menu of each node.
+    menus: Vec<MenuRef>,
+    /// The components each node keeps.
+    kept: Vec<Kept>,
+}
+
+/// A path found to a menu: the keys, the state they lead to, and whether they were
+/// played on the machine to the menu.
+pub(super) type Found = (Vec<Key>, State, bool);
+
+/// A key press the witness search makes, with what it needs: the node, the button,
+/// the key and the needs.
+type Step = (usize, u32, Key, Needs);
+
+/// The most presses the witness search makes to give a component a value, finding
+/// the way again after each.
+const MOST_ROUTE_STEPS: usize = 64;
+
+/// The most values of a component the witness search goes through to find the
+/// presses that lead from one to another.
+const MOST_ROUTED_VALUES: usize = 4096;
+
+impl Graph {
+    /// The fewest key presses that lead component `c` from value `from` to one whose
+    /// bits `mask` are `value`: among those that first made each value of it, from
+    /// the value they needed it to hold (or from any, if they needed none), and those
+    /// that change it in place.
+    fn value_route(&self, c: usize, from: Bits, mask: &Bits, value: &Bits) -> Option<Vec<Step>> {
+        let values = &self.values[c];
+        let start = *values.index.get(&from)?;
+        let mut back: BTreeMap<u32, (u32, Step)> = BTreeMap::new();
+        let mut queue = VecDeque::from([start]);
+        let mut seen = BTreeSet::from([start]);
+        while let Some(u) = queue.pop_front() {
+            let held = values.list[u as usize];
+            if and(&held, mask) == *value {
+                let mut steps = Vec::new();
+                let mut v = u;
+                while v != start {
+                    let (w, step) = back[&v].clone();
+                    steps.push(step);
+                    v = w;
+                }
+                steps.reverse();
+                return Some(steps);
+            }
+            if seen.len() > MOST_ROUTED_VALUES {
+                return None;
+            }
+            let mut next = |v: u32, made: &Made| {
+                if seen.insert(v) {
+                    let (p, button, key) = made.at;
+                    back.insert(v, (u, (p, button, key, Rc::clone(&made.needs))));
+                    queue.push_back(v);
+                }
+            };
+            for (t, made) in &self.transforms[c] {
+                if t.applies(&held)
+                    && let Some(&v) = values.index.get(&t.apply(&held))
+                {
+                    next(v, made);
+                }
+            }
+            for (v, made) in values.made.iter().enumerate() {
+                let Some(made) = made else {
+                    continue;
+                };
+                let from_here = match (made.from, made.needs.iter().find(|g| g.0 == c)) {
+                    (Some(w), _) => w == u,
+                    (None, Some(&(_, m, needed))) => and(&held, &m) == needed,
+                    (None, None) => true,
+                };
+                if from_here {
+                    next(v as u32, made);
+                }
+            }
+        }
+        None
+    }
+
+    /// The keys of the way the exploration found to `node`: each step's key with the
+    /// arrow keys that select its button. Played from first play, they need not show
+    /// the node's menu, as each step may have been made with other values of the
+    /// components.
+    fn steps(nodes: &[super::Node], vm: &Vm<'_>, mut node: usize) -> Vec<Key> {
+        let mut steps = Vec::new();
+        while let Parent::Press { from, button, key } = nodes[node].parent {
+            steps.push((from, button, key));
+            node = from;
+        }
+        steps.reverse();
+        let mut keys = Vec::new();
+        for (from, button, key) in steps {
+            let state = nodes[from].state;
+            if state.button != button {
+                let menu = vm.disc().menu(state.menu).expect("reached menus exist");
+                keys.extend(arrows(menu, state.button, button));
+            }
+            keys.push(key);
+        }
+        keys
+    }
+}
+
+/// The most key presses the witness search makes to try one move whose needs play
+/// does not hold.
+const MOST_PRESSES: usize = 20_000;
+
+/// The most key presses the witness search makes in all, for each node.
+const PRESSES_PER_NODE: usize = 200;
+
+/// How deep the witness search goes in getting a component to a value a press needs:
+/// a value made by a press that needs another, and so on.
+const MOST_DEPTH: usize = 4;
+
+/// The most states the witness search tries in looking for one that holds some values
+/// near the one play is in.
+const MOST_SEARCHED: usize = 4096;
+
+/// The most states the witness search tries in all in such looks, for each node.
+const SEARCHED_PER_NODE: usize = 4096;
+
+/// The most moves into a node the witness search tries, whose needs play does not
+/// hold.
+const MOST_REPAIRS: usize = 8;
+
+/// Play on the machine, as the witness search makes it.
+#[derive(Clone)]
+struct Play {
+    state: State,
+    keys: Vec<Key>,
+}
+
+/// The search for play on the machine that shows each menu the exploration by
+/// components reached: a *witness*.
+struct Witnesses<'g, 'a> {
+    graph: &'g Graph,
+    vm: &'g Vm<'a>,
+    /// The key of a state, as the exploration tells states apart.
+    key: &'g dyn Fn(State) -> State,
+    /// The first play found to each node.
+    found: Vec<Option<Rc<Play>>>,
+    /// The nodes found whose moves are still to follow.
+    queue: VecDeque<usize>,
+    /// For each menu play showed, the first play that did.
+    hits: BTreeMap<MenuRef, Rc<Play>>,
+    /// For each node, the moves into it: the node each is from, and its index there.
+    preds: Vec<Vec<(usize, usize)>>,
+    /// The key presses made for the move being tried, and in all.
+    presses: usize,
+    total: usize,
+    /// The states tried in looking for values near play, which may be at most
+    /// `most_searched`.
+    searched: usize,
+    most_searched: usize,
+}
+
+impl Witnesses<'_, '_> {
+    /// The node of a state play reached, if the exploration followed it (it always
+    /// should, as the exploration stands for every state play reaches).
+    fn node(&self, state: State) -> Option<usize> {
+        self.graph.node_of.get(&(self.key)(state)).copied()
+    }
+
+    /// Whether play holds the values `needs` says in the components it names.
+    fn meets(play: &Play, needs: &[Given]) -> bool {
+        needs
+            .iter()
+            .all(|(_, mask, value)| and(&play.state.registers.gprms, mask) == *value)
+    }
+
+    /// Notes play that reached a state, for its node and menu.
+    fn reached(&mut self, play: &Play) {
+        let first_menu = !self.hits.contains_key(&play.state.menu);
+        let node = self.node(play.state).filter(|&n| self.found[n].is_none());
+        if !first_menu && node.is_none() {
+            return;
+        }
+        let play = Rc::new(play.clone());
+        if first_menu {
+            self.hits.insert(play.state.menu, Rc::clone(&play));
+        }
+        if let Some(n) = node {
+            self.found[n] = Some(play);
+            self.queue.push_back(n);
+        }
+    }
+
+    /// Selects `button` with the arrow keys and presses `key`.
+    fn press(&mut self, play: &mut Play, button: u32, key: Key) -> bool {
+        if self.presses >= MOST_PRESSES {
+            return false;
+        }
+        if play.state.button != button {
+            let Some(menu) = self.vm.disc().menu(play.state.menu) else {
+                return false;
+            };
+            for arrow in arrows(menu, play.state.button, button) {
+                match self.vm.press(play.state, arrow) {
+                    Ok(next) => play.state = next,
+                    Err(_) => return false,
+                }
+                play.keys.push(arrow);
+                self.presses += 1;
+            }
+            if play.state.button != button {
+                return false;
+            }
+        }
+        match self.vm.press(play.state, key) {
+            Ok(next) => play.state = next,
+            Err(_) => return false,
+        }
+        play.keys.push(key);
+        self.presses += 1;
+        self.reached(play);
+        true
+    }
+
+    /// Follows, from each node found, the moves whose needs its play holds.
+    fn forward(&mut self) {
+        while let Some(n) = self.queue.pop_front() {
+            let play = Rc::clone(self.found[n].as_ref().expect("queued nodes are found"));
+            for e in 0..self.graph.edges[n].len() {
+                let edge = &self.graph.edges[n][e];
+                if self.found[edge.to].is_some() || !Self::meets(&play, &edge.needs) {
+                    continue;
+                }
+                let (button, key) = (edge.button, edge.key);
+                let mut next = (*play).clone();
+                self.presses = 0;
+                self.press(&mut next, button, key);
+                self.total += self.presses;
+            }
+        }
+    }
+
+    /// Tries the moves into node `target` from nodes found whose needs their play does
+    /// not hold, making it hold them first.
+    fn repair(&mut self, target: usize) {
+        let moves: Vec<(usize, usize)> = self.preds[target]
+            .iter()
+            .copied()
+            .filter(|&(p, _)| self.found[p].is_some())
+            .take(MOST_REPAIRS)
+            .collect();
+        for (p, e) in moves {
+            if self.found[target].is_some() {
+                return;
+            }
+            let edge = self.graph.edges[p][e].clone();
+            let start = (**self.found[p].as_ref().expect("only moves from nodes found")).clone();
+            self.presses = 0;
+            let mut play = start.clone();
+            if !(self.satisfy(&mut play, p, &edge.needs, MOST_DEPTH, true)
+                && self.press(&mut play, edge.button, edge.key))
+            {
+                let mut play = start;
+                if self.satisfy(&mut play, p, &edge.needs, MOST_DEPTH, false) {
+                    self.press_alike(&mut play, p, edge.button, edge.key);
+                }
+            }
+            self.total += self.presses;
+        }
+        // The needs the exploration kept for the moves may all be of values no play
+        // gives together: play is then looked for near each node found before it.
+        let menu = self.graph.menus[target];
+        for (p, _) in self.preds[target].clone().into_iter().take(MOST_REPAIRS) {
+            if self.found[target].is_some() || self.hits.contains_key(&menu) {
+                return;
+            }
+            let Some(found) = self.found[p].clone() else {
+                continue;
+            };
+            let mut play = (*found).clone();
+            let within: BTreeSet<usize> = self.graph.edges[p]
+                .iter()
+                .filter(|e| e.to == target)
+                .flat_map(|e| e.needs.iter().map(|g| g.0))
+                .collect();
+            let within: Vec<usize> = within.into_iter().collect();
+            self.search_for(&mut play, &within, &|_, state: &State| state.menu == menu);
+        }
+    }
+
+    /// Makes play, in node `at`, hold the values `needs` says, coming back to `at`.
+    ///
+    /// Unless `stay` is set, play may end in another node: the values a node's state
+    /// was explored with may be values play never holds there (a look of a scene the
+    /// values rule out, say), and the press made there is then made where play holds
+    /// them.
+    fn satisfy(
+        &mut self,
+        play: &mut Play,
+        at: usize,
+        needs: &[Given],
+        depth: usize,
+        stay: bool,
+    ) -> bool {
+        for _ in 0..3 {
+            if Self::meets(play, needs) {
+                return true;
+            }
+            if depth == 0 {
+                return false;
+            }
+            for &(c, mask, value) in needs {
+                let here = if stay {
+                    Some(at)
+                } else {
+                    self.node(play.state)
+                };
+                let Some(here) = here else {
+                    return false;
+                };
+                if and(&play.state.registers.gprms, &mask) != value
+                    && !self.achieve(play, here, c, mask, value, depth - 1, stay)
+                {
+                    return false;
+                }
+            }
+        }
+        Self::meets(play, needs)
+    }
+
+    /// Makes, in the node play is in, the press of button `button` and key `key` of
+    /// node `from` (the button that comes from the same button of the scene), by a move
+    /// found there whose needs play holds.
+    fn press_alike(&mut self, play: &mut Play, from: usize, button: u32, key: Key) -> bool {
+        let Some(here) = self.node(play.state) else {
+            return false;
+        };
+        let disc = self.vm.disc();
+        let source = |n: usize, number: u32| {
+            disc.menu(self.graph.menus[n])
+                .and_then(|m| m.button(number))
+                .map(|b| b.source)
+        };
+        let wanted = source(from, button);
+        let alike = self.graph.edges[here].iter().find(|e| {
+            e.key == key
+                && Self::meets(play, &e.needs)
+                && (matches!(key, Key::Title | Key::Menu | Key::Return)
+                    || (wanted.is_some() && source(here, e.button) == wanted))
+        });
+        match alike {
+            Some(edge) => {
+                let (button, key) = (edge.button, edge.key);
+                self.press(play, button, key)
+            }
+            None => false,
+        }
+    }
+
+    /// Makes play, in node `at`, hold `value` in the bits `mask` of component `c`,
+    /// coming back to `at`: by the fewest presses that lead from the value play holds
+    /// to one that does, among those that first made each value (a counter stepped
+    /// from the value before, say) and those that change the component in place,
+    /// each made with the other values it needed.
+    #[allow(clippy::too_many_arguments, reason = "the parts of one need")]
+    fn achieve(
+        &mut self,
+        play: &mut Play,
+        at: usize,
+        c: usize,
+        mask: Bits,
+        value: Bits,
+        depth: usize,
+        stay: bool,
+    ) -> bool {
+        let before = play.clone();
+        let mut here = at;
+        // A press whose value was first made from part of the component may give
+        // another value from the rest of it: the way is found again after each.
+        for _ in 0..MOST_ROUTE_STEPS {
+            if and(&play.state.registers.gprms, &mask) == value {
+                break;
+            }
+            let current = and(&play.state.registers.gprms, &self.graph.bits[c]);
+            let Some(step) = self
+                .graph
+                .value_route(c, current, &mask, &value)
+                .and_then(|steps| steps.into_iter().next())
+            else {
+                break;
+            };
+            let (p, button, key, needs) = step;
+            let before_step = play.clone();
+            let mut done = self.go(play, here, p, depth)
+                && self.satisfy(play, p, &needs, depth, true)
+                && self.press(play, button, key);
+            if !done {
+                *play = before_step;
+                done = self.satisfy(play, here, &needs, depth, false)
+                    && self.press_alike(play, p, button, key);
+            }
+            match self.node(play.state).filter(|_| done) {
+                Some(q) => here = q,
+                None => break,
+            }
+        }
+        if and(&play.state.registers.gprms, &mask) == value
+            && (!stay || self.go(play, here, at, depth))
+            && and(&play.state.registers.gprms, &mask) == value
+        {
+            return true;
+        }
+        *play = before;
+        self.search(play, stay.then_some(at), c, &mask, &value)
+    }
+
+    /// Makes play hold `value` in the bits `mask`, in node `at` if given, by the
+    /// fewest moves found that lead there on the machine, trying at most
+    /// [`MOST_SEARCHED`] states: for a puzzle whose parts play sets together, say.
+    fn search(
+        &mut self,
+        play: &mut Play,
+        at: Option<usize>,
+        c: usize,
+        mask: &Bits,
+        value: &Bits,
+    ) -> bool {
+        self.search_for(play, &[c], &|w: &Self, state: &State| {
+            and(&state.registers.gprms, mask) == *value
+                && at.is_none_or(|n| w.node(*state) == Some(n))
+        })
+    }
+
+    /// Takes play to a state `done` holds for, by the fewest moves found that lead
+    /// there on the machine through nodes that keep the components `within` (where
+    /// their values are kept: a panel's, say), trying at most [`MOST_SEARCHED`]
+    /// states.
+    #[allow(
+        clippy::disallowed_types,
+        reason = "the set is only looked up, never iterated"
+    )]
+    fn search_for(
+        &mut self,
+        play: &mut Play,
+        within: &[usize],
+        done: &dyn Fn(&Self, &State) -> bool,
+    ) -> bool {
+        let mut states: Vec<(State, usize, Vec<Key>)> = vec![(play.state, usize::MAX, Vec::new())];
+        let mut seen: HashSet<State> = HashSet::from([play.state]);
+        let mut i = 0;
+        while i < states.len() && states.len() < MOST_SEARCHED {
+            if self.searched >= self.most_searched {
+                return false;
+            }
+            self.searched += 1;
+            let state = states[i].0;
+            if done(self, &state) {
+                // The keys back to play's own state.
+                let mut keys = Vec::new();
+                let mut j = i;
+                while j != 0 {
+                    keys.extend(states[j].2.iter().rev());
+                    j = states[j].1;
+                }
+                keys.reverse();
+                for key in keys {
+                    let Ok(next) = self.vm.press(play.state, key) else {
+                        return false;
+                    };
+                    play.state = next;
+                    play.keys.push(key);
+                    self.presses += 1;
+                    self.reached(play);
+                }
+                return true;
+            }
+            let Some(n) = self
+                .node(state)
+                .filter(|&n| within.iter().all(|c| self.graph.kept[n].contains(c)))
+            else {
+                i += 1;
+                continue;
+            };
+            let moves: BTreeSet<(u32, Key)> = self.graph.edges[n]
+                .iter()
+                .map(|e| (e.button, e.key))
+                .collect();
+            for (button, key) in moves {
+                let Some(menu) = self.vm.disc().menu(state.menu) else {
+                    continue;
+                };
+                let mut keys = if state.button == button {
+                    Vec::new()
+                } else {
+                    arrows(menu, state.button, button)
+                };
+                keys.push(key);
+                let mut next = state;
+                if keys.iter().any(|&k| match self.vm.press(next, k) {
+                    Ok(s) => {
+                        next = s;
+                        false
+                    }
+                    Err(_) => true,
+                }) {
+                    continue;
+                }
+                if seen.insert(next) {
+                    states.push((next, i, keys));
+                }
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Takes play from node `from` to node `to` by the moves the exploration found,
+    /// making each move's needs hold on the way.
+    fn go(&mut self, play: &mut Play, mut from: usize, to: usize, depth: usize) -> bool {
+        // The moves that led elsewhere, left out of the ways found again.
+        let mut failed: BTreeSet<(usize, u32, Key, usize)> = BTreeSet::new();
+        for _ in 0..8 {
+            if from == to {
+                return true;
+            }
+            let Some(route) = self
+                .route(play, from, to, true, &failed)
+                .or_else(|| self.route(play, from, to, false, &failed))
+            else {
+                return false;
+            };
+            for edge in route {
+                if !Self::meets(play, &edge.needs)
+                    && depth > 0
+                    && !self.satisfy(play, from, &edge.needs, depth - 1, true)
+                {
+                    return false;
+                }
+                if !self.press(play, edge.button, edge.key) {
+                    return false;
+                }
+                match self.node(play.state) {
+                    Some(n) if n == edge.to => from = n,
+                    // Elsewhere than the move led: the way is found again from there.
+                    Some(n) => {
+                        failed.insert((from, edge.button, edge.key, edge.to));
+                        from = n;
+                        break;
+                    }
+                    None => return false,
+                }
+            }
+        }
+        from == to
+    }
+
+    /// The fewest moves from node `from` to node `to`, but for those of `failed`, only
+    /// by moves whose needs play holds if `met` is set.
+    fn route(
+        &self,
+        play: &Play,
+        from: usize,
+        to: usize,
+        met: bool,
+        failed: &BTreeSet<(usize, u32, Key, usize)>,
+    ) -> Option<Vec<Edge>> {
+        let mut back: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+        let mut queue = VecDeque::from([from]);
+        let mut seen = BTreeSet::from([from]);
+        while let Some(n) = queue.pop_front() {
+            if n == to {
+                let mut route = Vec::new();
+                let mut m = to;
+                while m != from {
+                    let (p, e) = back[&m];
+                    route.push(self.graph.edges[p][e].clone());
+                    m = p;
+                }
+                route.reverse();
+                return Some(route);
+            }
+            for (e, edge) in self.graph.edges[n].iter().enumerate() {
+                if (met && !Self::meets(play, &edge.needs))
+                    || failed.contains(&(n, edge.button, edge.key, edge.to))
+                {
+                    continue;
+                }
+                if seen.insert(edge.to) {
+                    back.insert(edge.to, (n, e));
+                    queue.push_back(edge.to);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The paths found to each menu shown: for each, play on the machine that shows it,
+/// found by the witness search, or if none was found, the keys of the way the
+/// exploration found, which need not show it.
+///
+/// The witness search plays on the machine from first play, following from each node
+/// the moves the exploration found whose needs (the values of the components their
+/// run read) the play to the node holds: those lead where the exploration found. Then,
+/// for the nodes not yet reached, it takes the moves into them from a node reached
+/// whose needs that play does not hold: where play holds other values, it goes first
+/// to the press that first made a value that does, by the moves found, makes that
+/// press (with the values it needed in turn), and comes back; and follows again.
+pub(super) fn paths(
+    nodes: &[super::Node],
+    shown: &BTreeMap<MenuRef, usize>,
+    vm: &Vm<'_>,
+    graph: &Graph,
+    key: &dyn Fn(State) -> State,
+) -> BTreeMap<MenuRef, Found> {
+    let mut preds = vec![Vec::new(); nodes.len()];
+    for (n, edges) in graph.edges.iter().enumerate() {
+        for (e, edge) in edges.iter().enumerate() {
+            preds[edge.to].push((n, e));
+        }
+    }
+    let mut search = Witnesses {
+        graph,
+        vm,
+        key,
+        found: vec![None; nodes.len()],
+        queue: VecDeque::new(),
+        hits: BTreeMap::new(),
+        preds,
+        presses: 0,
+        total: 0,
+        searched: 0,
+        most_searched: SEARCHED_PER_NODE.saturating_mul(nodes.len()),
+    };
+    if let Ok(start) = vm.start() {
+        search.reached(&Play {
+            state: start,
+            keys: Vec::new(),
+        });
+    }
+    search.forward();
+    let budget = PRESSES_PER_NODE.saturating_mul(nodes.len());
+    let mut tried = vec![false; nodes.len()];
+    loop {
+        // The nodes not reached that some move leads to from one reached, of menus
+        // not shown first.
+        let frontier: Vec<usize> = (0..nodes.len())
+            .filter(|&n| {
+                !tried[n]
+                    && search.found[n].is_none()
+                    && search.preds[n]
+                        .iter()
+                        .any(|&(p, _)| search.found[p].is_some())
+            })
+            .collect();
+        if frontier.is_empty() || search.total >= budget {
+            break;
+        }
+        let (unshown, rest): (Vec<usize>, Vec<usize>) = frontier
+            .into_iter()
+            .partition(|&n| !search.hits.contains_key(&nodes[n].state.menu));
+        for n in unshown.into_iter().chain(rest) {
+            if search.total >= budget {
+                break;
+            }
+            tried[n] = true;
+            if search.found[n].is_none() {
+                search.repair(n);
+                search.forward();
+            }
+        }
+    }
+    shown
+        .iter()
+        .map(|(&menu, &first)| match search.hits.get(&menu) {
+            Some(play) => (menu, (play.keys.clone(), play.state, true)),
+            None => {
+                let keys = Graph::steps(nodes, vm, first);
+                (menu, (keys, nodes[first].state, false))
+            }
+        })
+        .collect()
+}
