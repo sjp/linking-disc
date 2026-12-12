@@ -1269,8 +1269,6 @@ struct Explorer<'a, 'o> {
     /// areas within it: the node, the button selected, the key and the areas, in the
     /// order met.
     region_entries: Vec<(usize, u32, Key, u64)>,
-    /// The same, for telling them apart.
-    region_entries_noted: HashSet<(usize, u32, Key, u64)>,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1379,7 +1377,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
             outside_area_bits: NO_BITS,
             area_regions,
             region_entries: Vec::new(),
-            region_entries_noted: Default::default(),
         };
         for (i, b) in explorer.area_bits.iter().enumerate() {
             if explorer.area_regions[i].is_none() {
@@ -1444,7 +1441,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let areas = home
             .and_then(|s| self.areas_of_scene.get(&s).copied())
             .unwrap_or(0);
-        let ours = self.bits_of(areas);
         let (region, frame) = match home.and_then(|s| self.region_of_scene.get(&s)) {
             // The screens shown from a region whose frame they keep too are a frame of
             // their own, entered from the region's states as calls.
@@ -1452,11 +1448,12 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 (Some(self.screen_region()), self.options.screen_frame)
             }
             Some(&r) => (Some(r), self.options.regions[r].frame),
-            // The screens shown from an area tell states apart by its bits.
-            None if screen && self.options.screen_frame != NO_BITS => (
-                Some(self.screen_region()),
-                std::array::from_fn(|g| self.options.screen_frame[g] & !ours[g]),
-            ),
+            // The screens shown from outside every region are explored apart too, the
+            // areas' bits held in their frame: a way back to the area is replayed with
+            // the bits it was left with.
+            None if screen && self.options.screen_frame != NO_BITS => {
+                (Some(self.screen_region()), self.options.screen_frame)
+            }
             None => (None, NO_BITS),
         };
         // Outside regions, the bits of the areas outside them; in a region, of the areas
@@ -1481,12 +1478,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
     }
 
     /// Whether the disc's own screens shown from region `region` are explored apart
-    /// from it: when their frame holds the region's, so that going through them and
-    /// back keeps the region's frame as the region's moves do.
-    fn calls(&self, region: usize) -> bool {
-        let frame = &self.options.regions[region].frame;
-        let screens = &self.options.screen_frame;
-        *screens != NO_BITS && (0..GPRMS as usize).all(|g| frame[g] & !screens[g] == 0)
+    /// from it: when they have a frame. The region's frame bits outside theirs (the
+    /// save code's state, which they read) tell their states apart, and a way through
+    /// them and back that changes them is no move of the region.
+    fn calls(&self, _region: usize) -> bool {
+        self.options.screen_frame != NO_BITS
     }
 
     /// The bits of the areas `areas`.
@@ -1588,6 +1584,38 @@ impl<'a, 'o> Explorer<'a, 'o> {
         }
     }
 
+    /// Notes the keys of the areas outside every region that a key press from `from`,
+    /// in context `context`, to `to` changed, as `taint` followed the area's bits: from
+    /// the area's scenes, or from elsewhere while leaving the area's bits where they
+    /// were or making something of them (a press that sets them anew, as loading a
+    /// save code does, leaves no value of them behind).
+    fn note_key_changes(&mut self, from: &State, to: &State, context: &Context, taint: &Taint) {
+        for i in 0..self.area_bits.len() {
+            if self.area_regions[i].is_some() {
+                continue;
+            }
+            let (keys, bits) = (self.area_keys[i], self.area_bits[i]);
+            let changed: Bits = std::array::from_fn(|g| {
+                (from.registers.gprms[g] ^ to.registers.gprms[g]) & keys[g]
+            });
+            if changed == NO_BITS {
+                continue;
+            }
+            let carried =
+                (0..GPRMS as usize).any(|g| (taint.kept[g] | taint.derived[g]) & bits[g] != 0);
+            let into = if context.areas & 1 << i != 0 {
+                &mut self.changed_within[i]
+            } else if carried {
+                &mut self.changed_outside[i]
+            } else {
+                continue;
+            };
+            for g in 0..GPRMS as usize {
+                into[g] |= changed[g];
+            }
+        }
+    }
+
     /// Sets [`Explorer::summaries`] from the changes the moves made.
     fn find_summaries(&mut self) {
         for i in 0..self.area_bits.len() {
@@ -1666,6 +1694,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             vias.entry(region).or_default().push(via);
         }
         let mut reached: BTreeMap<usize, Vec<Vec<u64>>> = BTreeMap::new();
+        let mut known = BTreeMap::new();
         for (from, button, key, areas) in entries {
             let state = State {
                 button,
@@ -1680,6 +1709,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 list.sort_unstable();
                 list.into_iter().map(|via| self.reach_from(via)).collect()
             });
+            if self.region_keeps_within(state, key, areas, &context, from, reach, &mut known) {
+                continue;
+            }
             let holds = |i: usize| {
                 let areas = if i == usize::MAX { areas } else { 1 << i };
                 self.region_leads_within(state, key, areas, &context, from, reach)
@@ -1703,6 +1735,75 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 scene,
             });
         }
+    }
+
+    /// Whether `key` pressed in `from` (node `node`'s state, in context `context`,
+    /// within a region) keeps the bits of the areas `areas` in their place without
+    /// reading them, and so leads, with each of their values met outside them, to the
+    /// state it leads to with its own but for those bits: a move of the region to a
+    /// state it explored, which every entry of `reach` that leads to `node` leads to.
+    /// `known` remembers the answer for the states the press leads to, by the entries
+    /// that lead to the node. `false` also where the press does not keep the bits so.
+    #[allow(clippy::too_many_arguments, reason = "the parts of one check")]
+    #[allow(clippy::disallowed_types, reason = "the map is only looked up")]
+    fn region_keeps_within(
+        &self,
+        from: State,
+        key: Key,
+        areas: u64,
+        context: &Context,
+        node: usize,
+        reach: &[Vec<u64>],
+        known: &mut BTreeMap<(State, u64, Vec<bool>), bool>,
+    ) -> bool {
+        let Some(region) = context.region else {
+            return false;
+        };
+        let bits = self.bits_of(areas);
+        let mut kept = Taint::new(&bits, &NO_BITS);
+        let Ok(next) = self.vm.press_tainted(from, key, &mut |_| {}, &mut kept) else {
+            return false;
+        };
+        let mut framed = Taint::new(&context.frame, &NO_BITS);
+        if !kept.keeps(&bits)
+            || self
+                .vm
+                .press_tainted(from, key, &mut |_| {}, &mut framed)
+                .is_err()
+            || !framed.keeps(&context.frame)
+        {
+            return false;
+        }
+        let to = self.context(&next);
+        if to.region != Some(region) {
+            return false;
+        }
+        let has = |bits: &Vec<u64>, n: usize| bits[n / 64] & 1 << (n % 64) != 0;
+        let entries: Vec<bool> = reach.iter().map(|r| has(r, node)).collect();
+        let mut bare = next;
+        for g in 0..GPRMS as usize {
+            bare.registers.gprms[g] &= !bits[g];
+        }
+        let memo = (self.key(bare, &to), areas, entries);
+        if let Some(&holds) = known.get(&memo) {
+            return holds;
+        }
+        let holds = self
+            .with_values(next, areas, usize::MAX)
+            .is_some_and(|states| {
+                states.iter().all(|&s| {
+                    self.region_nodes
+                        .get(&(region, self.key(s, &to)))
+                        .is_some_and(|&target| {
+                            reach
+                                .iter()
+                                .zip(&memo.2)
+                                .all(|(bits, &from)| !from || has(bits, target))
+                        })
+                })
+            });
+        known.insert(memo, holds);
+        holds
     }
 
     /// The nodes the moves of its region lead to from node `via`, as bits.
@@ -1792,10 +1893,26 @@ impl<'a, 'o> Explorer<'a, 'o> {
         let Some(states) = self.with_values(from, areas, MOST) else {
             return false;
         };
+        let own = self.vm.press(from, key).ok();
+        let summaries = self.summaries.iter().fold(NO_BITS, |mut all, s| {
+            for g in 0..GPRMS as usize {
+                all[g] |= s[g];
+            }
+            all
+        });
         states.iter().all(|&s| {
             s == from
                 || match self.vm.press(s, key) {
-                    Ok(next) => self.known(next, &self.context(&next)),
+                    Ok(next) => {
+                        self.known(next, &self.context(&next))
+                            && own.is_some_and(|own| {
+                                (0..GPRMS as usize).all(|g| {
+                                    (own.registers.gprms[g] ^ next.registers.gprms[g])
+                                        & summaries[g]
+                                        == 0
+                                })
+                            })
+                    }
                     // A fault is reported where play meets it.
                     Err(_) => true,
                 }
@@ -2006,6 +2123,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
             let _ = self.vm.press_tainted(state, key, &mut |_| {}, &mut free);
             entered |= self.entered_areas(context, &to, &free);
         }
+        if traced {
+            self.note_key_changes(&state, &next, context, &taint);
+        }
         if traced && taint.uses_dead(&kept_dead) {
             let scene = self
                 .vm
@@ -2021,6 +2141,19 @@ impl<'a, 'o> Explorer<'a, 'o> {
             self.failed_areas |= entered;
         }
         Some((next, to, taint, entered))
+    }
+
+    /// The bits dead in the scene of menu `at`, if `next`, reached by a jump to `at`,
+    /// is in that scene too, which is none of the disc's own screens; otherwise none.
+    fn dead_in(&self, at: MenuRef, next: &State) -> Bits {
+        let disc = self.vm.disc();
+        let (Some(menu), Some(last)) = (disc.menu(at), disc.menu(next.menu)) else {
+            return NO_BITS;
+        };
+        if menu.scene.is_screen() || menu.scene != last.scene {
+            return NO_BITS;
+        }
+        self.context(next).dead
     }
 
     /// The frame bits of `state` in `context`.
@@ -2118,6 +2251,21 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     }
                 };
             let to = self.context(&next);
+            if self.area_keys.iter().any(|k| {
+                (0..GPRMS as usize)
+                    .any(|g| (from.registers.gprms[g] ^ next.registers.gprms[g]) & k[g] != 0)
+            }) {
+                let mut taint = Taint::new(&self.outside_area_bits, &NO_BITS);
+                if self
+                    .vm
+                    .press_tainted(from, key, &mut |_| {}, &mut taint)
+                    .is_ok()
+                {
+                    let mut outside = context;
+                    outside.areas = 0;
+                    self.note_key_changes(&from, &next, &outside, &taint);
+                }
+            }
             // Taken to keep the bits of the areas it enters.
             self.note_entry(from, key, entered | to.areas & !context.areas);
             if self.known(next, &to) {
@@ -2195,7 +2343,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 if to.region == Some(region) && taint.keeps(&frame) && !leaves_keypad {
                     self.note_values(&next, &to);
                     self.note_changes(&here, &state, &next);
-                    if entered != 0 && self.region_entries_noted.insert((n, button, key, entered)) {
+                    // Each node's moves are met once.
+                    if entered != 0 {
                         self.region_entries.push((n, button, key, entered));
                     }
                     let next_key = self.key(next, &to);
@@ -2246,10 +2395,14 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     }
                     Exit::Replayed => {
                         // Ways out that jump to the same menu with the same registers but
-                        // for the frame, which they keep, lead to the same state.
+                        // for the frame, which they keep, lead to the same state; and so
+                        // do those that jump to a scene's menu and stay in the scene, with
+                        // the same registers but for bits dead there (the state of the
+                        // part of the game left, say).
                         let jump = taint.jump.map(|(at, mut registers)| {
+                            let dead = self.dead_in(at, &next);
                             for (g, value) in registers.gprms.iter_mut().enumerate() {
-                                *value &= !frame[g];
+                                *value &= !(frame[g] | dead[g]);
                             }
                             (at, registers)
                         });
@@ -2332,10 +2485,18 @@ impl<'a, 'o> Explorer<'a, 'o> {
             let _ = self
                 .vm
                 .press_tainted(back, back_key, &mut |_| {}, &mut free);
-            // Back in the region, keeping its frame, and depending on no area's bits
-            // but those of the areas the state the screens were shown from is in.
+            // Back in the region, keeping its frame (the bits of it the screens read
+            // as they were), and depending on no area's bits but those of the areas
+            // the state the screens were shown from is in.
+            let read = (0..GPRMS as usize).any(|g| {
+                (next.registers.gprms[g] ^ result.registers.gprms[g])
+                    & frame[g]
+                    & !self.options.screen_frame[g]
+                    != 0
+            });
             if there.region != Some(region)
                 || !taint.keeps(frame)
+                || read
                 || self.entered_areas(here, &there, &free) != 0
             {
                 return (edges, new, false);

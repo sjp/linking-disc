@@ -212,32 +212,95 @@ fn split_options(
         .collect();
     // The variables a scene uses together with one the screens read are shared with
     // the rest of the game: they do not make an area, nor tie the others a scene uses
-    // to them.
-    let mut shared = read_by_screens.clone();
+    // to them. But for one that only the scenes of one group change, such as the ship
+    // afloat, which the courtyard's boxes set by the boxes open: that one may
+    // summarise the group, as a key of its area.
+    let mut writers: BTreeMap<VariableId, BTreeSet<SceneId>> = BTreeMap::new();
     for scene in &disc.scenes {
-        let used = used_in(scene);
-        if !used.is_disjoint(&read_by_screens) {
-            shared.extend(used.intersection(&game_long));
+        for v in written_in(scene) {
+            writers.entry(v).or_default().insert(scene.id);
         }
     }
-    for (variables, scenes) in groups(disc, &shared) {
+    let written_only_in = |v: &VariableId, scenes: &BTreeSet<SceneId>| {
+        writers.get(v).is_some_and(|w| w.is_subset(scenes))
+    };
+    let mut summaries: BTreeSet<VariableId> = read_by_screens
+        .iter()
+        .filter(|v| writers.contains_key(v))
+        .copied()
+        .collect();
+    let (shared, groups) = loop {
+        let mut shared = read_by_screens.clone();
+        for scene in &disc.scenes {
+            let used = used_in(scene);
+            if used
+                .iter()
+                .any(|v| read_by_screens.contains(v) && !summaries.contains(v))
+            {
+                shared.extend(used.intersection(&game_long));
+            }
+        }
+        let groups = groups(disc, &shared);
+        let apart: Vec<VariableId> = summaries
+            .iter()
+            .filter(|v| !groups.iter().any(|(_, scenes)| written_only_in(v, scenes)))
+            .copied()
+            .collect();
+        if apart.is_empty() {
+            break (shared, groups);
+        }
+        for v in apart {
+            summaries.remove(&v);
+        }
+    };
+    // The scenes that keep state of their own over several scenes (a panel and its
+    // close-ups), which are regions of their own rather than parts of an area; a
+    // variable kept for a whole visit of an age (whose scenes hold the age's
+    // checkpoint) keeps them in no group.
+    let checkpoint_scenes: BTreeSet<SceneId> = disc
+        .checkpoints
+        .iter()
+        .flat_map(|c| c.scenes.iter().copied())
+        .collect();
+    let keeping: BTreeSet<SceneId> = keeping_their_own(disc, &in_regions, &checkpoint_scenes)
+        .into_iter()
+        .filter(|scenes| scenes.len() > 1)
+        .flatten()
+        .collect();
+    for (variables, scenes) in groups {
         let game_only = variables
             .iter()
             .all(|v| game_long.contains(v) && !read_by_screens.contains(v));
+        // The shared variables the group's scenes change: its keys, if no other
+        // scene changes them.
+        let changed: BTreeSet<VariableId> = scenes
+            .iter()
+            .filter_map(|s| by_id.get(s))
+            .flat_map(|s| written_in(s))
+            .filter(|v| shared.contains(v))
+            .collect();
+        let summarised = changed.iter().all(|v| written_only_in(v, &scenes));
         // A group some scene uses with shared variables is taken apart from them only
-        // if play can go between its scenes without leaving them.
+        // if they change only with it (as its keys), or if play can go between its
+        // scenes without leaving them.
         let with_shared = scenes
             .iter()
             .filter_map(|s| by_id.get(s))
             .any(|s| !used_in(s).is_disjoint(&shared));
+        let keys = changed
+            .iter()
+            .filter(|v| written_only_in(v, &scenes))
+            .copied()
+            .collect::<Vec<_>>();
         let area = Area {
             bits: bits(&mut variables.iter().copied()),
+            keys: bits(&mut keys.into_iter()),
             scenes,
-            keys: [0; GPRMS as usize],
         };
         if game_only
             && area.scenes.is_disjoint(&in_regions)
-            && (!with_shared || connected(&by_id, &area.scenes))
+            && area.scenes.is_disjoint(&keeping)
+            && (!with_shared || summarised || connected(&by_id, &area.scenes))
             && !failed.contains(&area)
         {
             options.areas.push(area);
@@ -249,7 +312,7 @@ fn split_options(
         .iter()
         .flat_map(|a| a.scenes.iter().copied())
         .collect();
-    for scenes in keeping_their_own(disc, &in_regions) {
+    for scenes in keeping_their_own(disc, &in_regions, &in_areas) {
         if !scenes.is_disjoint(&in_areas) {
             continue;
         }
@@ -258,7 +321,17 @@ fn split_options(
             .filter_map(|s| by_id.get(s))
             .flat_map(|s| used_in(s))
             .collect();
-        let frame = bits(&mut game_long.difference(&used).copied());
+        // The variables kept for the whole game (in save codes or not), and those
+        // kept over all the scenes and more (the island's match, kept for a visit),
+        // that the scenes do not use.
+        let around = disc.variables.iter().filter(|v| match &v.life {
+            Life::Local(list) => {
+                let list: BTreeSet<SceneId> = list.iter().copied().collect();
+                list.is_superset(&scenes) && list.len() > scenes.len()
+            }
+            Life::Game | Life::Progress => true,
+        });
+        let frame = bits(&mut around.map(|v| v.id).filter(|v| !used.contains(v)));
         if frame != [0; GPRMS as usize] {
             options.regions.push(Region { scenes, frame });
         }
@@ -301,17 +374,24 @@ fn split_options(
 /// enters them from elsewhere) that only scenes of `region` use, but not every scene
 /// they are kept in: an age's own puzzles, or a panel's controls each shown on a
 /// close-up of its own. They are in groups: two variables a scene uses are in one
-/// group. Each group comes with the scenes that use its variables; the groups are in
-/// the order of their first variable.
+/// group. A variable that the scenes of one group alone change, and others only read
+/// (a flag that a dial is at some value, which another dial's close-up draws by), is
+/// in no group: it summarises the group's variables, as one of its area's keys. Each
+/// group comes with the scenes that use its variables; the groups are in the order of
+/// their first variable.
 fn own_groups(
     disc: &Disc,
     region: &BTreeSet<SceneId>,
 ) -> Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> {
     let present: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
     let mut users: BTreeMap<VariableId, BTreeSet<SceneId>> = BTreeMap::new();
+    let mut writers: BTreeMap<VariableId, BTreeSet<SceneId>> = BTreeMap::new();
     for scene in &disc.scenes {
         for v in used_in(scene) {
             users.entry(v).or_default().insert(scene.id);
+        }
+        for v in written_in(scene) {
+            writers.entry(v).or_default().insert(scene.id);
         }
     }
     let own: BTreeSet<VariableId> = disc
@@ -331,25 +411,52 @@ fn own_groups(
         })
         .map(|v| v.id)
         .collect();
-    let mut groups: Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> = Vec::new();
-    for scene in disc.scenes.iter().filter(|s| region.contains(&s.id)) {
-        let used: BTreeSet<VariableId> = used_in(scene).intersection(&own).copied().collect();
-        if used.is_empty() {
-            continue;
-        }
-        let mut merged = (used, BTreeSet::from([scene.id]));
-        groups.retain(|(variables, scenes)| {
-            if variables.is_disjoint(&merged.0) {
-                return true;
+    // The variables some scenes change and others only read, which may summarise a
+    // group: left out of the groups while the scenes that change each lie in one.
+    let mut summaries: BTreeSet<VariableId> = own
+        .iter()
+        .filter(|v| {
+            let written = writers.get(v).cloned().unwrap_or_default();
+            !written.is_empty() && !users[v].is_subset(&written)
+        })
+        .copied()
+        .collect();
+    loop {
+        let grouped: BTreeSet<VariableId> = own.difference(&summaries).copied().collect();
+        let mut groups: Vec<(BTreeSet<VariableId>, BTreeSet<SceneId>)> = Vec::new();
+        for scene in disc.scenes.iter().filter(|s| region.contains(&s.id)) {
+            let used: BTreeSet<VariableId> =
+                used_in(scene).intersection(&grouped).copied().collect();
+            if used.is_empty() {
+                continue;
             }
-            merged.0.extend(variables);
-            merged.1.extend(scenes);
-            false
-        });
-        groups.push(merged);
+            let mut merged = (used, BTreeSet::from([scene.id]));
+            groups.retain(|(variables, scenes)| {
+                if variables.is_disjoint(&merged.0) {
+                    return true;
+                }
+                merged.0.extend(variables);
+                merged.1.extend(scenes);
+                false
+            });
+            groups.push(merged);
+        }
+        let apart: Vec<VariableId> = summaries
+            .iter()
+            .filter(|v| {
+                let written = &writers[v];
+                !groups.iter().any(|(_, scenes)| written.is_subset(scenes))
+            })
+            .copied()
+            .collect();
+        if apart.is_empty() {
+            groups.sort_by_key(|(variables, _)| variables.first().copied());
+            return groups;
+        }
+        for v in apart {
+            summaries.remove(&v);
+        }
     }
-    groups.sort_by_key(|(variables, _)| variables.first().copied());
-    groups
 }
 
 /// Whether play can go from each of `scenes` to every other through them alone, by
@@ -379,8 +486,14 @@ fn connected(by_id: &BTreeMap<SceneId, &Scene>, scenes: &BTreeSet<SceneId>) -> b
 
 /// The scenes outside `in_regions` that keep state of their own, in groups: the
 /// scenes of each variable local to some of them, two variables local to a scene
-/// being in one group. The groups are in the order of their first scene.
-fn keeping_their_own(disc: &Disc, in_regions: &BTreeSet<SceneId>) -> Vec<BTreeSet<SceneId>> {
+/// being in one group. A variable kept also in some of `in_areas` (kept for a whole
+/// visit of the island, say) makes no group. The groups are in the order of their
+/// first scene.
+fn keeping_their_own(
+    disc: &Disc,
+    in_regions: &BTreeSet<SceneId>,
+    in_areas: &BTreeSet<SceneId>,
+) -> Vec<BTreeSet<SceneId>> {
     let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
     let mut groups: Vec<BTreeSet<SceneId>> = Vec::new();
     for v in &disc.variables {
@@ -392,7 +505,7 @@ fn keeping_their_own(disc: &Disc, in_regions: &BTreeSet<SceneId>) -> Vec<BTreeSe
             .filter(|s| ours.contains(s) && !in_regions.contains(s))
             .copied()
             .collect();
-        if merged.is_empty() {
+        if merged.is_empty() || !merged.is_disjoint(in_areas) {
             continue;
         }
         groups.retain(|scenes| {

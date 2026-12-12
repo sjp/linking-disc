@@ -608,23 +608,34 @@ sets them from where the disc keeps its variables:
   such as the combination book's page) are regions too, each group of them that share
   such variables, with every game-long variable they do not use as their frame: the
   book is explored once for its pages, not once for every state of the island it is
-  opened in;
+  opened in. Their frame holds too the variables that keep the game's progress, and
+  those kept over more scenes than theirs; a variable kept for a whole visit of an age
+  (the island's match) makes no group;
 - **the screens' frame** (`Options::screen_frame`): the disc's own screens (title,
   pause, pages, code screens, keypads) read only the variables a save code keeps and
   the pages', and the scene register. The other bits are their frame, as for a region.
+  Shown from outside every region, the areas' bits are in their frame too: a puzzle's
+  position does not tell their states apart, and each way back to the puzzle is
+  replayed with the position it was left in.
   Shown from a region (an age), they are explored apart from it too, once for each
   value of what they read rather than once for every state of the age: Title or Menu
   pressed in a state of the age is followed through the screens' ways out, replayed
   with that state's frame, and each that comes back into the age keeping the age's
   frame, followed bit by bit, makes the way there and back a move of the age (if one
-  does not, the key press is a way out of the age, replayed as the others are);
+  does not, or comes back with a bit of the age's frame changed that the screens'
+  frame does not hold, the key press is a way out of the age, replayed as the others
+  are);
 - **areas** (`Options::areas`): the game-long variables that only some scenes outside
   every region use, and that neither save codes nor the pages screen keep: a puzzle of
   Myst Island, say, whose dial only its own scenes read and turn. The variables are put
   in groups, two variables a scene uses in one group, leaving out the *shared* ones:
   those a save code keeps or the pages screen reads, and the game-long ones a scene
   uses with one of those (the marker switches, read at the dock's vault with the
-  pages). Each group is an area of the scenes that use its variables; a group some
+  pages). A shared variable that only the scenes of one group change (the ship afloat,
+  which the courtyard's boxes raise and sink) shares nothing: it is a key of that
+  group's area (below), and a key press from outside the area pressed again with other
+  values of its bits must leave the keys as its own press does. Each group is an area
+  of the scenes that use its variables; a group some
   scene uses with shared variables (a puzzle whose card also shows a marker switch,
   say) only if play can go between its scenes without leaving them. Outside an area, its bits do not tell states
   apart, so the island's walks are explored once rather than once for every position
@@ -650,14 +661,19 @@ sets them from where the disc keeps its variables:
   (so that the age's ways out are replayed from it with every frame); otherwise it is a
   `dead_read` finding and the area is kept whole, as above. A panel whose check reads every
   control keeps, beside each control, a small flag that it is at the answer, which the
-  check reads instead (the rocket's and the sound lock's sliders): the flags are the area's *keys*, its bits' summary that tells
+  check reads instead (the rocket's and the sound lock's sliders, the fireplace grid's rows, the
+  observatory's dials): the flags are the area's *keys*, its bits' summary that tells
   states apart everywhere. Each value of the area's bits is noted with the keys it is
   met with, and the area's entries are pressed again only with the values met with
   the keys of the state pressed in, so a flag that says "at the answer" is never
   pressed again with a control elsewhere. Of the bits the area's scenes write besides
   its own, those count as keys that the region's moves change only from the area's
   scenes, and a move from outside the area pressed again with another value must
-  leave them as it does with its own;
+  leave them as it does with its own. A variable that the scenes of one group alone
+  change and others only read (whether the observatory's year has centuries, by which
+  the years' close-up draws their tens) ties no scene to that group: it is one of
+  its keys. A move that, followed bit by bit, keeps the area's bits and the region's
+  frame is pressed again once for all the values rather than once for each;
 - **menu by menu** (`Options::by_menu`): a state stands for every button of its menu
   that the arrow keys select from its own and back, and Enter is pressed on each
   button the arrow keys select.
