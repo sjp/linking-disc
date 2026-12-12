@@ -136,7 +136,7 @@ computed ones.
 | 99, 305, 307 | the pilot light (var 98) and the gas valve (1118) |
 | 34–36, 45, 51 | the imager's selection (1108), whether it is on (1109) and the recordings erased (1110): [puzzles.md](puzzles.md#myst-island-the-dock-imager) |
 | 73–83, 88 | the observatory's month (1126), day (1127), the year's centuries and years (1134, 1135), hour (1136) and minute (1137): [puzzles.md](puzzles.md#myst-island-the-observatory) |
-| 23, 1143–1190 | the fireplace grid's rows (1101–1106): 23 while all six are the engine's pattern, 1143–1190 a button's bit of its row: [puzzles.md](puzzles.md#myst-island-the-fireplace) |
+| 23, 1143–1190 | the fireplace grid's rows (1101–1106) and which are at the pattern (1191): 23 while all six are, 1143–1190 a button's bit of its row: [puzzles.md](puzzles.md#myst-island-the-fireplace) |
 
 | Channelwood var | Computed from |
 |---|---|
@@ -599,7 +599,7 @@ fireplace grid's rows (1101–1106), the courtyard boxes (1107), the imager (110
 (1113–1116), the gas valve (1118), the generator (1119, 1131), the breakers (1120), the
 rocket's sliders (1121–1125), whether the rocket is powered (1132) and which sliders are
 at their notes (1133), the observatory's date and time (1126, 1127, 1134–1137), the sky
-shown (1138) and the parts at each clue's date (1139–1141), the page of the combination book and the journals
+shown (1138) and the clues' dates its parts are at (1139), the page of the combination book and the journals
 (1130) and the scratch value of the cards that keep one.
 
 The dock's marker switch (4143, var 4) is the switch seen in playback: a button

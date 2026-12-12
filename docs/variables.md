@@ -189,7 +189,7 @@ to 1002 (below).
 | 15 | tower window view | computed, 7 | 0 | 1100, var 40, var 10 | — |
 | 16 | tower ladder-top view | computed, 3 | 0 | 1100 | — |
 | 17–22 | fireplace rows | parameter | — | handler 103's row word; the rows are 1101–1106 | — |
-| 23 | fireplace pattern right | computed, 2 | 0 | 1101–1106 equal the engine's answer | — |
+| 23 | fireplace pattern right | computed, 2 | 0 | every row at the engine's answer, as 1191 keeps it | — |
 | 24, 25 | blue, red fireplace page present | computed, 2 | 1 | the page not in its book and not held | — |
 | 26–33 | courtyard boxes | computed, 3 | 0 | 0 while var 105 is 0 (box not shown), else 1 shut or 2 open from a bit of 1107; opcode 0 flips the bit. The disc always shows the box: 1 or 2 ([puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship)) | — |
 | 34 | imager recording sound | computed, 3 | 2 | 1108–1110: the mountain or water recording, if not erased and on | — |
@@ -247,8 +247,10 @@ to 1002 (below).
 | 1133 | rocket sliders at their notes | stored, 32: a bit per slider, in the order of 1121–1125 from bit 0 (not the engine's: kept beside the sliders so that the lever reads one number) | 0 | handlers 158–160 | card: as the sliders |
 | 1134–1137 | observatory year's centuries (100), years within the century (100), hour (24), minute within the hour (60) | stored (not the engine's: the year and the time in the parts their digits show) | 0 | the observatory's step buttons | card: as 1126 |
 | 1138 | observatory sky shown | stored, 4: the start date's, or one for each date the clues name (not the engine's) | 0 | handler 133 | card: as 1126 |
-| 1139–1141 | observatory parts at each clue's date | stored, 7: how many of the six parts are at that date (not the engine's: kept beside the parts so that the go button reads three numbers) | 0, 1, 0 | the observatory's step buttons | card: as 1126 |
+| 1139 | observatory parts at the clues' dates | stored, 4,096: a digit from 0 to 3 for each part, 0 for none and `k` for the `k`th clue's date (not the engine's: kept beside the parts so that the go button reads one number) | 2 | the observatory's step buttons | card: as 1126 |
 | 1142 | observatory viewer picture | computed, 8: the lights (71) times 4 plus the sky shown (1138) (not the engine's) | 4 | 71, 1138 | — |
+| 1191 | fireplace rows at the pattern | stored, 64: a bit for each row, the top row bit 0 (not the engine's: kept beside the rows so that the fireplace's button reads one number) | 0 | handler 103 | card: as 1101 |
+| 1192 | observatory year's centuries at 0 | stored, 2 (not the engine's: kept beside the centuries so that the years' close-up draws the year's tens without reading them) | 1 | the centuries' step buttons | card: as 1126 |
 | 1143–1190 | fireplace button pressed, row by row from the top left (not the engine's: each is a bit of its row, which the close-ups of the buttons draw) | computed, 2 each | 0 | the row (1101–1106) | — |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the

@@ -168,9 +168,12 @@ fn slider_panel(stack: &str) -> Option<&'static SliderPanel> {
 /// The state a card of a panel keeps for the panel's other cards, though it does not
 /// read it, so that going from one of the panel's cards to another keeps it, by archive
 /// and card: Myst Island's fireplace grid, whose halves each read only their own rows,
-/// and Selenitic's receiver, each of whose cards reads only its own source's angle.
+/// the observatory, of whose cards only the years' close-up reads whether the year's
+/// centuries are 0, and Selenitic's receiver, each of whose cards reads only its own
+/// source's angle.
 fn kept_on(stack: &str, card: u16) -> &'static [u16] {
     match stack {
+        "myst" if observatory::is_panel(card) => &[observatory::NO_CENTURIES],
         "myst" => fireplace::kept_on(card),
         "selen" => receiver::kept_on(card),
         _ => &[],

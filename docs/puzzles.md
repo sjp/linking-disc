@@ -894,7 +894,8 @@ constellations are a clue to another puzzle.
 | 1136, the hour | 0 to 23; 0 at first (not the engine's, which keeps the minute of the day, 1129) | as the month | — |
 | 1137, the minute within the hour | 0 to 59; 0 at first (not the engine's) | as the month | — |
 | 1138, the sky shown | 0 the start date's, then one for each date the clues name (not the engine's) | as the month | — |
-| 1139 to 1141, the parts at each clue's date | 0 to 6, how many of the six parts are at that date (not the engine's) | as the month | — |
+| 1139, the parts at the clues' dates | 0 to 4095: a digit from 0 to 3 for each part, the month's the lowest, 0 for none and `k` for the `k`th clue's date; 2 at first, the month being at the second clue's (not the engine's) | as the month | — |
+| 1192, the year's centuries at 0 | 0, 1; 1 at first (not the engine's) | as the month | — |
 | 73 to 83, 88, the digits | worked out from the parts | — | — |
 | 1142, the viewer's picture | worked out from the lights and the sky shown (not the engine's) | — | — |
 
@@ -927,11 +928,17 @@ The go button, on the panel's card only, shows the view of the clue's date the s
 is at, or the start date's view at any other date; pressing it again at the same date
 shows the same. The engine's running of the viewer, the blinking of the go button
 while the setting differs and the sounds are left out. Played together, the six parts
-would make the go button read about two billion combinations; so each step also keeps,
-for each date the clues name, how many parts are at that date (vars 1139 to 1141), and
-the go button reads those three numbers. A step changes the part by the same amount
-from almost every value, so each control is a button for each change to those counts:
-at most seven, and a close-up, with only its own column's controls working, has few
+would make the go button read about two billion combinations; so, as the rocket's
+sliders keep which are at their notes, each step also keeps which of the clues' dates
+its part is at, if any, a digit for each part (var 1139), and the go button reads that
+one number: every digit the same clue's. A part's flag is changed only by its own
+steps, so the whole-game check takes each part apart as an area of its close-up, with
+its flag as the area's key ([dvd-limits.md](dvd-limits.md#taking-the-state-apart)).
+The years' close-up draws the year's tens blank below ten only while the centuries are
+0; so that it need not read the centuries, their steps also keep whether they are 0
+(var 1192), which the panel's card and close-ups keep while play is on them.
+A step changes the part by the same amount from almost every value, so each control is
+a button for each change to its flag (and to var 1192): at most eight, and a close-up, with only its own column's controls working, has few
 enough buttons for a menu (36). The dates and the engine's way of placing the view are
 held in `ld-myst/src/observatory.rs` as plain facts.
 
@@ -954,8 +961,8 @@ the ends, with a look for each value; other columns' controls and the go button 
 nothing on a close-up; the panel's card draws the digits at rest, and leaving the
 panel sets the setting back; and the go button shows the start's sky a minute off
 each clue's date and the clue's own sky at it, each different, by the lights. Unit
-tests in `observatory.rs` check that every step keeps the counts at the clues' dates,
-the go button over every value of the counts, the digits against the engine's, and
+tests in `observatory.rs` check that every step keeps its part's flag,
+the go button over every value of the flags, the digits against the engine's, and
 the viewer's place in the sky. `ld-vm/tests/real_observatory.rs` (ignored) plays the
 same on Myst Island: each part to both ends, the setting forgotten off the panel, and
 each clue's date set and shown, with a minute off it showing the start's sky.
@@ -1078,7 +1085,8 @@ does not spell it out.
 | Variable | Values | Life | Kept by |
 |---|---|---|---|
 | 1101 to 1106, the rows, top to bottom | eight bits each, the leftmost button bit 7; 0 at first | the grid's card, its halves and the close-ups of its buttons: 0 each time play comes to them from another card | engine |
-| 23, the pattern right | 0, 1: computed, 1 while the six rows are the engine's pattern | — | engine |
+| 23, the pattern right | 0, 1: computed, 1 while every row is at the engine's pattern, as 1191 keeps it | — | engine |
+| 1191, the rows at the pattern (not the engine's) | a bit for each row, the top row bit 0; 0 at first | as the rows | — |
 | 1143 to 1190, a button pressed (not the engine's) | 0, 1: computed, the button's bit of its row | — | — |
 | 24, 25, the blue and red fireplace pages present | 0, 1: computed from the page held and the books | — | as the library's pages |
 
@@ -1094,11 +1102,16 @@ fireplace's button, so the grid is in two halves, as the rocket's piano is: the 
 rows and the bottom three. The grid's card shows a button over each half and the
 fireplace's button; each half is a copy of the card with only its own 24 buttons, a
 button over the other half and the fireplace's button, and so is each close-up of a
-button of the half. On a half and on its close-ups, a button presses in or lets out,
-as a click does, and shows its close-up, where it is drawn as it now is; there, pressed
-again, it lets out again. A press flips the button's bit of its row without reading it,
-so a card of the grid reads only what it draws and the pattern. The fireplace's button,
-on every card of the grid, compares the six rows with the engine's pattern: at it, the
+button of the half. On a half, a button shows its close-up; there, and on the
+close-ups of the other buttons of its row, it presses in or lets out, as a click does,
+and shows its close-up, where it is drawn as it now is (elsewhere, on the close-ups of
+other rows, a button shows its close-up). So a close-up reads only its own row. As the
+rocket's sliders do, a press also keeps which rows are at the engine's pattern, a bit
+for each (var 1191), so the fireplace's button reads that one number rather than the
+six rows together (2⁴⁸ combinations), and the whole-game check takes each row apart as
+an area of its eight close-ups, with its bit as the area's key
+([dvd-limits.md](dvd-limits.md#taking-the-state-apart)). The fireplace's button,
+on every card of the grid, reads whether every row is at the engine's pattern: at it, the
 fireplace turns round into the hidden room; at any other, back out to the library, as
 in the game. The rows are kept between the grid's cards and let out on coming to them
 from any other card, as the card's entry does in the game, so turning back from the
@@ -1111,14 +1124,16 @@ the green book are left for later.
 
 The pages and the green book need nothing new: the pages are taken and put back as the
 library's are, by the page held, and the book's link is a link to D'ni's arrival, which
-the whole disc makes a button. Each button can be set, one press each, and the fireplace
+the whole disc makes a button. Each button can be set, two presses each from a half or
+one from a close-up of its row, and the fireplace
 turns round at the engine's pattern and at no other, so the hidden room, its pages and
 D'ni are reached exactly as in the game.
 
 The halves and close-ups are made in `ld-myst/src/fireplace.rs` as copies of the grid's
 card before the lowering; handler 103 is lowered as flipping the button's bit
-(`FlipBits`, one `xor`), handler 211 as changing nothing, var 23 as a test of the six
-rows together, and each button's pressed state as a bit of its row
+(`FlipBits`, one `xor`) and keeping the row's bit of var 1191, handler 211 as changing
+nothing, var 23 as a test of var 1191, and each button's pressed state as a bit of its
+row
 ([lowering.md › Actions](lowering.md#actions)).
 
 **Tests.** `ld-vm/tests/fireplace.rs` builds a stack shaped like Myst Island's (the
@@ -1126,8 +1141,8 @@ library, the fireplace facing it, the grid with its 48 buttons, its fireplace bu
 and its entry, the hidden room with both pages and its button, and the green book with
 its link), lowered with a small D'ni, and plays it by key presses: the grid's card shows
 its halves and the fireplace's button, each half its 24 buttons, the other half and the
-fireplace's button; a button presses in and shows its close-up, drawn pressed, and
-lets out there; the fireplace turns back out with no button pressed and with each one
+fireplace's button; a button shows its close-up, presses in there, drawn pressed, and
+lets out, and presses in from the close-ups of its row, showing its own; the fireplace turns back out with no button pressed and with each one
 button off the engine's pattern either way, and round into the hidden room at the
 pattern, the buttons let out each time the grid is entered; in the hidden room each
 page is taken, the other put back, and the green book links to D'ni's arrival with the

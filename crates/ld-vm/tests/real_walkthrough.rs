@@ -838,10 +838,19 @@ impl Player {
         for place in 0..GRID_BUTTONS {
             let (row, bit) = ((place / 8) as usize, 128 >> (place % 8));
             if (self.value(ROWS[row]) ^ PATTERN[row]) & bit != 0 {
-                let half = usize::from(place >= GRID_BUTTONS / 2);
-                if !self.shows(place) {
-                    self.use_hotspot(HALF_HOTSPOTS[half]);
-                    assert_eq!(self.scene(), HALVES[half]);
+                // The close-up of a button of the row shows, where the button presses.
+                let first = place / 8 * 8;
+                let close_ups = first..first + 8;
+                if !close_ups
+                    .clone()
+                    .any(|p| self.scene() == SceneId(FIRST_GRID_CLOSE_UP + p))
+                {
+                    let half = usize::from(place >= GRID_BUTTONS / 2);
+                    if !self.shows(place) {
+                        self.use_hotspot(HALF_HOTSPOTS[half]);
+                        assert_eq!(self.scene(), HALVES[half]);
+                    }
+                    self.use_hotspot(place);
                 }
                 self.use_hotspot(place);
                 assert_eq!(self.scene(), SceneId(FIRST_GRID_CLOSE_UP + place));

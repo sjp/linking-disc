@@ -1,8 +1,8 @@
 //! Myst Island's fireplace on a synthetic stack shaped like the island's, lowered with
 //! state together with a small D'ni, compiled and played by `ld-vm` key by key, each
 //! sequence then replayed as a script from first play: the grid's card shows its two
-//! halves, each half its 24 buttons, and each button presses in or lets out and shows
-//! its close-up, which draws only that button; the fireplace's button turns the
+//! halves, each half its 24 buttons, each button shows its close-up, which draws only
+//! that button, and on the close-ups of its row it presses in or lets out; the fireplace's button turns the
 //! fireplace round into the hidden room only at the engine's pattern, and with any
 //! button off it turns back out into the library; the buttons start again let out each
 //! time the grid is entered from elsewhere; in the hidden room either of the fireplace's
@@ -324,12 +324,18 @@ impl Player {
         );
     }
 
-    /// Presses the button at `place`, showing its half first if it is not shown.
+    /// Presses the button at `place`, showing first its half, if it is not shown, and
+    /// its close-up, unless a close-up of its row is shown.
     fn press_button(&mut self, place: u32) {
-        let half = usize::from(place >= BUTTONS / 2);
-        if !self.shows(place) {
-            self.use_hotspot(HALF_HOTSPOTS[half]);
-            assert_eq!(self.scene(), SceneId(HALVES[half]));
+        let row = place / 8 * 8;
+        if !(row..row + 8).any(|p| self.scene() == close_up(p)) {
+            let half = usize::from(place >= BUTTONS / 2);
+            if !self.shows(place) {
+                self.use_hotspot(HALF_HOTSPOTS[half]);
+                assert_eq!(self.scene(), SceneId(HALVES[half]));
+            }
+            self.use_hotspot(place);
+            assert_eq!(self.scene(), close_up(place));
         }
         self.use_hotspot(place);
         assert_eq!(self.scene(), close_up(place));
@@ -361,26 +367,36 @@ fn the_grid_shows_its_halves_and_a_close_up_per_button() {
     let shown: Vec<u32> = (0..=50).filter(|&i| p.shows(i)).collect();
     let expected: Vec<u32> = (24..=49).collect();
     assert_eq!(shown, expected);
-    // A button presses in and shows its close-up, drawn pressed; there it lets out
-    // and is drawn so.
+    // A button shows its close-up; there it presses in, drawn pressed, and lets out,
+    // drawn so.
     p.use_hotspot(30);
-    assert_eq!(p.scene(), close_up(30));
-    assert_eq!(p.rows(), [0, 0, 0, 0b10, 0, 0]);
+    assert_eq!((p.scene(), p.rows()), (close_up(30), [0; 6]));
+    let out = p.state.menu;
+    p.use_hotspot(30);
+    assert_eq!((p.scene(), p.rows()), (close_up(30), [0, 0, 0, 0b10, 0, 0]));
+    assert_ne!(p.state.menu, out);
     let pressed = p.state.menu;
     p.use_hotspot(30);
     assert_eq!((p.scene(), p.rows()), (close_up(30), [0; 6]));
-    assert_ne!(p.state.menu, pressed);
+    assert_eq!(p.state.menu, out);
     p.use_hotspot(30);
     assert_eq!(p.state.menu, pressed);
-    // Another button of the half presses in and shows its own close-up, where the
-    // first is drawn at rest; the other half keeps both.
+    // Another button of the row presses in there and shows its own close-up, where
+    // the first is drawn at rest; a button of another row shows its close-up, where
+    // it presses in; the other half keeps them.
+    p.use_hotspot(31);
+    assert_eq!(p.scene(), close_up(31));
+    assert_eq!(p.rows(), [0, 0, 0, 0b11, 0, 0]);
     p.use_hotspot(47);
-    assert_eq!(p.scene(), close_up(47));
-    assert_eq!(p.rows(), [0, 0, 0, 0b10, 0, 1]);
+    assert_eq!((p.scene(), p.rows()), (close_up(47), [0, 0, 0, 0b11, 0, 0]));
+    p.use_hotspot(47);
+    assert_eq!(p.rows(), [0, 0, 0, 0b11, 0, 1]);
     p.use_hotspot(HALF_HOTSPOTS[0]);
     assert_eq!(p.scene(), SceneId(HALVES[0]));
     p.use_hotspot(0);
-    assert_eq!(p.rows(), [128, 0, 0, 0b10, 0, 1]);
+    assert_eq!((p.scene(), p.rows()), (close_up(0), [0, 0, 0, 0b11, 0, 1]));
+    p.use_hotspot(0);
+    assert_eq!(p.rows(), [128, 0, 0, 0b11, 0, 1]);
     // Every close-up has its half's buttons, the other half and the fireplace's button.
     for place in [0, 23, 24, 47] {
         p.press_button(place);

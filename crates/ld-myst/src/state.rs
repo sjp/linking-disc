@@ -103,12 +103,6 @@ pub(crate) enum Formula {
     },
     /// 1 while a bit (`mask`) of a stored value that holds a set of flags is set.
     Bit { source: u16, mask: u16 },
-    /// 1 while each of several stored values (`sources`) holds its value of `values`:
-    /// a test of a few large values together, too many to try every combination.
-    Equals {
-        sources: &'static [u16],
-        values: &'static [u16],
-    },
     /// A courtyard box: 1 shut or 2 open, by the box's bit of the boxes open. The game
     /// reads 0 while the box is not shown (the card's scratch value 0, until the
     /// pointer is over it); the disc always shows it.
@@ -135,9 +129,8 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
             (true, false) => 3,
         }),
         // The fireplace grid: the pattern right, and each button pressed.
-        ("myst", fireplace::PATTERN_RIGHT) => Some(Formula::Equals {
-            sources: &fireplace::ROWS,
-            values: &fireplace::PATTERN,
+        ("myst", fireplace::PATTERN_RIGHT) => table(&[fireplace::MATCHED], |s| {
+            u16::from(s[0] == fireplace::ALL_MATCHED)
         }),
         ("myst", n) if let Some((source, mask)) = fireplace::bit_of(n) => {
             Some(Formula::Bit { source, mask })
@@ -221,7 +214,7 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("myst", 75) => table(&[DAY], observatory::day_units),
         ("myst", 76) => table(&[CENTURY], observatory::year_thousands),
         ("myst", 77) => table(&[CENTURY], observatory::year_hundreds),
-        ("myst", 78) => table(&[CENTURY, YEARS], observatory::year_tens),
+        ("myst", 78) => table(&[observatory::NO_CENTURIES, YEARS], observatory::year_tens),
         ("myst", 79) => table(&[YEARS], observatory::year_units),
         ("myst", 80) => table(&[HOUR], observatory::hour_tens),
         ("myst", 81) => table(&[HOUR], observatory::hour_units),
@@ -579,9 +572,7 @@ impl<'a> StateModel<'a> {
                         *on = Some(card.id);
                     }
                     let sources: Vec<u16> = match f {
-                        Formula::Table { sources, .. } | Formula::Equals { sources, .. } => {
-                            sources.to_vec()
-                        }
+                        Formula::Table { sources, .. } => sources.to_vec(),
                         Formula::PagePresent { book, cover, .. } => {
                             let mut sources = vec![ENDING, book, HELD_PAGE];
                             sources.extend(cover.map(|c| c.source));
@@ -723,19 +714,6 @@ impl<'a> StateModel<'a> {
                     }
                 }))
             }
-            Source::Computed(Formula::Equals { sources, values }) => {
-                let all = Tri::all(sources.iter().zip(values).map(|(&n, &v)| {
-                    let id = self.id(None, n);
-                    in_set(id, self.stored[&id].values, &BTreeSet::from([v]))
-                }));
-                Tri::any(set.iter().filter(|&&v| v < 2).map(|&v| {
-                    if v == 1 {
-                        all.clone()
-                    } else {
-                        all.clone().not()
-                    }
-                }))
-            }
             Source::Computed(Formula::PagePresent {
                 book,
                 mask,
@@ -856,9 +834,6 @@ impl<'a> StateModel<'a> {
                 sources.iter().map(|&n| self.id(card, n)).collect()
             }
             Source::Computed(Formula::Bit { source, .. }) => vec![self.id(None, source)],
-            Source::Computed(Formula::Equals { sources, .. }) => {
-                sources.iter().map(|&n| self.id(None, n)).collect()
-            }
             Source::Computed(Formula::PagePresent { book, cover, .. }) => {
                 let mut sources = vec![
                     self.id(None, ENDING),
@@ -917,12 +892,6 @@ impl StateModel<'_> {
                     None => u16::from(present),
                 }
             }
-            Source::Computed(Formula::Equals { sources, values }) => u16::from(
-                sources
-                    .iter()
-                    .zip(values)
-                    .all(|(&n, &v)| value(self.id(None, n)) == v),
-            ),
             _ => self.eval(read, value).expect("a read of stored state"),
         }
     }

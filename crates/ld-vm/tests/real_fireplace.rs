@@ -1,7 +1,7 @@
 //! Myst Island's fireplace, from the archives extracted from the real source disc:
 //! Myst Island and D'ni lowered with state into one disc that starts on the island,
 //! compiled and played by `ld-vm`. From the dock, play walks into the library's
-//! fireplace; there the grid's buttons press in and show their close-ups, the
+//! fireplace; there the grid's buttons show their close-ups, where they press in, the
 //! fireplace's button turns back out into the library with no button pressed and with
 //! any one button off the engine's pattern, and turns round into the hidden room at the
 //! pattern. There either fireplace page can be taken, and the green book beyond links to
@@ -137,13 +137,18 @@ impl Player {
         );
     }
 
-    /// Presses the grid's button at `place`, showing its half first if it is not
-    /// shown; it shows its close-up.
+    /// Presses the grid's button at `place`, showing first its half, if it is not
+    /// shown, and its close-up, unless a close-up of its row is shown.
     fn press_button(&mut self, place: u32) {
-        let half = usize::from(place >= BUTTONS / 2);
-        if !self.shows(place) {
-            self.use_hotspot(HALF_HOTSPOTS[half]);
-            assert_eq!(self.scene(), HALVES[half]);
+        let row = place / 8 * 8;
+        if !(row..row + 8).any(|p| self.scene() == SceneId(FIRST_CLOSE_UP + p)) {
+            let half = usize::from(place >= BUTTONS / 2);
+            if !self.shows(place) {
+                self.use_hotspot(HALF_HOTSPOTS[half]);
+                assert_eq!(self.scene(), HALVES[half]);
+            }
+            self.use_hotspot(place);
+            assert_eq!(self.scene(), SceneId(FIRST_CLOSE_UP + place));
         }
         self.use_hotspot(place);
         assert_eq!(self.scene(), SceneId(FIRST_CLOSE_UP + place));

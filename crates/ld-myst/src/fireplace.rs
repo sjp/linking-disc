@@ -10,15 +10,19 @@
 //! pressed or not. A menu holds at most 36 buttons, so the panel is in two halves, the
 //! top three rows and the bottom three, each a copy of the grid's card with only its own
 //! 24 buttons and a button over the other half that shows it; the grid's card itself
-//! shows a button over each half. On a half and on the close-ups of its buttons, a
-//! button's hotspot presses it in or lets it out, flipping its bit of its row without
-//! reading it, and then shows its close-up, unless it is already shown. The fireplace's
-//! button compares the six rows with the pattern, which is here as a plain fact.
+//! shows a button over each half. On the close-ups of a row's buttons, each button of
+//! the row presses in or lets out, flipping its bit of the row, and then shows its
+//! close-up, unless it is already shown; on the halves and the close-ups of other rows
+//! a button's hotspot shows its close-up. As the rocket's sliders do (`rocket.rs`),
+//! each press keeps which rows are at the pattern, a bit for each, and the fireplace's
+//! button reads those six bits rather than the six rows together. The pattern is here
+//! as a plain fact.
 //! `docs/puzzles.md` (Myst Island: the fireplace) describes the design.
 
 use ld_mohawk::{Action, Opcode, Rect, ScriptEntry};
 
 use crate::actions::{Case, Write};
+use crate::clock::one;
 use crate::nav::NO_VARIABLE;
 use crate::{Card, Hotspot, Stack};
 
@@ -40,6 +44,16 @@ const BUTTONS: u16 = 48;
 pub(crate) const PATTERN: [u16; 6] = [195, 107, 163, 147, 204, 250];
 /// The pattern right, var 23, which the fireplace's button switches on.
 pub(crate) const PATTERN_RIGHT: u16 = 23;
+/// The rows at the pattern, catalogue number 1191: a bit for each, 1 for the top row.
+/// Not the engine's: each press keeps it, so that the fireplace's button reads one
+/// number rather than the six rows together.
+pub(crate) const MATCHED: u16 = 1191;
+/// [`MATCHED`] with every row at the pattern.
+pub(crate) const ALL_MATCHED: u16 = (1 << ROWS.len()) - 1;
+/// The state kept on every card of the grid.
+const KEPT: [u16; 7] = [
+    ROWS[0], ROWS[1], ROWS[2], ROWS[3], ROWS[4], ROWS[5], MATCHED,
+];
 /// Whether each button is pressed, catalogue numbers 1143 to 1190, row by row from the
 /// top, each row from the left. Not the engine's: the rows' bits, which the close-ups
 /// draw.
@@ -80,19 +94,30 @@ fn place(word: u16, mask: u16) -> Option<u16> {
     Some(row * COLUMNS + column)
 }
 
-/// The cases of the grid's handlers: a button pressed in or let out; and the card's
-/// entry, whose letting them all out the disc does by keeping the rows only on the
-/// grid's cards. `None` for any other handler, or a button handler that names no
-/// button.
+/// The cases of the grid's handlers: a button pressed in or let out, keeping whether
+/// its row is at the pattern; and the card's entry, whose letting them all out the disc
+/// does by keeping the rows only on the grid's cards. `None` for any other handler, or
+/// a button handler that names no button.
 pub(crate) fn handler_cases(number: u16, entry: &ScriptEntry) -> Option<Vec<Case>> {
     match number {
         TOGGLE => {
             let place = place(entry.var, *entry.args.first()?)?;
-            let row = ROWS[usize::from(place / COLUMNS)];
-            Some(vec![Case::new(
-                Vec::new(),
-                vec![Write::FlipBits(row, column_bit(place % COLUMNS))],
-            )])
+            let index = usize::from(place / COLUMNS);
+            let (row, bit, pattern) = (ROWS[index], column_bit(place % COLUMNS), PATTERN[index]);
+            let flip = Write::FlipBits(row, bit);
+            let matched = 1 << index;
+            let rest = (0..256).filter(|&v| v != pattern && v != pattern ^ bit);
+            Some(vec![
+                Case::new(
+                    vec![(row, one(pattern))],
+                    vec![flip, Write::Subtract(MATCHED, matched)],
+                ),
+                Case::new(
+                    vec![(row, one(pattern ^ bit))],
+                    vec![flip, Write::AddBit(MATCHED, matched)],
+                ),
+                Case::new(vec![(row, rest.collect())], vec![flip]),
+            ])
         }
         GRID_INIT => Some(Vec::new()),
         _ => None,
@@ -100,11 +125,12 @@ pub(crate) fn handler_cases(number: u16, entry: &ScriptEntry) -> Option<Vec<Case
 }
 
 /// The state a card of the grid keeps for the grid's other cards, though it may not
-/// read it all: the rows, so that going from one half to the other keeps them.
+/// read it all: the rows and which are at the pattern, so that going from one card of
+/// the grid to another keeps them.
 pub(crate) fn kept_on(card: u16) -> &'static [u16] {
     let close_ups = FIRST_CLOSE_UP..FIRST_CLOSE_UP + BUTTONS;
     if card == GRID || HALVES.contains(&card) || close_ups.contains(&card) {
-        &ROWS
+        &KEPT
     } else {
         &[]
     }
@@ -131,8 +157,9 @@ fn half_of(place: u16) -> usize {
 /// `stack` with the grid in halves and the close-ups of its buttons, if it has the grid:
 /// the grid's card shows a button over each half; each half and each close-up of one
 /// of its buttons is a copy of the grid's card with only the half's buttons and a
-/// button over the other half. A button's hotspot presses it and shows its close-up,
-/// where it is drawn pressed or not. `None` if the stack has no button of the grid.
+/// button over the other half. On the close-ups of a row's buttons, a button of the
+/// row presses it and shows its close-up, where it is drawn pressed or not; elsewhere
+/// a button shows its close-up. `None` if the stack has no button of the grid.
 pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
     if stack.name != "myst" {
         return None;
@@ -169,10 +196,18 @@ fn half_card(grid: &Card, half: usize, shown: Option<u16>) -> Card {
     card.id = shown.map_or(HALVES[half], |p| FIRST_CLOSE_UP + p);
     card.hotspots
         .retain(|h| place_of(h).is_none_or(|p| half_of(p) == half));
+    let row = shown.map(|p| p / COLUMNS);
     for hotspot in &mut card.hotspots {
         let Some(place) = place_of(hotspot) else {
             continue;
         };
+        if Some(place / COLUMNS) != row {
+            // Shows its close-up.
+            hotspot.record.kind = 0;
+            hotspot.record.destination = FIRST_CLOSE_UP + place;
+            hotspot.action = Ok(Action::None);
+            continue;
+        }
         let Ok(Action::Script(script)) = &mut hotspot.action else {
             continue;
         };
@@ -246,7 +281,7 @@ mod tests {
     use crate::lookup;
 
     /// The rows after pressing the button at `place` in `rows`.
-    fn press(rows: &mut [u16; 6], place: u16) {
+    fn press(rows: &mut [u16; 7], place: u16) {
         let entry = ScriptEntry {
             target: None,
             opcode: Opcode::Handler(TOGGLE),
@@ -254,25 +289,48 @@ mod tests {
             args: vec![column_bit(place % COLUMNS)],
             tail: None,
         };
-        let [case] = handler_cases(TOGGLE, &entry).unwrap().try_into().unwrap();
-        assert!(case.when.is_empty());
-        for write in case.writes {
-            let Write::FlipBits(row, bits) = write else {
-                panic!("{write:?}")
-            };
-            rows[ROWS.iter().position(|&r| r == row).unwrap()] ^= bits;
+        let cases = handler_cases(TOGGLE, &entry).unwrap();
+        let index = usize::from(place / COLUMNS);
+        let holding: Vec<&Case> = cases
+            .iter()
+            .filter(|c| c.when == [(ROWS[index], c.when[0].1.clone())])
+            .filter(|c| c.when[0].1.contains(&rows[index]))
+            .collect();
+        let [case] = holding.as_slice() else {
+            panic!("{place}: {} cases", holding.len())
+        };
+        for write in &case.writes {
+            match *write {
+                Write::FlipBits(row, bits) => {
+                    rows[ROWS.iter().position(|&r| r == row).unwrap()] ^= bits;
+                }
+                Write::AddBit(MATCHED, b) => {
+                    assert_eq!(rows[6] & b, 0);
+                    rows[6] += b;
+                }
+                Write::Subtract(MATCHED, b) => {
+                    assert_eq!(rows[6] & b, b);
+                    rows[6] -= b;
+                }
+                other => panic!("{other:?}"),
+            }
         }
+        // The rows at the pattern are kept.
+        let matched = (0..6)
+            .filter(|&i| rows[i] == PATTERN[i])
+            .fold(0, |m, i| m | 1 << i);
+        assert_eq!(rows[6], matched);
     }
 
     /// Whether button `place` is pressed in `rows`, as its catalogue number reads.
-    fn down(rows: &[u16; 6], place: u16) -> bool {
+    fn down(rows: &[u16; 7], place: u16) -> bool {
         let (row, bit) = bit_of(FIRST_DOWN + place).unwrap();
         rows[ROWS.iter().position(|&r| r == row).unwrap()] & bit != 0
     }
 
     #[test]
     fn each_button_flips_only_its_own_bit() {
-        let mut rows = [0; 6];
+        let mut rows = [0; 7];
         for place in 0..BUTTONS {
             press(&mut rows, place);
             assert!(
@@ -280,7 +338,7 @@ mod tests {
                 "{place}"
             );
         }
-        assert_eq!(rows, [255; 6]);
+        assert_eq!(rows[..6], [255; 6]);
         for place in (0..BUTTONS).rev() {
             press(&mut rows, place);
             assert!(
@@ -288,19 +346,20 @@ mod tests {
                 "{place}"
             );
         }
-        assert_eq!(rows, [0; 6]);
+        assert_eq!(rows, [0; 7]);
     }
 
     #[test]
     fn the_pattern_is_set_by_pressing_its_buttons() {
-        let mut rows = [0; 6];
+        let mut rows = [0; 7];
         for place in 0..BUTTONS {
             let row = usize::from(place / COLUMNS);
             if PATTERN[row] & column_bit(place % COLUMNS) != 0 {
                 press(&mut rows, place);
             }
         }
-        assert_eq!(rows, PATTERN);
+        assert_eq!(rows[..6], PATTERN);
+        assert_eq!(rows[6], ALL_MATCHED);
     }
 
     #[test]
@@ -330,9 +389,12 @@ mod tests {
         }
         let right = lookup("myst", PATTERN_RIGHT).unwrap();
         assert_eq!((right.values, right.kind), (2, crate::Kind::Computed));
-        assert_eq!(kept_on(GRID), ROWS);
-        assert_eq!(kept_on(FIRST_CLOSE_UP + 47), ROWS);
-        assert_eq!(kept_on(HALVES[1]), ROWS);
+        let matched = lookup("myst", MATCHED).unwrap();
+        assert_eq!((matched.values, matched.initial), (ALL_MATCHED + 1, 0));
+        assert_eq!(matched.life(), Some(crate::Life::Card));
+        assert_eq!(kept_on(GRID), KEPT);
+        assert_eq!(kept_on(FIRST_CLOSE_UP + 47), KEPT);
+        assert_eq!(kept_on(HALVES[1]), KEPT);
         assert!(kept_on(4166).is_empty());
     }
 }

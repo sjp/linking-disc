@@ -343,9 +343,7 @@ const MYST: &[Variable] = &[
     stored(1136, "observatory hour", Card, 24, 0),
     stored(1137, "observatory minute", Card, 60, 0),
     stored(1138, "observatory sky shown", Card, 4, 0),
-    stored(1139, "observatory parts at the first clue", Card, 7, 0),
-    stored(1140, "observatory parts at the second clue", Card, 7, 1),
-    stored(1141, "observatory parts at the third clue", Card, 7, 0),
+    stored(1139, "observatory parts at the clues' dates", Card, 4096, 2),
     computed(1142, "observatory viewer picture", 8, 4),
     computed(1143, "fireplace row 1 button 1 down", 2, 0),
     computed(1144, "fireplace row 1 button 2 down", 2, 0),
@@ -395,6 +393,8 @@ const MYST: &[Variable] = &[
     computed(1188, "fireplace row 6 button 6 down", 2, 0),
     computed(1189, "fireplace row 6 button 7 down", 2, 0),
     computed(1190, "fireplace row 6 button 8 down", 2, 0),
+    stored(1191, "fireplace rows at the pattern", Card, 64, 0),
+    stored(1192, "observatory year's centuries at 0", Card, 2, 1),
 ];
 
 /// Channelwood (`channel`).

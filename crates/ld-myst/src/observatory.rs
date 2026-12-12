@@ -16,8 +16,8 @@
 //! viewer, drawn on the panel's card only, shows the sky of the date play starts at, which the panel
 //! opens on, until the go button is pressed; then the sky of the date the clues name
 //! that the setting is at, or the start date's at any other. So that the go button
-//! reads three numbers rather than the setting, each step keeps, for each date the
-//! clues name, how many parts are at that date. The dates and the engine's way of
+//! reads a flag for each part rather than the setting, each step keeps which of the
+//! clues' dates its part is at, if any. The dates and the engine's way of
 //! placing the sky in the viewer are here as plain facts. `docs/puzzles.md` (Myst
 //! Island: the observatory) describes the design.
 
@@ -37,10 +37,27 @@ pub(crate) const LIGHTS: u16 = 71;
 /// each of [`CLUES`]. Not the engine's, which places its viewer by the date.
 pub(crate) const VIEW: u16 = 1138;
 const VIEWS: u16 = 4;
-/// For each of [`CLUES`], how many of the setting's parts are at that date, catalogue
-/// numbers 1139 to 1141. Not the engine's: the steps keep them, so that the go button
-/// reads three numbers rather than the six parts together.
-pub(crate) const AT_CLUE: [u16; 3] = [1139, 1140, 1141];
+/// For each of the setting's parts, the date of [`CLUES`] it is at, catalogue number
+/// 1139: a digit in base [`FLAGS`] for each part, the month's the lowest, 0 for none
+/// and `k` for the `k`th clue's date. Not the engine's: each part's steps keep its
+/// digit, so that the go button reads a flag for each part rather than the six parts
+/// together.
+pub(crate) const AT_CLUES: u16 = 1139;
+/// Whether the year's centuries are 0, catalogue number 1192: 1 at first. Not the
+/// engine's: the centuries' steps keep it, so that the years' close-up draws the
+/// year's tens blank below ten without reading the centuries.
+pub(crate) const NO_CENTURIES: u16 = 1192;
+
+/// Whether `card` is the panel's card or a close-up of one of its parts.
+pub(crate) fn is_panel(card: u16) -> bool {
+    card == PANEL || CLOSE_UPS.contains(&card)
+}
+
+/// The place of the centuries in [`PARTS`].
+const CENTURIES: usize = 2;
+
+/// The values of a part's digit of [`AT_CLUES`]: none, or one of the clues' dates.
+const FLAGS: u16 = 4;
 /// The viewer's picture, catalogue number 1142: the lights times [`VIEWS`], plus the
 /// sky shown. Not the engine's.
 pub(crate) const VIEWER: u16 = 1142;
@@ -233,7 +250,7 @@ pub(crate) fn control_buttons(card: u16, handlers: [u16; 3]) -> Option<Vec<Contr
 }
 
 /// The steps of the part at `place` by `step`, stopping at its ends, one case for each
-/// change to the counts at the clues' dates: the part's step is the same from almost
+/// change to its digit of [`AT_CLUES`]: the part's step is the same from almost
 /// every value, so that the steps make few buttons, and stops at the top by itself and
 /// at the bottom too where the part starts at 0. No case where the part is at the end
 /// it would step past.
@@ -256,12 +273,15 @@ fn step_cases(place: usize, step: i32) -> Vec<Case> {
         } else {
             Write::Set(part.number, after)
         }];
-        for (&counter, &at) in AT_CLUE.iter().zip(&clues) {
-            if value == at {
-                writes.push(Write::Subtract(counter, 1));
-            } else if after == at {
-                writes.push(Write::Add(counter, 1));
-            }
+        if place == CENTURIES && (value == 0) != (after == 0) {
+            writes.push(Write::Set(NO_CENTURIES, u16::from(after == 0)));
+        }
+        let digit = FLAGS.pow(u32::try_from(place).unwrap_or(0));
+        let (was, is) = (flag(&clues, value), flag(&clues, after));
+        if is > was {
+            writes.push(Write::Add(AT_CLUES, (is - was) * digit));
+        } else if was > is {
+            writes.push(Write::Subtract(AT_CLUES, (was - is) * digit));
         }
         match cases.iter_mut().find(|c| c.writes == writes) {
             Some(case) => {
@@ -273,16 +293,40 @@ fn step_cases(place: usize, step: i32) -> Vec<Case> {
     cases
 }
 
+/// A part's digit of [`AT_CLUES`] at `value`, the part being at `clues` at the clues'
+/// dates: the clue's place from 1, or 0 for none.
+fn flag(clues: &[u16], value: u16) -> u16 {
+    clues
+        .iter()
+        .position(|&c| c == value)
+        .and_then(|k| u16::try_from(k + 1).ok())
+        .unwrap_or(0)
+}
+
+/// [`AT_CLUES`] with every part at the `k`th clue's date (from 1).
+fn all_at(k: u16) -> u16 {
+    (0..PARTS.len()).fold(0, |flags, _| flags * FLAGS + k)
+}
+
 /// The go button: the viewer shows the sky of the clue's date the setting is at, or the
 /// start date's at any other.
 pub(crate) fn go_cases() -> Vec<Case> {
-    let all = u16::try_from(PARTS.len()).unwrap_or(u16::MAX);
-    let mut cases: Vec<Case> = AT_CLUE
-        .iter()
-        .zip(1..)
-        .map(|(&counter, view)| Case::new(vec![(counter, one(all))], vec![Write::Set(VIEW, view)]))
+    let views = u16::try_from(CLUES.len()).unwrap_or(0);
+    let mut cases: Vec<Case> = (1..=views)
+        .map(|view| {
+            Case::new(
+                vec![(AT_CLUES, one(all_at(view)))],
+                vec![Write::Set(VIEW, view)],
+            )
+        })
         .collect();
-    let none: When = AT_CLUE.iter().map(|&c| (c, (0..all).collect())).collect();
+    let at: Vec<u16> = (1..=views).map(all_at).collect();
+    let none: When = vec![(
+        AT_CLUES,
+        (0..=all_at(FLAGS - 1))
+            .filter(|f| !at.contains(f))
+            .collect(),
+    )];
     cases.push(Case::new(none, vec![Write::Set(VIEW, 0)]));
     cases
 }
@@ -335,9 +379,10 @@ pub(crate) fn year_hundreds(s: &[u16]) -> u16 {
     shown(s[0] == 0, s[0] % 10)
 }
 
-/// The year's tens, var 78, from the centuries and the years: blank below ten.
+/// The year's tens, var 78, from whether the centuries are 0 ([`NO_CENTURIES`]) and
+/// the years: blank below ten.
 pub(crate) fn year_tens(s: &[u16]) -> u16 {
-    shown(s[0] == 0 && s[1] < 10, s[1] / 10)
+    shown(s[0] == 1 && s[1] < 10, s[1] / 10)
 }
 
 /// The year's units, var 79, from the years: always shown.
@@ -593,17 +638,14 @@ pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
     use crate::lookup;
 
-    /// The parts and the counts at each clue's date after the one case of `cases` that
-    /// holds at `parts`, the part's step stopping at its ends.
-    fn after(
-        cases: &[Case],
-        place: usize,
-        mut parts: [u16; 6],
-        mut counts: [u16; 3],
-    ) -> ([u16; 6], [u16; 3]) {
+    /// The parts and the flags of [`AT_CLUES`] after the one case of `cases` that holds
+    /// at `parts`, the part's step stopping at its ends.
+    fn after(cases: &[Case], place: usize, mut parts: [u16; 6], mut flags: u16) -> ([u16; 6], u16) {
         let part = &PARTS[place];
         let holding: Vec<&Case> = cases
             .iter()
@@ -612,7 +654,6 @@ mod tests {
         let [case] = holding.as_slice() else {
             panic!("{place} {parts:?}")
         };
-        let counter = |n: u16| AT_CLUE.iter().position(|&c| c == n).unwrap();
         for write in &case.writes {
             match *write {
                 Write::Subtract(n, by) if n == part.number => {
@@ -622,33 +663,38 @@ mod tests {
                     parts[place] = (parts[place] + by).min(part.last);
                 }
                 Write::Set(n, value) if n == part.number => parts[place] = value,
-                Write::Subtract(n, 1) => counts[counter(n)] -= 1,
-                Write::Add(n, 1) => counts[counter(n)] += 1,
+                Write::Set(NO_CENTURIES, zero) => {
+                    assert_eq!(place, CENTURIES);
+                    assert_eq!(zero, u16::from(parts[place] == 0));
+                }
+                Write::Subtract(AT_CLUES, by) => flags -= by,
+                Write::Add(AT_CLUES, by) => flags += by,
                 other => panic!("{other:?}"),
             }
         }
-        (parts, counts)
+        (parts, flags)
     }
 
-    fn counts_at(parts: [u16; 6]) -> [u16; 3] {
-        CLUES.map(|d| {
-            let at = d.parts();
-            u16::try_from((0..6).filter(|&i| parts[i] == at[i]).count()).unwrap()
+    /// [`AT_CLUES`] for `parts`.
+    fn flags_at(parts: [u16; 6]) -> u16 {
+        (0..6).rev().fold(0, |flags, i| {
+            let k = CLUES.iter().position(|d| d.parts()[i] == parts[i]);
+            flags * FLAGS + k.map_or(0, |k| u16::try_from(k).unwrap() + 1)
         })
     }
 
     #[test]
-    fn each_step_keeps_the_counts_at_the_clues_dates() {
+    fn each_step_keeps_the_parts_flags() {
         // Walking each part by ones and tens, on to its last value and back to its
-        // first, keeps the counts equal to those of the parts.
+        // first, keeps the flags those of the parts.
         for (place, part) in PARTS.iter().enumerate() {
             let mut parts = START.parts();
-            let mut counts = counts_at(parts);
+            let mut flags = flags_at(parts);
             let walk = [(10, 3), (1, 120), (-10, 4), (-1, 120), (1, 7), (-10, 2)];
             for (step, presses) in walk {
                 let cases = step_cases(place, step);
-                // A case for each change to the counts: few enough for a menu.
-                assert!(cases.len() <= 7, "{place} {step}");
+                // A case for each change to the flag: few enough for a menu.
+                assert!(cases.len() <= 8, "{place} {step}");
                 for _ in 0..presses {
                     let before = parts[place];
                     let want =
@@ -658,9 +704,9 @@ mod tests {
                         assert!(cases.iter().all(|c| !c.when[0].1.contains(&before)));
                         continue;
                     }
-                    (parts, counts) = after(&cases, place, parts, counts);
+                    (parts, flags) = after(&cases, place, parts, flags);
                     assert_eq!(i32::from(parts[place]), want);
-                    assert_eq!(counts, counts_at(parts), "{place} {parts:?}");
+                    assert_eq!(flags, flags_at(parts), "{place} {parts:?}");
                     assert!(parts[place] >= part.first);
                 }
             }
@@ -670,24 +716,28 @@ mod tests {
     #[test]
     fn the_go_button_shows_a_clue_s_sky_only_at_its_date() {
         let cases = go_cases();
-        // The clues' dates differ, so at most one count is at every part.
-        let counts = (0..343u16).map(|n| [n / 49, n / 7 % 7, n % 7]);
-        for counts in counts.filter(|c| c.iter().filter(|&&n| n == 6).count() < 2) {
+        for flags in 0..FLAGS.pow(6) {
             let holding: Vec<&Case> = cases
                 .iter()
                 .filter(|c| {
-                    c.when.iter().all(|(n, set)| {
-                        set.contains(&counts[AT_CLUE.iter().position(|c| c == n).unwrap()])
-                    })
+                    c.when
+                        .iter()
+                        .all(|(n, set)| *n == AT_CLUES && set.contains(&flags))
                 })
                 .collect();
             let [case] = holding.as_slice() else {
-                panic!("{counts:?}")
+                panic!("{flags}")
             };
+            let digits: Vec<u16> = (0..6).map(|i| flags / FLAGS.pow(i) % FLAGS).collect();
             let view = (1..4)
-                .find(|&k| counts[usize::from(k) - 1] == 6)
+                .find(|&k| digits.iter().all(|&d| d == k))
                 .unwrap_or(0);
-            assert_eq!(case.writes, [Write::Set(VIEW, view)], "{counts:?}");
+            assert_eq!(case.writes, [Write::Set(VIEW, view)], "{flags}");
+        }
+        // A part is at most one clue's date.
+        for i in 0..6 {
+            let at: BTreeSet<u16> = CLUES.iter().map(|d| d.parts()[i]).collect();
+            assert_eq!(at.len(), 3);
         }
         for (a, b) in [(0, 1), (0, 2), (1, 2)] {
             assert_ne!(CLUES[a].parts(), CLUES[b].parts());
@@ -705,7 +755,7 @@ mod tests {
             [
                 year_thousands(&[c]),
                 year_hundreds(&[c]),
-                year_tens(&[c, n]),
+                year_tens(&[u16::from(c == 0), n]),
                 year_units(&[n]),
             ]
         };
@@ -787,12 +837,13 @@ mod tests {
             assert_eq!((entry.values, entry.initial), (part.last + 1, initial));
             assert_eq!(entry.life(), Some(crate::Life::Card));
         }
-        // The counts start at the start date's.
-        for (&counter, count) in AT_CLUE.iter().zip(counts_at(start)) {
-            let entry = lookup("myst", counter).unwrap();
-            assert_eq!((entry.values, entry.initial), (7, count));
-            assert_eq!(entry.life(), Some(crate::Life::Card));
-        }
+        // The flags start at the start date's.
+        let entry = lookup("myst", AT_CLUES).unwrap();
+        assert_eq!(
+            (entry.values, entry.initial),
+            (FLAGS.pow(6), flags_at(start))
+        );
+        assert_eq!(entry.life(), Some(crate::Life::Card));
         let view = lookup("myst", VIEW).unwrap();
         assert_eq!((view.values, view.initial), (VIEWS, 0));
         let viewer = lookup("myst", VIEWER).unwrap();
