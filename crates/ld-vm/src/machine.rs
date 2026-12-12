@@ -1185,16 +1185,15 @@ impl Shadow for Provenance {
                 self.clear(g, u16::MAX);
                 return;
             }
-            (Comparison::Lt, true) | (Comparison::Ge, false) => v.checked_sub(1),
-            (Comparison::Le, true) | (Comparison::Gt, false) => Some(v),
+            (Comparison::Lt, true) | (Comparison::Ge, false) => Some(v.checked_sub(1)),
+            (Comparison::Le, true) | (Comparison::Gt, false) => Some(Some(v)),
+            // At least some value: the bits are not bounded.
             _ => None,
         };
         match at_most {
-            Some(top) => self.clear(g, !up_to(top)),
+            Some(Some(top)) => self.clear(g, !up_to(top)),
             // Below 0: no run goes this way.
-            None if matches!(test.compare, Comparison::Lt | Comparison::Ge) => {
-                self.clear(g, u16::MAX)
-            }
+            Some(None) => self.clear(g, u16::MAX),
             None => {}
         }
     }
@@ -1322,6 +1321,38 @@ mod tests {
             op,
             operand: Operand::Gprm(from),
         }
+    }
+
+    #[test]
+    fn a_field_at_least_a_bound_is_still_its_own() {
+        // A field of register 0, its low six bits, stepped down where it is at least
+        // the step, as a clamped subtraction: its bit below the step stays in place,
+        // and the bits above are made from the field.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x0082;
+        let mut p = traced(
+            &mut gprms,
+            &[register(1, SetOp::Mov, 0), constant(1, SetOp::And, 0x003f)],
+        );
+        p.test(
+            Test {
+                gprm: 1,
+                compare: ld_ir::Comparison::Lt,
+                value: 2,
+            },
+            &gprms,
+        );
+        for set in [
+            constant(1, SetOp::Sub, 2),
+            constant(0, SetOp::And, !0x003f),
+            register(0, SetOp::Or, 1),
+        ] {
+            p.set(set, &gprms);
+            set.apply(&mut gprms);
+        }
+        assert_eq!(gprms[0], 0x0080);
+        assert_eq!(p.kept(0).0 & 0x003f, 0x0001);
+        assert_eq!(p.dependent(0) & 0x003f, 0x003f);
     }
 
     #[test]
