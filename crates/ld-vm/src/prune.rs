@@ -112,6 +112,10 @@ fn written_in(scene: &Scene) -> BTreeSet<VariableId> {
 ///   controls of a panel, each shown and set on a close-up of its own. The region's
 ///   own variables the area's scenes write besides are its [`Area::keys`]: a flag
 ///   that a control is at the answer, which the panel's check reads;
+/// - each area outside those regions is a [`Region`] too, of its scenes, whose frame
+///   is every game-long variable they do not use and whose loose bits are the area's
+///   ([`Region::loose`]): a puzzle of the island is explored once for each way into it
+///   play cannot set to another, not once for every state of the rest of the island;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// Each of these only lets the exploration visit fewer states for the same menus:
@@ -187,6 +191,7 @@ fn split_options(
             options.regions.push(Region {
                 scenes: region.scenes.iter().copied().collect(),
                 frame: bits(&mut game_long.iter().copied()),
+                loose: [0; GPRMS as usize],
             });
         }
     }
@@ -324,16 +329,13 @@ fn split_options(
         // The variables kept for the whole game (in save codes or not), and those
         // kept over all the scenes and more (the island's match, kept for a visit),
         // that the scenes do not use.
-        let around = disc.variables.iter().filter(|v| match &v.life {
-            Life::Local(list) => {
-                let list: BTreeSet<SceneId> = list.iter().copied().collect();
-                list.is_superset(&scenes) && list.len() > scenes.len()
-            }
-            Life::Game | Life::Progress => true,
-        });
-        let frame = bits(&mut around.map(|v| v.id).filter(|v| !used.contains(v)));
+        let frame = bits(&mut around(disc, &scenes).filter(|v| !used.contains(v)));
         if frame != [0; GPRMS as usize] {
-            options.regions.push(Region { scenes, frame });
+            options.regions.push(Region {
+                scenes,
+                frame,
+                loose: [0; GPRMS as usize],
+            });
         }
     }
 
@@ -367,7 +369,48 @@ fn split_options(
             }
         }
     }
+
+    // Each area outside the regions is a region of its own too, with its bits loose: the
+    // puzzle is explored once for each way into it that play cannot set to another,
+    // rather than once for every state of the rest of the island.
+    let island_areas: Vec<(BTreeSet<SceneId>, Bits)> = options
+        .areas
+        .iter()
+        .filter(|a| regions.iter().all(|r| r.is_disjoint(&a.scenes)))
+        .map(|a| (a.scenes.clone(), a.bits))
+        .collect();
+    for (scenes, loose) in island_areas {
+        let used: BTreeSet<VariableId> = scenes
+            .iter()
+            .filter_map(|s| by_id.get(s))
+            .flat_map(|s| used_in(s))
+            .collect();
+        let frame = bits(&mut around(disc, &scenes).filter(|v| !used.contains(v)));
+        options.regions.push(Region {
+            scenes,
+            frame,
+            loose,
+        });
+    }
     Ok(options)
+}
+
+/// The variables kept for the whole game (in save codes or not), and those kept over
+/// all of `scenes` and more (the island's match, kept for a visit).
+fn around<'d>(
+    disc: &'d Disc,
+    scenes: &'d BTreeSet<SceneId>,
+) -> impl Iterator<Item = VariableId> + 'd {
+    disc.variables
+        .iter()
+        .filter(|v| match &v.life {
+            Life::Local(list) => {
+                let list: BTreeSet<SceneId> = list.iter().copied().collect();
+                list.is_superset(scenes) && list.len() > scenes.len()
+            }
+            Life::Game | Life::Progress => true,
+        })
+        .map(|v| v.id)
 }
 
 /// The variables kept only in some scenes (local to them, so reset whenever play

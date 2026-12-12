@@ -423,6 +423,11 @@ fn two_puzzles_add_their_states() {
             puzzles.len(),
             "each puzzle is an area"
         );
+        assert_eq!(
+            split.regions.iter().filter(|r| r.loose != [0; 16]).count(),
+            puzzles.len(),
+            "each puzzle is a region with its bits loose"
+        );
         let every = check(&program, &full);
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);

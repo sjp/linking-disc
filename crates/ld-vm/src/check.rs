@@ -472,12 +472,24 @@ pub struct Area {
 /// frame bits; each that leads back into the region keeping its frame, as the machine
 /// follows it bit by bit, makes the way there and back a move of the region. If one
 /// does not, the key press is a way out of the region.
+///
+/// A region may have *loose* bits: the bits of an [`Area`] outside every region whose
+/// scenes are the region's (a puzzle of the island, say). Then the entries into the
+/// region are not told apart by them: an entry whose state, but for its frame, is one
+/// the region's moves lead to from an entry met before and lead back from to it (the
+/// puzzle set to another position, which play can set it to and back from where it
+/// entered) is taken as that entry, whose ways out are replayed with its frame. Any
+/// other entry is explored as a new one. The paths into the region are found again
+/// by the region's moves from the state each entry was in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Region {
     /// The scenes.
     pub scenes: BTreeSet<SceneId>,
     /// The frame.
     pub frame: Bits,
+    /// The loose bits; none for a region whose entries are told apart by all their
+    /// bits but the frame's.
+    pub loose: Bits,
 }
 
 /// The registers a save code is typed into.
@@ -870,7 +882,8 @@ enum Parent {
     /// An exit of a region replayed for another value of its frame: node `entry`'s
     /// state has the same key as node `via` but another frame; from it, the keys that
     /// lead within the region from `via` to node `exit`, then `key` with `button`
-    /// selected.
+    /// selected. In a region with loose bits, `via` is the region state the entry is,
+    /// from which the region's moves lead to `exit`.
     Replay {
         entry: usize,
         via: usize,
@@ -1269,6 +1282,17 @@ struct Explorer<'a, 'o> {
     /// areas within it: the node, the button selected, the key and the areas, in the
     /// order met.
     region_entries: Vec<(usize, u32, Key, u64)>,
+    /// The loose bits of each region ([`Region::loose`]).
+    loose: Vec<Bits>,
+    /// For the states of regions with loose bits, the node standing for the states
+    /// the region's moves lead to and back from (its strongly connected part).
+    class_of: HashMap<usize, usize>,
+    /// The (node of [`Explorer::class_of`], frame bits as [`Explorer::frame_key`] gives
+    /// them) of every entry into a region with loose bits followed.
+    loose_pairs: HashSet<(usize, Bits)>,
+    /// Once the exploration is done, for each node of [`Explorer::class_of`], those
+    /// whose states the region's moves lead to it from.
+    class_preds: HashMap<usize, Vec<usize>>,
 }
 
 impl<'a, 'o> Explorer<'a, 'o> {
@@ -1308,6 +1332,8 @@ impl<'a, 'o> Explorer<'a, 'o> {
             .filter(|(_, r)| r.frame != NO_BITS)
             .flat_map(|(i, r)| r.scenes.iter().map(move |&s| (s, i)))
             .collect();
+        // An area whose region holds its bits loose lies outside the regions as the
+        // others' do: its bits do not tell states apart elsewhere.
         let area_regions = options
             .areas
             .iter()
@@ -1315,7 +1341,11 @@ impl<'a, 'o> Explorer<'a, 'o> {
             .map(|a| {
                 let mut regions = a.scenes.iter().map(|s| region_of_scene.get(s).copied());
                 let first = regions.next().flatten();
-                regions.all(|r| r == first).then_some(first).flatten()
+                regions
+                    .all(|r| r == first)
+                    .then_some(first)
+                    .flatten()
+                    .filter(|&r| options.regions[r].loose == NO_BITS)
             })
             .collect();
         let area_bits: Vec<Bits> = options.areas.iter().take(64).map(|a| a.bits).collect();
@@ -1377,6 +1407,10 @@ impl<'a, 'o> Explorer<'a, 'o> {
             outside_area_bits: NO_BITS,
             area_regions,
             region_entries: Vec::new(),
+            loose: options.regions.iter().map(|r| r.loose).collect(),
+            class_of: Default::default(),
+            loose_pairs: Default::default(),
+            class_preds: Default::default(),
         };
         for (i, b) in explorer.area_bits.iter().enumerate() {
             if explorer.area_regions[i].is_none() {
@@ -1904,7 +1938,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             s == from
                 || match self.vm.press(s, key) {
                     Ok(next) => {
-                        self.known(next, &self.context(&next))
+                        self.known_at_end(next, &self.context(&next))
                             && own.is_some_and(|own| {
                                 (0..GPRMS as usize).all(|g| {
                                     (own.registers.gprms[g] ^ next.registers.gprms[g])
@@ -2161,10 +2195,118 @@ impl<'a, 'o> Explorer<'a, 'o> {
         std::array::from_fn(|g| state.registers.gprms[g] & context.frame[g])
     }
 
+    /// Whether region `region` has loose bits.
+    fn is_loose(&self, region: usize) -> bool {
+        self.loose.get(region).is_some_and(|&l| l != NO_BITS)
+    }
+
+    /// The node that stands for node `n`, a state of a region with loose bits, and for
+    /// every state of the region its moves lead to from `n` and back: the first of them
+    /// asked for.
+    #[allow(clippy::disallowed_types, reason = "the sets are only looked up")]
+    fn class(&mut self, n: usize) -> usize {
+        if let Some(&class) = self.class_of.get(&n) {
+            return class;
+        }
+        let mut ahead = HashSet::from([n]);
+        let mut queue = VecDeque::from([n]);
+        let mut back: HashMap<usize, Vec<usize>> = HashMap::new();
+        while let Some(m) = queue.pop_front() {
+            for edge in self.edges.get(&m).into_iter().flatten() {
+                back.entry(edge.to).or_default().push(m);
+                if ahead.insert(edge.to) {
+                    queue.push_back(edge.to);
+                }
+            }
+        }
+        let mut both = vec![n];
+        let mut seen = HashSet::from([n]);
+        let mut queue = VecDeque::from([n]);
+        while let Some(m) = queue.pop_front() {
+            for &p in back.get(&m).into_iter().flatten() {
+                if seen.insert(p) {
+                    both.push(p);
+                    queue.push_back(p);
+                }
+            }
+        }
+        for m in both {
+            self.class_of.insert(m, n);
+        }
+        n
+    }
+
+    /// Sets [`Explorer::class_preds`] once the exploration is done, finding the node
+    /// that stands for every state of the regions with loose bits.
+    fn find_class_preds(&mut self) {
+        let mut nodes: Vec<usize> = self
+            .region_nodes
+            .iter()
+            .filter(|((r, _), _)| self.is_loose(*r))
+            .map(|(_, &n)| n)
+            .collect();
+        nodes.sort_unstable();
+        for &n in &nodes {
+            self.class(n);
+        }
+        let mut preds: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for &n in &nodes {
+            let from = self.class_of[&n];
+            for edge in self.edges.get(&n).into_iter().flatten() {
+                let to = self.class_of.get(&edge.to).copied().unwrap_or(from);
+                if to != from {
+                    preds.entry(to).or_default().insert(from);
+                }
+            }
+        }
+        self.class_preds = preds
+            .into_iter()
+            .map(|(to, from)| (to, from.into_iter().collect()))
+            .collect();
+    }
+
+    /// Whether a state reached, once the exploration is done, is one followed already:
+    /// in a region with loose bits, a state the region's moves lead to from an entry
+    /// followed with the same frame.
+    fn known_at_end(&self, state: State, context: &Context) -> bool {
+        let Some(r) = context.region.filter(|&r| self.is_loose(r)) else {
+            return self.known(state, context);
+        };
+        let Some(&class) = self
+            .region_nodes
+            .get(&(r, self.key(state, context)))
+            .and_then(|n| self.class_of.get(n))
+        else {
+            return false;
+        };
+        let frame = self.frame_key(&state, context);
+        let mut seen = BTreeSet::from([class]);
+        let mut queue = VecDeque::from([class]);
+        while let Some(c) = queue.pop_front() {
+            if self.loose_pairs.contains(&(c, frame)) {
+                return true;
+            }
+            for &p in self.class_preds.get(&c).into_iter().flatten() {
+                if seen.insert(p) {
+                    queue.push_back(p);
+                }
+            }
+        }
+        false
+    }
+
     /// Whether a state reached is one followed already.
     fn known(&self, state: State, context: &Context) -> bool {
         match context.region {
             None => self.seen.contains(&self.key(state, context)),
+            Some(r) if self.is_loose(r) => self
+                .region_nodes
+                .get(&(r, self.key(state, context)))
+                .and_then(|n| self.class_of.get(n))
+                .is_some_and(|&class| {
+                    self.loose_pairs
+                        .contains(&(class, self.frame_key(&state, context)))
+                }),
             Some(r) => self.pairs.contains(&(
                 r,
                 self.entry_key(state, context),
@@ -2191,33 +2333,60 @@ impl<'a, 'o> Explorer<'a, 'o> {
         };
         let frame = Self::frame(&state, &context);
         let frame_key = self.frame_key(&state, &context);
-        let entry_key = self.entry_key(state, &context);
-        // The screens are entered once from each state outside the regions, so their
-        // entries need no record.
-        if !(from_outside && region == self.screen_region())
-            && !self.pairs.insert((region, entry_key, frame_key))
-        {
-            return;
-        }
-        let via = match self.entries.get(&(region, entry_key)) {
-            Some(&via) => via,
-            None => {
-                let Some(via) = self.push(state, parent) else {
-                    return;
-                };
-                self.entries.insert((region, entry_key), via);
-                // An entry taken as a region state met before (but for registers the
-                // exploration does not track) still has its own moves.
-                self.region_nodes.entry((region, key)).or_insert(via);
-                self.explore_region(region, via, &context);
-                via
+        // The ways out are replayed from those of node `via`, and the paths found from
+        // node `start`, whose state is the entry's but for the frame.
+        let (via, start) = if self.is_loose(region) {
+            // An entry into a region with loose bits is taken as the region state its
+            // key is, which stands for those the region's moves lead to and back from.
+            let start = match self.region_nodes.get(&(region, key)) {
+                Some(&n) => n,
+                None => {
+                    let Some(n) = self.push(state, parent) else {
+                        return;
+                    };
+                    self.region_nodes.insert((region, key), n);
+                    self.explore_region(region, n, &context);
+                    if self.bounded {
+                        return;
+                    }
+                    n
+                }
+            };
+            let class = self.class(start);
+            if !self.loose_pairs.insert((class, frame_key)) {
+                return;
             }
+            (class, start)
+        } else {
+            let entry_key = self.entry_key(state, &context);
+            // The screens are entered once from each state outside the regions, so their
+            // entries need no record.
+            if !(from_outside && region == self.screen_region())
+                && !self.pairs.insert((region, entry_key, frame_key))
+            {
+                return;
+            }
+            let via = match self.entries.get(&(region, entry_key)) {
+                Some(&via) => via,
+                None => {
+                    let Some(via) = self.push(state, parent) else {
+                        return;
+                    };
+                    self.entries.insert((region, entry_key), via);
+                    // An entry taken as a region state met before (but for registers the
+                    // exploration does not track) still has its own moves.
+                    self.region_nodes.entry((region, key)).or_insert(via);
+                    self.explore_region(region, via, &context);
+                    via
+                }
+            };
+            (via, via)
         };
         let replays = self.replays_from(via);
         if !from_outside {
             self.recall.clear();
         }
-        let mut entry = (self.nodes[via].state == state).then_some(via);
+        let mut entry = (self.nodes[start].state == state).then_some(start);
         for &(exit, button, key, jump, entered) in replays.iter() {
             if self.bounded {
                 return;
@@ -2251,6 +2420,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
                     }
                 };
             let to = self.context(&next);
+            // The values the bits of the areas outside regions leave the region with,
+            // which a region with loose bits changes.
+            self.note_values(&next, &to);
             if self.area_keys.iter().any(|k| {
                 (0..GPRMS as usize)
                     .any(|g| (from.registers.gprms[g] ^ next.registers.gprms[g]) & k[g] != 0)
@@ -2286,7 +2458,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 to,
                 Parent::Replay {
                     entry,
-                    via,
+                    via: start,
                     exit,
                     button,
                     key,
@@ -2623,6 +2795,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
             }
         }
         if !self.bounded {
+            self.find_class_preds();
             self.find_summaries();
             self.check_entries();
             self.check_region_entries();
