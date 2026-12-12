@@ -59,6 +59,7 @@ mod variables;
 mod variants;
 mod water;
 
+pub use actions::end_screens;
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
 pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
 pub use error::Error;

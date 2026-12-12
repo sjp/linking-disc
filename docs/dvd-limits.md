@@ -580,7 +580,9 @@ synthetic disc with save codes, that is over four times the states. It reports:
 | `state_bound` | The exploration stopped at its bound, so states may be missing. |
 | `dead_read` | A key press read register bits the exploration was told no play from the scene reads (below). |
 
-Menus of scenes listed as end screens may have no way out.
+Menus of scenes listed as end screens may have no way out: the build lists Myst Island's
+two trapped endings (`ld_myst::end_screens`), whose one button shows the card again and
+which the remote's Title and Menu keys leave.
 
 #### Taking the state apart
 
@@ -807,7 +809,15 @@ game's state still takes 146 of the 192 bits), and 9,021 with the two losing car
 fireplace page put in its brother's book ends the game on, each a button that shows the
 card again (about 33 to 38 s to compile and check in a release build, 4.7 GB at the
 peak of the whole build; 8,116 menus not reached, the check again stopping at its
-bound; the game's state still takes 146 of the 192 bits). With the clock's
+bound; the game's state still takes 146 of the 192 bits). With the fireplace's rows
+and the observatory's parts each keeping a flag that it is at the answer, and the
+island's puzzles and the screens shown from them taken apart from its shared state, the
+build has 9,807 menus in 13 titlesets and the check still stops at its bound (about
+170 s to compile and check in a release build, 7.3 GB at the peak; 5,077 menus not
+reached, and play now reaches the trapped endings; the game's state takes 152 of the
+192 bits): the generator's close-ups take the most states, over 500,000 each, as the
+1,024 positions of its buttons are explored once for every value of the island's
+shared state met. With the clock's
 time held fixed and the bridge raised from the start, island scenes pass 120,000 states
 each and the check stops at a bound of 18 million states (7 GB) without finishing: the
 eighth marker switch, behind the bridge, doubles the group, and the gears, the stairs

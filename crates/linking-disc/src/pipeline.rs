@@ -34,7 +34,8 @@ use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{Layer, Line, Screen, composite, draw_lines, encode_still};
 use ld_mohawk::{Archive, decode_image};
 use ld_myst::{
-    Age, Game, ImageRef, NavGraph, Stack, Still, lower_game, lower_stack_with_state, start_card,
+    Age, Game, ImageRef, NavGraph, Stack, Still, end_screens, lower_game, lower_stack_with_state,
+    start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
@@ -361,6 +362,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let limits = options.authoring.limits();
     let check_options = ld_vm::Options {
         allow: [FindingKind::StateBound].into(),
+        end_screens: end_screens(),
         ..ld_vm::Options::default()
     };
     let pruned = compile_pruned(ir, &overrides, standard, &limits, &check_options)

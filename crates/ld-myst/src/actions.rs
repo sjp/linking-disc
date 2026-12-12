@@ -160,6 +160,15 @@ const BLUE_BOOK: u16 = 101;
 /// from there (a new game, or a save code).
 pub(crate) const TRAPPED_ENDINGS: [u16; 2] = [4739, 4741];
 
+/// The scenes of the trapped endings ([`TRAPPED_ENDINGS`]), whose menus have no button
+/// that leads on: the end of the game, left by the remote's Title and Menu keys.
+pub fn end_screens() -> BTreeSet<ld_ir::SceneId> {
+    TRAPPED_ENDINGS
+        .iter()
+        .map(|&card| ld_ir::SceneId(u32::from(card)))
+        .collect()
+}
+
 /// A book's bits: its five age pages from bit 0, the fireplace page and "complete".
 const AGE_PAGES: u16 = 5;
 const FIREPLACE_PAGE: u16 = 1 << 5;
