@@ -710,14 +710,6 @@ impl Report {
 /// produces from first play, up to `options.max_states` states, and does not tell
 /// states apart by the values of `options.untracked`.
 pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
-    check_areas(disc, options).0
-}
-
-/// [`check`], with the areas of `options.areas` that gave a [`Finding::DeadRead`]
-/// (bit `n` for the `n`th area): some of their entries, pressed again with another
-/// value of their bits, led to a state the exploration did not follow, or read dead
-/// bits.
-pub(crate) fn check_areas(disc: &CompiledDisc, options: &Options) -> (Report, u64) {
     let vm = Vm::new(disc);
     let stateless = disc.gprms_used.is_empty();
     let mut found = BTreeSet::new();
@@ -845,14 +837,13 @@ pub(crate) fn check_areas(disc: &CompiledDisc, options: &Options) -> (Report, u6
     let (allowed, findings) = found
         .into_iter()
         .partition(|f| options.allow.contains(&f.kind()));
-    let report = Report {
+    Report {
         start: explored.start.ok().map(|s| s.menu),
         paths,
         states: explored.nodes.len(),
         findings,
         allowed,
-    };
-    (report, explored.failed_areas)
+    }
 }
 
 /// What menu `at` shows, if another menu of its scene shows something else.
@@ -1043,8 +1034,6 @@ struct Explored {
     /// Whether the exploration explored menu by menu, so that paths need the arrow
     /// keys that select each button.
     by_menu: bool,
-    /// The areas that gave a [`Finding::DeadRead`], as bits.
-    failed_areas: u64,
     /// With the state taken apart by components, the path found to each menu shown.
     found: Option<BTreeMap<MenuRef, components::Found>>,
 }
@@ -1374,8 +1363,6 @@ struct Explorer<'a, 'o> {
     entries_to_check: Vec<(State, Key, u64)>,
     /// The same, for telling them apart.
     entries_checked: HashSet<(State, Key, u64)>,
-    /// The areas that gave a [`Finding::DeadRead`], as bits.
-    failed_areas: u64,
     /// The region each area lies in, for those within one.
     area_regions: Vec<Option<usize>>,
     /// The moves within a region to try again with each value of the bits of the
@@ -1513,7 +1500,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
             area_values,
             entries_to_check: Vec::new(),
             entries_checked: Default::default(),
-            failed_areas: 0,
             outside_area_bits: NO_BITS,
             area_regions,
             region_entries: Vec::new(),
@@ -1832,11 +1818,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
             if self.leads_to_known(from, key, areas) {
                 continue;
             }
-            // The areas whose values alone lead elsewhere, or else all of them.
-            let alone = (0..self.area_bits.len())
-                .filter(|&i| areas & 1 << i != 0 && !self.leads_to_known(from, key, 1 << i))
-                .fold(0, |failed, i| failed | 1 << i);
-            self.failed_areas |= if alone == 0 { areas } else { alone };
             let scene = self
                 .vm
                 .disc()
@@ -1886,18 +1867,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
             if self.region_keeps_within(state, key, areas, &context, from, reach, &mut known) {
                 continue;
             }
-            let holds = |i: usize| {
-                let areas = if i == usize::MAX { areas } else { 1 << i };
-                self.region_leads_within(state, key, areas, &context, from, reach)
-            };
-            if holds(usize::MAX) {
+            if self.region_leads_within(state, key, areas, &context, from, reach) {
                 continue;
             }
-            // The areas whose values alone lead elsewhere, or else all of them.
-            let alone = (0..self.area_bits.len())
-                .filter(|&i| areas & 1 << i != 0 && !holds(i))
-                .fold(0, |failed, i| failed | 1 << i);
-            self.failed_areas |= if alone == 0 { areas } else { alone };
             let scene = self
                 .vm
                 .disc()
@@ -2319,8 +2291,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 menu: state.menu,
                 scene,
             });
-            // Taken as the areas' doing, if it enters or depends on some.
-            self.failed_areas |= entered;
         }
         Some((next, to, taint, entered))
     }
@@ -2990,7 +2960,6 @@ impl<'a, 'o> Explorer<'a, 'o> {
             edges: self.edges,
             calls: self.calls,
             by_menu: self.options.by_menu,
-            failed_areas: self.failed_areas,
         };
         (explored, found)
     }

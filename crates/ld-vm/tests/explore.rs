@@ -26,8 +26,8 @@ use ld_ir::{
     Variant, VideoStandard,
 };
 use ld_vm::{
-    Finding, FindingKind, Options, Report, Vm, check, checkpoint_codes, compile_pruned,
-    component_options, exploration_options,
+    Finding, FindingKind, Look, Options, Pruned, Report, Vm, check, checkpoint_codes,
+    compile_pruned, component_options, exploration_options,
 };
 
 /// The island's switches, kept for the whole game but not in save codes.
@@ -304,6 +304,49 @@ fn by_components(
         assert!(parts.paths.iter().any(|p| p.menu == *m && p.unconfirmed));
     }
     (parts, extra)
+}
+
+/// The looks of the game's scenes a report has play reach, whatever menus the program
+/// made for them.
+fn game_looks(program: &CompiledDisc, report: &Report) -> BTreeSet<(SceneId, String)> {
+    report
+        .paths
+        .iter()
+        .filter(|p| !program.menu(p.menu).unwrap().scene.is_screen())
+        .map(|p| (p.scene, look_name(&p.look)))
+        .collect()
+}
+
+/// A look's still and buttons, written out.
+fn look_name(look: &Option<Look>) -> String {
+    format!("{look:?}")
+}
+
+/// Checks that `pruned` reaches every look of the game's scenes that `every` reaches
+/// in `program` (the disc compiled whole), and returns the looks it reaches besides,
+/// each of them unconfirmed.
+fn pruned_reaches_every_look(
+    pruned: &Pruned,
+    program: &CompiledDisc,
+    every: &Report,
+) -> BTreeSet<(SceneId, String)> {
+    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+    let reached = game_looks(&pruned.program, &pruned.report);
+    let wanted = game_looks(program, every);
+    let missing: Vec<_> = wanted.difference(&reached).collect();
+    assert!(missing.is_empty(), "not reached: {missing:?}");
+    let extra: BTreeSet<_> = reached.difference(&wanted).cloned().collect();
+    for (scene, look) in &extra {
+        assert!(
+            pruned
+                .report
+                .paths
+                .iter()
+                .any(|p| p.scene == *scene && look_name(&p.look) == *look && p.unconfirmed),
+            "{scene} {look:?}"
+        );
+    }
+    extra
 }
 
 #[test]
@@ -648,18 +691,10 @@ fn a_puzzle_play_cannot_set_back_is_found() {
         &Options::default(),
     )
     .unwrap();
-    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
-    let dial_looks = |program: &CompiledDisc, report: &Report| {
-        report
-            .paths
-            .iter()
-            .filter(|p| program.menu(p.menu).unwrap().scene == SceneId(300))
-            .count()
-    };
-    assert_eq!(
-        dial_looks(&pruned.program, &pruned.report),
-        dial_looks(&program, &every)
-    );
+    // The build keeps the dial's scene at the positions reached apart, unconfirmed.
+    let kept = pruned_reaches_every_look(&pruned, &program, &every);
+    assert!(!kept.is_empty());
+    assert!(kept.iter().all(|(scene, _)| *scene == SceneId(300)));
 }
 
 /// `disc` with a button in scene 102 to the scene beyond the first puzzle's door.
@@ -1313,8 +1348,10 @@ fn flags_changed_away_from_their_controls_summarise_nothing() {
         &full,
     )
     .unwrap();
-    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
-    assert_eq!(pruned.report.paths.len(), every.paths.len());
+    assert_eq!(
+        pruned_reaches_every_look(&pruned, &program, &every),
+        BTreeSet::new()
+    );
 }
 
 /// A counter of the island, kept for the whole game, which scene 101 reads with the

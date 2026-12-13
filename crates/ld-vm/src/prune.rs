@@ -1,6 +1,6 @@
-//! Compiling a disc with only the menus play reaches: the program is compiled, checked,
-//! and compiled again without the looks and scenes the exploration never showed, until
-//! it shows them all.
+//! Compiling a disc with only the menus play reaches: the program is compiled, checked
+//! by components, and compiled again without the looks and scenes the exploration never
+//! showed, until it shows them all.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use ld_compile::{
 };
 use ld_ir::{Condition, Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
-use crate::check::{Area, Component, Finding, FindingKind, Options, Region, Report, check_areas};
+use crate::check::{Area, Component, Finding, FindingKind, Options, Region, Report, check};
 use crate::machine::Bits;
 
 /// The most times a disc is compiled again without what the last check did not reach.
@@ -130,16 +130,6 @@ pub fn exploration_options(
     disc: &Disc,
     limits: &Limits,
     options: &Options,
-) -> Result<Options, CompileError> {
-    split_options(disc, limits, options, &[])
-}
-
-/// [`exploration_options`], without the areas of `failed`.
-fn split_options(
-    disc: &Disc,
-    limits: &Limits,
-    options: &Options,
-    failed: &[Area],
 ) -> Result<Options, CompileError> {
     let mut options = options.clone();
     options.by_menu = true;
@@ -316,7 +306,6 @@ fn split_options(
             && area.scenes.is_disjoint(&in_regions)
             && area.scenes.is_disjoint(&keeping)
             && (!with_shared || summarised || connected(&by_id, &area.scenes))
-            && !failed.contains(&area)
         {
             options.areas.push(area);
         }
@@ -376,7 +365,7 @@ fn split_options(
                 scenes,
                 keys: bits(&mut written.into_iter()),
             };
-            if area.scenes != *region && !failed.contains(&area) {
+            if area.scenes != *region {
                 options.areas.push(area);
             }
         }
@@ -969,19 +958,17 @@ fn groups(
 
 /// Compiles `disc` as [`ld_compile::compile`] does and checks the program with
 /// `options`, the codes of [`checkpoint_codes`] added to those it types and the state
-/// taken apart as [`exploration_options`] says, then compiles
-/// it again without what the check found no play reaches, until nothing is left out:
+/// taken apart by components as [`component_options`] says, then compiles it again
+/// without what the check found no play reaches, until nothing is left out:
 ///
 /// - the looks of a scene that no play shows, while other looks of it are shown
 ///   (`unused_menu`);
 /// - the scenes of the disc that no play reaches at all (`unreachable_menu`), with the
 ///   buttons that lead to them, other than the entry and the checkpoints.
 ///
-/// If the exploration finds a key press whose outcome depends on state taken apart
-/// (a `dead_read`) while it explores the disc's areas apart, it explores the disc
-/// again with the state of the areas that gave it kept whole (of every area, if no
-/// area gave it), which finds the same menus with more states; those areas are left
-/// out of later rounds too.
+/// The exploration by components stands for every state play reaches, and perhaps
+/// more: a menu it reaches is kept whether or not play is found that shows it, and
+/// those without are reported as allowed (`unconfirmed_menu`).
 ///
 /// The disc's own screens (the code and pages screens, the keypads and the loader)
 /// are kept whole, as their menus follow from codes and pages the exploration samples:
@@ -1005,29 +992,10 @@ pub fn compile_pruned(
     let mut first_menus = None;
     let mut menus_before = BTreeMap::new();
     let mut rounds = 0;
-    // The areas found not to hold, left out from then on.
-    let mut failed_areas: Vec<Area> = Vec::new();
     loop {
         rounds += 1;
         let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
-        let mut split = split_options(&disc, limits, &options, &failed_areas)?;
-        let (mut report, mut failed) = check_areas(&program, &split);
-        while !split.areas.is_empty()
-            && report
-                .findings
-                .iter()
-                .any(|f| f.kind() == FindingKind::DeadRead)
-        {
-            // An area play cannot set back from within: its state is explored with
-            // the rest. A finding no area gave takes them all back.
-            for (i, area) in split.areas.iter().enumerate() {
-                if failed == 0 || i < 64 && failed & 1 << i != 0 {
-                    failed_areas.push(area.clone());
-                }
-            }
-            split = split_options(&disc, limits, &options, &failed_areas)?;
-            (report, failed) = check_areas(&program, &split);
-        }
+        let mut report = check(&program, &component_options(&disc, limits, &options)?);
         // The bound counts whether or not `options` allows stopping at it.
         let bounded = report
             .findings
@@ -1035,8 +1003,8 @@ pub fn compile_pruned(
             .chain(&report.allowed)
             .any(|f| f.kind() == FindingKind::StateBound);
         let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
-        // Findings left as allowed: the screens' unused menus, and with a bound, every
-        // menu not reached.
+        // Findings left as allowed: the screens' unused menus, the menus reached with
+        // no play found, and with a bound, every menu not reached.
         let (allowed, findings): (Vec<Finding>, Vec<Finding>) =
             std::mem::take(&mut report.findings)
                 .into_iter()
