@@ -9,10 +9,11 @@
 //! within its own scenes is found. The disc's own screens shown in the age are explored
 //! once for what they read, not once for every state of the age. A panel whose check
 //! reads a flag kept beside each control keeps its controls apart, unless something
-//! else changes the flags. The island's walks, which read nothing, are explored once
-//! rather than once for every value of the island's shared state. A lever of the age
-//! whose bits a panel's control shares is the lever's own in its scenes, and the
-//! screens shown there are a way there and back.
+//! else changes the flags; taken apart by components, a close-up's buttons are pressed
+//! only with the values that show them. The island's walks, which read nothing, are
+//! explored once rather than once for every value of the island's shared state. A
+//! lever of the age whose bits a panel's control shares is the lever's own in its
+//! scenes, and the screens shown there are a way there and back.
 
 use std::collections::BTreeSet;
 
@@ -1125,14 +1126,10 @@ fn a_panel_checked_by_flags_keeps_its_controls_apart() {
             assert!(area.keys.iter().any(|&k| k != 0));
         }
         let every = check(&program, &full);
-        // Taken apart, a close-up's press reads its own control and the flags, and
-        // the other control is taken at the positions met with any flags: so the
-        // close-ups are also explored at looks that need a control at the answer
-        // with its flag clear, or past it with its flag set, which no play gives.
-        // No play is found for them, and they are reported as unconfirmed.
+        // Taken apart, each close-up's buttons are pressed only with the values that
+        // reach its look: no other look is reached.
         let (_, extra) = by_components(&disc, &limits, &program, &every);
-        assert!(!extra.is_empty());
-        assert!(scenes(&program, &extra).is_subset(&BTreeSet::from([SceneId(601), SceneId(602)])));
+        assert_eq!(extra, BTreeSet::new());
         let parts = check(&program, &split);
         assert!(every.passed(), "{:?}", every.findings);
         assert!(parts.passed(), "{:?}", parts.findings);
@@ -1158,6 +1155,33 @@ fn a_panel_checked_by_flags_keeps_its_controls_apart() {
     // Each position adds a state on its control's close-up, for each value of the
     // flags, with the age's page taken or not.
     assert!(many - few <= 2 * 2 * 4 * 4, "{few} then {many} states");
+}
+
+#[test]
+fn a_panel_button_is_pressed_only_with_the_values_that_show_it() {
+    // On a close-up of the checked panel, the button that sets the control's flag is
+    // shown only with the control one short of the answer. Were the close-up's
+    // presses made with every position its control takes anywhere, that button would
+    // be pressed with the control elsewhere and leave it past the answer with its
+    // flag set, and the close-up would be explored at looks no play gives. With the
+    // values kept for each state, the button is pressed only with the position that
+    // shows it.
+    let limits = Limits::NATIVE;
+    let disc = game_with_checked_panel(4);
+    let program = program(&disc, &limits);
+    let every = check(&program, &every_state(&disc));
+    assert!(every.passed(), "{:?}", every.findings);
+    let (parts, extra) = by_components(&disc, &limits, &program, &every);
+    assert_eq!(extra, BTreeSet::new());
+    let close_ups = |report: &Report| {
+        let (menus, _) = reached(report);
+        menus
+            .into_iter()
+            .filter(|&m| [SceneId(601), SceneId(602)].contains(&program.menu(m).unwrap().scene))
+            .collect::<BTreeSet<MenuRef>>()
+    };
+    assert_eq!(close_ups(&parts), close_ups(&every));
+    assert!(parts.paths.iter().all(|p| !p.unconfirmed));
 }
 
 #[test]
@@ -1194,14 +1218,10 @@ fn flags_changed_away_from_their_controls_summarise_nothing() {
         parts.findings
     );
     let every = check(&program, &full);
-    // Taken apart, a close-up's press reads its own control and the flags, and
-    // the other control is taken at the positions met with any flags: so the
-    // close-ups are also explored at looks that need a control at the answer
-    // with its flag clear, or past it with its flag set, which no play gives.
-    // No play is found for them, and they are reported as unconfirmed.
+    // Taken apart, each close-up's buttons are pressed only with the values that
+    // reach its look: no other look is reached.
     let (_, extra) = by_components(&disc, &limits, &program, &every);
-    assert!(!extra.is_empty());
-    assert!(scenes(&program, &extra).is_subset(&BTreeSet::from([SceneId(601), SceneId(602)])));
+    assert_eq!(extra, BTreeSet::new());
     let pruned = compile_pruned(
         &disc,
         &AdjacencyOverrides::default(),

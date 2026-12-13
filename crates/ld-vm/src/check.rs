@@ -432,18 +432,19 @@ pub struct Options {
 /// Register bits whose values the exploration keeps apart from the rest of the state:
 /// a variable, say, or a few that play changes together.
 ///
-/// States are told apart without the bits of any component. For each component, the
-/// exploration keeps every value its bits take in the states it follows, and a key
-/// press is made with every value kept of the components it reads, as the machine
-/// follows the bits it reads and the bits it makes its result from: a press that
-/// reads none is made once, and one that reads a component again with each new value
-/// it takes. A press that changes a component in place makes the change to every
-/// value kept. So each component is explored once for every value it takes, rather
-/// than once for every value of every other: the states followed stand for every
-/// combination of the values kept, which takes in every state play reaches. A
-/// combination no play gives can only add states, and the menus they show are kept
-/// although no play may show them; the paths are confirmed on the machine (see
-/// [`check`]).
+/// States are told apart without the bits of any component. For each state followed
+/// and each component its menu keeps, the exploration keeps the values its bits take
+/// there, and a key press is made with every value kept there of the components it
+/// reads, as the machine follows the bits it reads and the bits it makes its result
+/// from: a press that reads none is made once, and one that reads a component again
+/// with each new value that reaches its state. The values flow along the presses: a
+/// press passes on to the state it leads to the values that hold the bits it read as
+/// its own did, changed as it changed its own in place. So each component is explored
+/// once for every value that reaches a state, rather than once for every value of
+/// every other: the states followed stand for every combination of the values kept
+/// there, which takes in every state play reaches. A combination no play gives can
+/// only add states, and the menus they show are kept although no play may show them;
+/// the paths are confirmed on the machine (see [`check`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Component {
     /// The bits.

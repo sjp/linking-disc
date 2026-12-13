@@ -76,6 +76,74 @@ impl Transform {
     }
 }
 
+/// The values of a component that reach a node, as indices into the component's
+/// values: in the order met, and as a set.
+#[derive(Default)]
+struct Reach {
+    list: Vec<u32>,
+    set: Vec<u64>,
+}
+
+impl Reach {
+    /// Adds value `i`; false if it was there.
+    fn insert(&mut self, i: u32) -> bool {
+        let word = i as usize / 64;
+        if self.set.len() <= word {
+            self.set.resize(word + 1, 0);
+        }
+        let bit = 1 << (i % 64);
+        if self.set[word] & bit != 0 {
+            return false;
+        }
+        self.set[word] |= bit;
+        self.list.push(i);
+        true
+    }
+}
+
+/// How a run of a key press passes the values of a component on: those of the node it
+/// was made in that its transform applies to (those holding the bits the run read as
+/// it held them), changed by the transform, reach node `to`.
+#[derive(Clone, Copy)]
+struct Flow {
+    to: u32,
+    /// The transform's index among those met.
+    transform: u32,
+    /// How the values it changes were made, as an index among those kept, if it
+    /// changes some.
+    made: u32,
+}
+
+/// No index.
+const NONE: u32 = u32::MAX;
+
+/// What the exploration keeps for each node: the components its menu keeps, in
+/// order, and for each of them the values that reach the node, the ways runs from it
+/// pass them on, and the key presses from it whose runs read the component.
+struct At {
+    kept: Kept,
+    reach: Vec<Reach>,
+    flows: Vec<Vec<Flow>>,
+    deps: Vec<Vec<Move>>,
+}
+
+impl At {
+    fn new(kept: Kept) -> At {
+        let n = kept.len();
+        At {
+            kept,
+            reach: (0..n).map(|_| Reach::default()).collect(),
+            flows: (0..n).map(|_| Vec::new()).collect(),
+            deps: vec![Vec::new(); n],
+        }
+    }
+
+    /// The place of component `c` among those kept.
+    fn slot(&self, c: usize) -> Option<usize> {
+        self.kept.binary_search(&c).ok()
+    }
+}
+
 /// A move from one node to another, as some run of a key press made it.
 #[derive(Clone, Debug)]
 pub(super) struct Edge {
@@ -115,12 +183,14 @@ const MOST_NEEDS: usize = 4;
 )]
 struct Read {
     mask: Bits,
-    /// The values of the bits `taken` among the first `upto` values of the component.
+    /// The values of the bits `taken` among the first `upto` values of the component
+    /// that reach the press's node.
     made_for: HashSet<Bits>,
     taken: Bits,
     upto: u32,
-    /// The values from which the press is still to be made again: those before were
-    /// pressed, alike to one pressed, or met when its runs first read the component.
+    /// The place among the values that reach the press's node from which the press is
+    /// still to be made again: those before were pressed, alike to one pressed, or
+    /// had reached the node when its runs first read the component.
     next: u32,
     /// Whether it is in the queue of presses to make again.
     queued: bool,
@@ -140,11 +210,21 @@ pub(super) struct Components {
     of_scene: HashMap<SceneId, Kept>,
     /// The components kept everywhere.
     everywhere: Kept,
+    /// The values each component takes anywhere, for the witness search.
     values: Vec<Values>,
+    /// The changes in place key presses make to each component, for the witness
+    /// search.
     transforms: Vec<Vec<(Transform, Made)>>,
     known_transforms: HashSet<(usize, Transform)>,
-    /// The key presses whose runs read each component.
-    deps: Vec<Vec<Move>>,
+    /// What each node keeps.
+    at: Vec<At>,
+    /// The transforms of the flows, and their indices.
+    flow_transforms: Vec<Transform>,
+    transform_index: HashMap<Transform, u32>,
+    /// How the values that flows change were made.
+    flow_made: Vec<Made>,
+    /// The flows known: from a node, of a component, by a transform, to a node.
+    known_flows: HashSet<(u32, u32, u32, u32)>,
     /// For each component and key press whose runs read it, the bits of it they read,
     /// and the values of it the press was made for: their bits read, and how many of
     /// the first values they are.
@@ -212,7 +292,11 @@ impl Components {
             values: (0..n).map(|_| Values::default()).collect(),
             transforms: vec![Vec::new(); n],
             known_transforms: HashSet::default(),
-            deps: vec![Vec::new(); n],
+            at: Vec::new(),
+            flow_transforms: Vec::new(),
+            transform_index: HashMap::default(),
+            flow_made: Vec::new(),
+            known_flows: HashSet::default(),
             read_by: HashMap::default(),
             dirty: VecDeque::new(),
             node_of: HashMap::default(),
@@ -261,21 +345,31 @@ impl Explorer<'_, '_> {
         }
     }
 
+    /// Adds a node for `state`, told apart by `key` and reached as `parent` says, and
+    /// queues it; none at the bound.
+    fn add_node(&mut self, state: State, key: State, parent: Parent) -> Option<usize> {
+        let kept = self.kept(&state);
+        let n = self.push(state, parent)?;
+        let parts = self.parts();
+        parts.node_of.insert(key, n);
+        parts.edges.push(Vec::new());
+        parts.at.push(At::new(kept));
+        self.queue.push_back(n);
+        Some(n)
+    }
+
     /// Explores from first play by components, until nothing is left to do or the
     /// bound is reached.
     pub(super) fn explore_components(&mut self, first: State) {
         let context = self.context(&first);
         let key = self.key(first, &context);
-        let Some(n) = self.push(first, Parent::Start) else {
+        let Some(n) = self.add_node(first, key, Parent::Start) else {
             return;
         };
-        let parts = self.parts();
-        parts.node_of.insert(key, n);
-        parts.edges.push(Vec::new());
-        self.queue.push_back(n);
         for c in self.kept(&first).iter().copied() {
             let value = and(&first.registers.gprms, &self.parts_ref().bits[c]);
-            self.note_value(c, value, None);
+            let i = self.note_value(c, value, || None);
+            self.reach(n, c, i);
         }
         while !self.bounded {
             if let Some(n) = self.queue.pop_front() {
@@ -295,31 +389,39 @@ impl Explorer<'_, '_> {
             if let Some(read) = parts.read_by.get_mut(&(c, at)) {
                 read.queued = false;
             }
+            let Some(slot) = parts.at[at.0].slot(c) else {
+                continue;
+            };
             // Each new value in turn; those met meanwhile too.
             while !self.bounded {
                 let parts = self.parts();
-                let count = parts.values[c].list.len() as u32;
+                let reach = &parts.at[at.0].reach[slot];
+                let count = reach.list.len() as u32;
                 let Some(read) = parts.read_by.get_mut(&(c, at)) else {
                     break;
                 };
                 if read.next >= count {
                     break;
                 }
-                let value = read.next;
+                let k = read.next;
                 read.next += 1;
-                if !self.read_alike(at, c, value) {
+                let value = reach.list[k as usize];
+                if !self.read_alike(at, c, slot, k) {
                     self.expand(at, Some((c, value)));
                 }
             }
         }
     }
 
-    /// Whether the key press `at` was made for a value of component `c` alike in every
-    /// bit of it that its runs read to its `i`th value: the press's runs with the new
-    /// value would go as theirs do. Every value before it was made or was alike to one
-    /// made, as the values to make it for again are taken in order.
-    fn read_alike(&mut self, at: Move, c: usize, i: u32) -> bool {
+    /// Whether the key press `at` was made for a value of component `c` (kept in slot
+    /// `slot` of its node) alike in every bit of it that its runs read to the `k`th
+    /// value that reaches its node: the press's runs with the new value would go as
+    /// theirs do, and the flows of those runs pass it on. Every value before it was
+    /// made or was alike to one made, as the values to make it for again are taken in
+    /// order.
+    fn read_alike(&mut self, at: Move, c: usize, slot: usize, k: u32) -> bool {
         let parts = self.parts();
+        let list = &parts.at[at.0].reach[slot].list;
         let values = &parts.values[c].list;
         let Some(read) = parts.read_by.get_mut(&(c, at)) else {
             return false;
@@ -330,23 +432,25 @@ impl Explorer<'_, '_> {
             read.upto = 0;
             read.taken = read.mask;
         }
-        for v in &values[read.upto as usize..i as usize] {
-            read.made_for.insert(and(v, &read.mask));
+        for &v in &list[read.upto as usize..k as usize] {
+            read.made_for.insert(and(&values[v as usize], &read.mask));
         }
-        read.upto = read.upto.max(i);
-        !read.made_for.insert(and(&values[i as usize], &read.mask))
+        read.upto = read.upto.max(k);
+        !read
+            .made_for
+            .insert(and(&values[list[k as usize] as usize], &read.mask))
     }
 
-    /// Makes the key press `at` with every value of the components its runs read that
-    /// the exploration keeps (with component `pinned.0` given its `pinned.1`th value
-    /// alone, if given), and follows the states it leads to.
+    /// Makes the key press `at` with every value that reaches its node of the
+    /// components its runs read (with component `pinned.0` given its `pinned.1`th
+    /// value alone, if given), and follows the states it leads to.
     fn expand(&mut self, at: Move, pinned: Option<(usize, u32)>) {
         let (n, button, _) = at;
         let base = State {
             button,
             ..self.nodes[n].state
         };
-        let from = self.kept(&base);
+        let from = Rc::clone(&self.parts_ref().at[n].kept);
         let assign: Vec<Given> = pinned
             .map(|(c, i)| {
                 let parts = self.parts_ref();
@@ -360,8 +464,9 @@ impl Explorer<'_, '_> {
 
     /// Runs the key press `at` from `base` with the components of `assign` given their
     /// values (or takes `run`, made so), then, for the first component whose bits it
-    /// reads beyond those its value was chosen by, again with each value kept that
-    /// differs in them; once every bit read is chosen, follows the state it leads to.
+    /// reads beyond those its value was chosen by, again with each value that reaches
+    /// the node and differs in them; once every bit read is chosen, follows the state
+    /// it leads to.
     #[allow(
         clippy::disallowed_types,
         reason = "the set is only looked up, never iterated"
@@ -395,7 +500,7 @@ impl Explorer<'_, '_> {
         // Within the disc's own screens the values first met stand for the others, as
         // the save code's registers do: their menus are kept whole.
         if self.scene_of(&base).is_screen() && self.scene_of(&run.next).is_screen() {
-            self.follow_run(at, from, &[], run);
+            self.follow_run(at, from, run, false);
             return;
         }
         let mut wanted = None;
@@ -405,40 +510,46 @@ impl Explorer<'_, '_> {
                 continue;
             }
             let parts = self.parts();
+            let node = &mut parts.at[at.0];
+            let slot = node
+                .slot(c)
+                .expect("a node keeps the components it is pressed with");
             match parts.read_by.entry((c, at)) {
                 Entry::Occupied(mut e) => {
                     let r = e.get_mut();
                     r.mask = or(&r.mask, &read);
                 }
                 Entry::Vacant(e) => {
-                    // The values met so far are taken below.
+                    // The values that reach the node so far are taken below.
                     e.insert(Read {
                         mask: read,
                         made_for: HashSet::default(),
                         taken: NO_BITS,
                         upto: 0,
-                        next: parts.values[c].list.len() as u32,
+                        next: node.reach[slot].list.len() as u32,
                         queued: false,
                     });
-                    parts.deps[c].push(at);
+                    node.deps[slot].push(at);
                 }
             }
             let given = assign.iter().find(|g| g.0 == c);
             let chosen = given.map_or(NO_BITS, |g| g.1);
             if wanted.is_none() && without(&read, &chosen) != NO_BITS {
-                wanted = Some((c, or(&read, &chosen), given.copied()));
+                wanted = Some((c, slot, or(&read, &chosen), given.copied()));
             }
         }
-        let Some((c, mask, given)) = wanted else {
-            self.follow_run(at, from, &assign, run);
+        let Some((c, slot, mask, given)) = wanted else {
+            self.follow_run(at, from, run, true);
             return;
         };
-        // The values of the component that differ in the bits read, the run's own
-        // first, so that it is not made again.
+        // The values of the component that reach the node and differ in the bits
+        // read, the run's own first, so that it is not made again.
         let own = and(&run.input.registers.gprms, &self.parts_ref().bits[c]);
         let mut choices = vec![own];
         let mut seen = BTreeSet::from([and(&own, &mask)]);
-        for v in &self.parts_ref().values[c].list {
+        let parts = self.parts_ref();
+        for &i in &parts.at[at.0].reach[slot].list {
+            let v = &parts.values[c].list[i as usize];
             if let Some((_, m, value)) = given
                 && and(v, &m) != and(&value, &m)
             {
@@ -519,9 +630,12 @@ impl Explorer<'_, '_> {
         })
     }
 
-    /// Notes what `run`, made with the components of `assign` given their values, does
-    /// to the components, and follows the state it leads to.
-    fn follow_run(&mut self, at: Move, from: &Kept, assign: &[Given], run: Run) {
+    /// Notes what `run` does to the components, and follows the state it leads to: the values of the node
+    /// it was made in that hold the bits it read of a component as its own did (all of
+    /// them, unless `guarded`) are passed on to the node it leads to, changed as it
+    /// changed its own in place; a value it leaves in a component otherwise is given
+    /// to that node alone.
+    fn follow_run(&mut self, at: Move, from: &Kept, run: Run, guarded: bool) {
         let (n, button, key) = at;
         let Run {
             next,
@@ -553,7 +667,23 @@ impl Explorer<'_, '_> {
             needs: Rc::clone(&needs),
             from: None,
         };
-        let after = self.kept(&next);
+        let to = self.context(&next);
+        let key_of = self.key(next, &to);
+        let target = match self.parts_ref().node_of.get(&key_of) {
+            Some(&m) => m,
+            None => {
+                let parent = Parent::Press {
+                    from: n,
+                    button,
+                    key,
+                };
+                let Some(m) = self.add_node(next, key_of, parent) else {
+                    return;
+                };
+                m
+            }
+        };
+        let after = Rc::clone(&self.parts_ref().at[target].kept);
         for &c in after.iter() {
             let bits = self.parts_ref().bits[c];
             let value = and(&next.registers.gprms, &bits);
@@ -565,19 +695,14 @@ impl Explorer<'_, '_> {
                     keep[g] = k & bits[g];
                     flip[g] = f & bits[g];
                 }
-                if keep == bits && flip == NO_BITS {
-                    // Kept as it was: no new value.
-                    continue;
-                }
                 if keep != NO_BITS {
-                    // Changed in place: the change is made to every value kept that
-                    // the run's own value stands for.
-                    let (guard_mask, guard) = assign
+                    // Kept, or changed in place: every value of the node that the
+                    // run's own value stands for is passed on, changed the same way.
+                    let (guard_mask, guard) = needs
                         .iter()
                         .find(|g| g.0 == c)
-                        .map_or((NO_BITS, NO_BITS), |&(_, mask, value)| {
-                            (mask, and(&value, &mask))
-                        });
+                        .filter(|_| guarded)
+                        .map_or((NO_BITS, NO_BITS), |&(_, mask, value)| (mask, value));
                     let constant = without(&value, &keep);
                     let constant = without(&constant, &flip);
                     let transform = Transform {
@@ -587,34 +712,16 @@ impl Explorer<'_, '_> {
                         flip,
                         constant,
                     };
-                    self.note_transform(c, transform, made.clone());
+                    if keep != bits || flip != NO_BITS {
+                        self.note_transform(c, transform, &made);
+                    }
+                    self.add_flow(n, c, transform, target, &made);
                     continue;
                 }
             }
-            self.note_value(c, value, Some(made.clone()));
+            let i = self.note_value(c, value, || Some(made.clone()));
+            self.reach(target, c, i);
         }
-        let to = self.context(&next);
-        let key_of = self.key(next, &to);
-        let target = match self.parts_ref().node_of.get(&key_of) {
-            Some(&m) => m,
-            None => {
-                let Some(m) = self.push(
-                    next,
-                    Parent::Press {
-                        from: n,
-                        button,
-                        key,
-                    },
-                ) else {
-                    return;
-                };
-                let parts = self.parts();
-                parts.node_of.insert(key_of, m);
-                parts.edges.push(Vec::new());
-                self.queue.push_back(m);
-                m
-            }
-        };
         let parts = self.parts();
         let count = parts
             .known_edges
@@ -635,31 +742,123 @@ impl Explorer<'_, '_> {
         }
     }
 
-    /// Notes that component `c` takes the value `value`, made as `made` says: every
-    /// change in place met so far is made to it, and the key presses whose runs read
-    /// the component are made again with it.
-    fn note_value(&mut self, c: usize, value: Bits, made: Option<Made>) {
-        let mut work = vec![(c, value, made)];
-        while let Some((c, value, made)) = work.pop() {
-            let parts = self.parts();
-            let values = &mut parts.values[c];
-            if values.index.contains_key(&value) {
-                continue;
-            }
-            let i = values.list.len() as u32;
-            values.list.push(value);
-            values.index.insert(value, i);
-            values.made.push(made);
-            for (t, tmade) in &parts.transforms[c] {
-                if t.applies(&value) {
+    /// The index of `value` among the values component `c` takes anywhere, noted with
+    /// how `made` says it was made if it is new.
+    fn note_value(&mut self, c: usize, value: Bits, made: impl FnOnce() -> Option<Made>) -> u32 {
+        let values = &mut self.parts().values[c];
+        if let Some(&i) = values.index.get(&value) {
+            return i;
+        }
+        let i = values.list.len() as u32;
+        values.list.push(value);
+        values.index.insert(value, i);
+        values.made.push(made());
+        i
+    }
+
+    /// Notes a change key presses make to component `c` in place, made as `made`
+    /// says, for the witness search.
+    fn note_transform(&mut self, c: usize, t: Transform, made: &Made) {
+        let parts = self.parts();
+        if parts.known_transforms.insert((c, t)) {
+            parts.transforms[c].push((t, made.clone()));
+        }
+    }
+
+    /// Notes that the values of component `c` at node `n` that `t` applies to reach
+    /// node `to`, changed by `t`, by a run made as `made` says: those that reach `n`
+    /// now and those that reach it later.
+    fn add_flow(&mut self, n: usize, c: usize, t: Transform, to: usize, made: &Made) {
+        let parts = self.parts();
+        let next = parts.flow_transforms.len() as u32;
+        let id = *parts.transform_index.entry(t).or_insert(next);
+        if id == next {
+            parts.flow_transforms.push(t);
+        }
+        if !parts
+            .known_flows
+            .insert((n as u32, c as u32, id, to as u32))
+        {
+            return;
+        }
+        let bits = parts.bits[c];
+        let changes = t.keep != bits || t.flip != NO_BITS || t.constant != NO_BITS;
+        let made_index = if changes {
+            parts.flow_made.push(made.clone());
+            parts.flow_made.len() as u32 - 1
+        } else {
+            NONE
+        };
+        let node = &mut parts.at[n];
+        let slot = node
+            .slot(c)
+            .expect("a node keeps the components it is pressed with");
+        node.flows[slot].push(Flow {
+            to: to as u32,
+            transform: id,
+            made: made_index,
+        });
+        let present: Vec<u32> = node.reach[slot].list.clone();
+        for i in present {
+            self.pass(
+                c,
+                i,
+                Flow {
+                    to: to as u32,
+                    transform: id,
+                    made: made_index,
+                },
+                &mut None,
+            );
+        }
+    }
+
+    /// Passes the `i`th value of component `c` on by `flow`, if its transform applies:
+    /// to `work` if given, else to the node it leads to at once.
+    fn pass(&mut self, c: usize, i: u32, flow: Flow, work: &mut Option<&mut Vec<(usize, u32)>>) {
+        let parts = self.parts_ref();
+        let t = parts.flow_transforms[flow.transform as usize];
+        let value = parts.values[c].list[i as usize];
+        if !t.applies(&value) {
+            return;
+        }
+        let v = t.apply(&value);
+        let parts = self.parts_ref();
+        let j = if v == value {
+            i
+        } else {
+            match parts.values[c].index.get(&v) {
+                Some(&j) => j,
+                None => {
                     let made = Made {
                         from: Some(i),
-                        ..tmade.clone()
+                        ..parts.flow_made[flow.made as usize].clone()
                     };
-                    work.push((c, t.apply(&value), Some(made)));
+                    self.note_value(c, v, || Some(made))
                 }
             }
-            for &at in &parts.deps[c] {
+        };
+        match work {
+            Some(work) => work.push((flow.to as usize, j)),
+            None => self.reach(flow.to as usize, c, j),
+        }
+    }
+
+    /// Notes that the `i`th value of component `c` reaches node `n`: the flows from
+    /// `n` pass it on, and the key presses from `n` whose runs read the component are
+    /// made again with it.
+    fn reach(&mut self, n: usize, c: usize, i: u32) {
+        let mut work = vec![(n, i)];
+        while let Some((n, i)) = work.pop() {
+            let parts = self.parts();
+            let node = &mut parts.at[n];
+            let Some(slot) = node.slot(c) else {
+                continue;
+            };
+            if !node.reach[slot].insert(i) {
+                continue;
+            }
+            for &at in &node.deps[slot] {
                 if let Some(read) = parts.read_by.get_mut(&(c, at))
                     && !read.queued
                 {
@@ -667,38 +866,27 @@ impl Explorer<'_, '_> {
                     parts.dirty.push_back((c, at));
                 }
             }
-        }
-    }
-
-    /// Notes a change key presses make to component `c` in place, made as `made` says:
-    /// it is made to every value the component takes.
-    fn note_transform(&mut self, c: usize, t: Transform, made: Made) {
-        let parts = self.parts();
-        if !parts.known_transforms.insert((c, t)) {
-            return;
-        }
-        parts.transforms[c].push((t, made.clone()));
-        let changed: Vec<(u32, Bits)> = parts.values[c]
-            .list
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| t.applies(v))
-            .map(|(i, v)| (i as u32, t.apply(v)))
-            .collect();
-        for (i, v) in changed {
-            let made = Made {
-                from: Some(i),
-                ..made.clone()
-            };
-            self.note_value(c, v, Some(made));
+            for k in 0..parts.at[n].flows[slot].len() {
+                let flow = self.parts_ref().at[n].flows[slot][k];
+                self.pass(c, i, flow, &mut Some(&mut work));
+            }
         }
     }
 
     /// Takes the moves and what each node needed, for the paths.
     pub(super) fn take_graph(&mut self) -> Graph {
         let menus = self.nodes.iter().map(|n| n.state.menu).collect();
-        let kept = self.nodes.iter().map(|n| self.kept(&n.state)).collect();
         let parts = self.parts();
+        let kept = parts.at.iter().map(|a| Rc::clone(&a.kept)).collect();
+        // What only the exploration needs is let go before the witness search.
+        parts.at = Vec::new();
+        parts.read_by.clear();
+        parts.read_by.shrink_to_fit();
+        parts.known_flows.clear();
+        parts.known_flows.shrink_to_fit();
+        parts.transform_index.clear();
+        parts.flow_transforms = Vec::new();
+        parts.flow_made = Vec::new();
         let made_from = parts
             .values
             .iter()
