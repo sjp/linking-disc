@@ -513,6 +513,13 @@ pub fn component_options(
 pub const MOST_JOINT_VALUES: u64 = 4096;
 
 /// The components of `disc`'s state, as [`component_options`] says.
+///
+/// A variable whose values are a power of two may hold fields side by side (a flag
+/// for each of a panel's controls, a digit for each dial): its *pieces* are the bits
+/// that the buttons' steps and flips change together. Pieces rather than whole
+/// variables are merged, so that each control may be one component with its own
+/// flag; merges are made from the fewest values together up, while the bound allows.
+/// The pieces of a variable merged with no other variable are one component again.
 fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
     let index: BTreeMap<VariableId, usize> = disc
         .variables
@@ -520,15 +527,99 @@ fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
         .enumerate()
         .map(|(i, v)| (v.id, i))
         .collect();
-    let mut parent: Vec<usize> = (0..disc.variables.len()).collect();
-    let mut values: Vec<u64> = disc.variables.iter().map(|v| u64::from(v.values)).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
+    let effects = || {
+        disc.scenes.iter().flat_map(|s| {
+            s.buttons
+                .iter()
+                .flat_map(|b| &b.action.effects)
+                .chain(&s.on_enter)
+        })
+    };
+    // The bits each variable's flips flip, one at a time.
+    let mut flipped: Vec<u16> = vec![0; disc.variables.len()];
+    for e in effects() {
+        if let ld_ir::Effect::FlipBits { variable, mask } = *e
+            && let Some(&i) = index.get(&variable)
+            && mask.is_power_of_two()
+        {
+            flipped[i] |= mask;
         }
-        i
     }
+    // The bits of a variable's value that an effect may change: those of a flip, the
+    // bit a step of a bit's value sets or clears where that bit is also flipped (a
+    // flag known to be clear or set), else the bits from a step's lowest up (with the
+    // carry), or every bit.
+    let changes = |e: &ld_ir::Effect, i: usize| -> u16 {
+        let values = disc.variables[i].values;
+        let all = u16::MAX >> (values.max(2) - 1).leading_zeros();
+        if !values.is_power_of_two() {
+            return all;
+        }
+        match *e {
+            ld_ir::Effect::FlipBits { mask, .. } => mask & all,
+            ld_ir::Effect::Add { amount, .. } | ld_ir::Effect::Subtract { amount, .. }
+                if amount.is_power_of_two() && flipped[i] & amount != 0 =>
+            {
+                amount
+            }
+            ld_ir::Effect::Add { amount, .. } | ld_ir::Effect::Subtract { amount, .. } => {
+                all & !((1u16 << amount.trailing_zeros()) - 1)
+            }
+            ld_ir::Effect::Set { .. } | ld_ir::Effect::Toggle { .. } => all,
+        }
+    };
+    // The pieces of each variable: its bits, joined where one change spans several.
+    let mut pieces: Vec<Vec<u16>> = disc
+        .variables
+        .iter()
+        .map(|v| {
+            let all = u16::MAX >> (v.values.max(2) - 1).leading_zeros();
+            if !v.values.is_power_of_two() {
+                return vec![all];
+            }
+            (0..16)
+                .map(|b| 1u16 << b)
+                .filter(|b| all & b != 0)
+                .collect()
+        })
+        .collect();
+    for e in effects() {
+        let Some(&i) = index.get(&e.variable()) else {
+            continue;
+        };
+        if matches!(e, ld_ir::Effect::Set { .. }) {
+            continue;
+        }
+        let mask = changes(e, i);
+        let (joined, rest): (Vec<u16>, Vec<u16>) = pieces[i].iter().partition(|&&p| p & mask != 0);
+        if joined.len() > 1 {
+            pieces[i] = rest;
+            pieces[i].push(joined.iter().fold(0, |a, b| a | b));
+        }
+    }
+    // Every piece, numbered: its variable and bits.
+    let all: Vec<(usize, u16)> = pieces
+        .iter()
+        .enumerate()
+        .flat_map(|(i, list)| list.iter().map(move |&p| (i, p)))
+        .collect();
+    let piece_of = |i: usize, bits: u16| -> Vec<usize> {
+        all.iter()
+            .enumerate()
+            .filter(|(_, (v, p))| *v == i && p & bits != 0)
+            .map(|(k, _)| k)
+            .collect()
+    };
+    let values_of = |k: usize| -> u64 {
+        let (i, p) = all[k];
+        if pieces[i].len() == 1 {
+            u64::from(disc.variables[i].values)
+        } else {
+            1 << p.count_ones()
+        }
+    };
+    // The pieces each button changes together, other than each to a constant.
+    let mut pairs: Vec<(u64, usize, usize)> = Vec::new();
     for scene in &disc.scenes {
         for b in &scene.buttons {
             let effects = &b.action.effects;
@@ -540,29 +631,68 @@ fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
             }
             let changed: Vec<usize> = effects
                 .iter()
-                .filter_map(|e| index.get(&e.variable()).copied())
+                .filter_map(|e| {
+                    let &i = index.get(&e.variable())?;
+                    let bits = match e {
+                        ld_ir::Effect::Set { .. } => u16::MAX,
+                        e => changes(e, i),
+                    };
+                    Some(piece_of(i, bits))
+                })
+                .flatten()
                 .collect();
-            for (k, &i) in changed.iter().enumerate() {
-                for &j in &changed[..k] {
-                    let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                    if a != b
-                        && disc.variables[i].life == disc.variables[j].life
-                        && values[a] * values[b] <= MOST_JOINT_VALUES
-                    {
-                        let (low, high) = (a.min(b), a.max(b));
-                        parent[high] = low;
-                        values[low] *= values[high];
+            for (n, &a) in changed.iter().enumerate() {
+                for &b in &changed[..n] {
+                    if a != b && disc.variables[all[a].0].life == disc.variables[all[b].0].life {
+                        pairs.push((values_of(a) * values_of(b), a.min(b), a.max(b)));
                     }
                 }
             }
         }
     }
+    pairs.sort_unstable();
+    pairs.dedup();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut parent: Vec<usize> = (0..all.len()).collect();
+    let mut values: Vec<u64> = (0..all.len()).map(values_of).collect();
+    let merge = |parent: &mut [usize], values: &mut [u64], a: usize, b: usize, bound: bool| {
+        let (a, b) = (root(parent, a), root(parent, b));
+        if a != b && (!bound || values[a] * values[b] <= MOST_JOINT_VALUES) {
+            let (low, high) = (a.min(b), a.max(b));
+            parent[high] = low;
+            values[low] *= values[high];
+        }
+    };
+    for &(_, a, b) in &pairs {
+        merge(&mut parent, &mut values, a, b, true);
+    }
+    // The pieces of a variable merged with no other's are one again.
+    let mut alone: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for k in 0..all.len() {
+        let r = root(&mut parent, k);
+        let only = (0..all.len()).all(|j| root(&mut parent, j) != r || all[j].0 == all[k].0);
+        if only {
+            alone.entry(all[k].0).or_default().push(k);
+        }
+    }
+    for list in alone.values() {
+        for &k in &list[1..] {
+            merge(&mut parent, &mut values, list[0], k, false);
+        }
+    }
     let mut groups: BTreeMap<usize, Component> = BTreeMap::new();
-    for (i, v) in disc.variables.iter().enumerate() {
+    for (k, &(i, piece)) in all.iter().enumerate() {
+        let v = &disc.variables[i];
         let Some(f) = allocation.field(v.id) else {
             continue;
         };
-        let r = root(&mut parent, i);
+        let r = root(&mut parent, k);
         let c = groups.entry(r).or_insert_with(|| Component {
             bits: [0; GPRMS as usize],
             scenes: match &v.life {
@@ -570,7 +700,7 @@ fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
                 Life::Game | Life::Progress => None,
             },
         });
-        c.bits[usize::from(f.gprm)] |= f.mask();
+        c.bits[usize::from(f.gprm)] |= (piece << f.offset) & f.mask();
     }
     groups.into_values().collect()
 }

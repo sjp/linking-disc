@@ -10,10 +10,11 @@
 //! once for what they read, not once for every state of the age. A panel whose check
 //! reads a flag kept beside each control keeps its controls apart, unless something
 //! else changes the flags; taken apart by components, a close-up's buttons are pressed
-//! only with the values that show them. The island's walks, which read nothing, are
-//! explored once rather than once for every value of the island's shared state. A
-//! lever of the age whose bits a panel's control shares is the lever's own in its
-//! scenes, and the screens shown there are a way there and back.
+//! only with the values that show them, and a flag its control's buttons flip is taken
+//! with the control. The island's walks, which read nothing, are explored once rather
+//! than once for every value of the island's shared state. A lever of the age whose
+//! bits a panel's control shares is the lever's own in its scenes, and the screens
+//! shown there are a way there and back.
 
 use std::collections::BTreeSet;
 
@@ -1182,6 +1183,87 @@ fn a_panel_button_is_pressed_only_with_the_values_that_show_it() {
     };
     assert_eq!(close_ups(&parts), close_ups(&every));
     assert!(parts.paths.iter().all(|p| !p.unconfirmed));
+}
+
+/// [`game_with_checked_panel`] where each close-up's button flips its control's bit
+/// of [`AT_ANSWER`] as the control reaches or leaves the answer, rather than adding
+/// or subtracting it.
+fn game_with_flipped_panel(values: u16) -> Disc {
+    let mut disc = game_with_checked_panel(values);
+    for scene in disc
+        .scenes
+        .iter_mut()
+        .filter(|s| [601, 602].contains(&s.id.0))
+    {
+        for effect in scene.buttons.iter_mut().flat_map(|b| &mut b.action.effects) {
+            if let Effect::Add {
+                variable: AT_ANSWER,
+                amount,
+                ..
+            }
+            | Effect::Subtract {
+                variable: AT_ANSWER,
+                amount,
+                ..
+            } = *effect
+            {
+                *effect = Effect::FlipBits {
+                    variable: AT_ANSWER,
+                    mask: amount,
+                };
+            }
+        }
+    }
+    disc
+}
+
+#[test]
+fn a_flag_flipped_with_its_control_is_taken_with_it() {
+    // Taken apart, each control is one component with its own bit of the flags, as
+    // the close-up's buttons flip that bit alone, so that a value of the control goes
+    // with its flag; the close-ups are explored only at the looks play gives.
+    let limits = Limits::NATIVE;
+    let disc = game_with_flipped_panel(4);
+    let program = program(&disc, &limits);
+    let full = every_state(&disc);
+    let options = component_options(&disc, &limits, &full).unwrap();
+    let allocation = ld_compile::allocate(&disc, &limits).unwrap();
+    let flags = allocation.field(AT_ANSWER).unwrap();
+    for (place, control) in [CONTROL_A, CONTROL_B].into_iter().enumerate() {
+        let field = allocation.field(control).unwrap();
+        let bit = 1 << (flags.offset + place as u8);
+        let component = options
+            .components
+            .iter()
+            .find(|c| {
+                c.bits[usize::from(field.gprm)] & field.mask() != 0
+                    && c.scenes.as_ref().is_some_and(|s| s.contains(&SceneId(601)))
+            })
+            .unwrap();
+        assert_eq!(
+            component.bits[usize::from(field.gprm)] & field.mask(),
+            field.mask()
+        );
+        assert_eq!(component.bits[usize::from(flags.gprm)] & flags.mask(), bit);
+    }
+    let every = check(&program, &full);
+    assert!(every.passed(), "{:?}", every.findings);
+    let (parts, extra) = by_components(&disc, &limits, &program, &every);
+    assert_eq!(extra, BTreeSet::new());
+    // The door opens.
+    assert!(
+        parts
+            .paths
+            .iter()
+            .any(|p| program.menu(p.menu).unwrap().scene == SceneId(603))
+    );
+    // Added and subtracted, the flags are a component of their own.
+    let disc = game_with_checked_panel(4);
+    let options = component_options(&disc, &limits, &full).unwrap();
+    assert!(options.components.iter().any(|c| {
+        c.bits[usize::from(flags.gprm)] & flags.mask() == flags.mask()
+            && c.bits.iter().filter(|&&b| b != 0).count() == 1
+    }));
 }
 
 #[test]
