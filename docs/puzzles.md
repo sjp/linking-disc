@@ -369,9 +369,10 @@ sounds are left for later.
 The clock's time is part of the island's state that the reachability check explores
 as a product (cards 4010 and 4014 show the time with the clock tower's marker switch),
 and raising the bridge reaches the eighth marker switch and the gears. On the real disc
-the whole-game check then stops at its bound of 10 million states, even with the bridge
-raised from the start and the time fixed: the build warns, prunes nothing and keeps
-every menu ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)).
+the whole-game check, explored as a product, then stops at its bound of 10 million
+states, even with the bridge raised from the start and the time fixed; the build takes
+the state apart by components instead, which finishes and prunes
+([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
 The wheels', the button's and the gears' buttons are in `ld-myst/src/clock.rs`, given
 as the controls' buttons ([lowering.md › Actions](lowering.md#actions)).

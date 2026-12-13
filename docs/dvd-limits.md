@@ -579,6 +579,7 @@ synthetic disc with save codes, that is over four times the states. It reports:
 | `overflow` | Register arithmetic stops at an end of the range or divides by 0; the compiled program never means to. |
 | `state_bound` | The exploration stopped at its bound, so states may be missing. |
 | `dead_read` | A key press read register bits the exploration was told no play from the scene reads (below). |
+| `unconfirmed_menu` | The exploration by components (below) reached the menu, but no play was found on the machine that shows it: it may be for values no play gives together. |
 
 Menus of scenes listed as end screens may have no way out: the build lists Myst Island's
 two trapped endings (`ld_myst::end_screens`), whose one button shows the card again and
@@ -684,7 +685,7 @@ sets them from where the disc keeps its variables:
   hold in the age outside the area, and each must be a move to a state the region's
   moves lead to from every entry into the age that leads to the state pressed in from
   (so that the age's ways out are replayed from it with every frame); otherwise it is a
-  `dead_read` finding and the area is kept whole, as above. A panel whose check reads every
+  `dead_read` finding. A panel whose check reads every
   control keeps, beside each control, a small flag that it is at the answer, which the
   check reads instead (the rocket's and the sound lock's sliders, the fireplace grid's rows, the
   observatory's dials): the flags are the area's *keys*, its bits' summary that tells
@@ -730,9 +731,8 @@ and presses of the way the exploration found, played out and checked on the mach
 the same on every run, but not always the shortest.
 
 If an area's entries lead elsewhere (a puzzle play cannot set back from within), the
-build's check explores the disc again with that area's state kept whole (every area's,
-if the finding is no area's doing), and leaves it whole in later rounds, so a puzzle
-that does not fit costs states rather than failing the build.
+check reports `dead_read`; while the build took the state apart this way, it then
+explored the disc again with that area's state kept whole.
 
 On the real disc, three areas were found (the island's puzzles lowered then: the
 courtyard boxes, 8 scenes, the dock imager, 7, and the breakers, 2, which with the
@@ -890,21 +890,154 @@ eighth marker switch, behind the bridge, doubles the group, and the gears, the s
 to Mechanical and its pages follow. The time itself cannot be an area: it is shown on
 five cards across the island and on the bridge with that switch, none of which can set
 it, so it joins the group too ([puzzles.md](puzzles.md#myst-island-the-clock-tower)).
+So the build no longer takes the state apart this way: it takes it apart by
+components, which finishes and prunes (below), and these options are left to the
+tests that compare them with the exploration of every state.
+
+#### Taking the state apart by components
+
+`ld_vm::component_options` takes the state apart further, at the price of exactness
+(`Options::components`): each variable is a *component*, kept in the scenes it is
+local to or in every scene, except that the variables of the same life that a button
+changes together (other than each to a constant) are one component while their
+values together number at most 4,096 (a dial and the flag that it is at its answer).
+So are, within the same bound, a variable a button steps (changes other than to a
+constant) and the variables kept in the same scenes that the button is shown for: the
+tree rises only with the boiler's pilot lit and the valve past the balance, so the
+tree, the valve and the pilot are one component, whose values are only those play
+gives together.
+A variable whose values are a power of two may hold fields side by side (a flag for
+each of a panel's controls): its *pieces* are the bits its buttons change together,
+a bit that is flipped somewhere being one piece even where it is stepped, and pieces
+rather than whole variables are merged, from the fewest values together up, so that
+each control is one component with its own flag.
+The exploration tells states apart by menu and dead bits only (a state so told apart
+is a *node*), and keeps for each node and each component its menu keeps the set of
+values that reach the node. A key press is made with values that reach its node;
+followed bit by bit, it reads some bits of some components, and it is made again with
+each value of the first such component that reaches the node and differs in the bits
+read, and so on, so that a press that reads one bit of a component is made twice, not
+once for each of its values. The values flow along the moves found: a run passes on to
+the node it leads to every value of a component at its own node that holds the bits
+of it the run read as the run's own value did (all of them, if it read none), changed
+as the run changed its own in place (a flipped bit, say); a value it leaves in a
+component otherwise (a constant, or one made from the bits read) reaches that node
+alone. A value new at a node is passed on by the runs already made there, and pressed
+again only on the node's key presses whose runs read that component, and not on those
+whose runs read only bits it shares with a value already pressed there. So a menu is
+explored with the values that reach it, not with every value its components take
+anywhere: a close-up's button shown only with its control one short of the answer is
+pressed with that position alone. The exploration stands for every state play
+reaches, and for some it does not: values of different components that reach a node
+apart are explored together. A menu reached only that way is kept, not pruned.
+
+Following bit by bit, a test against a bound whose low bits are 0 depends only on the
+bits above them (`x < 0x400` on bits 10 and up), and a field read into the scratch
+register, stepped and written back keeps the bits the step leaves in place, so the
+observatory's flag of each part, stepped by its digit of a 12-bit variable, is read
+by its digit alone. A bit known to be clear is set by flipping it (the lowering's
+`AddBit`, the generator's buttons), which carries into no other bit. A test that a
+register equals a constant, where it does not, depends on one bit that differs alone,
+as every run that holds that bit the same differs too: one that tells nodes apart or
+whose value is already given, where there is one. So a press that compares a
+register holding two variables with a constant is made a few times for each variable,
+not once for every pair of their values. A test that a field is at least some value
+bounds none of its bits, so a field stepped down where it is at least the step (a
+clamped subtraction) still holds its own bits after it. Each register also keeps a
+number its value is at most in every run that decides the same way (a field read
+through its mask, stepped, or bounded by a test), and the bits above that number hold
+0: so a dial stepped round past its last value (`x + 1`, then `x - n` where `x >= n`)
+never reaches the bit above its field, which another variable may hold, dead there.
+The presses to make again are
+queued once for each press and component, each going through the new values that
+reach its node in the order met, rather than once for each new value.
+
+The paths are then looked for on the machine (a *witness search*): from first play it
+follows the moves found whose values the play holds, and for the others goes first to
+where play gives the values they need (along the presses that first made each value,
+finding the way again after each press, or by a short search on the machine near
+where play is), presses there and comes back. A menu with no play found is reported
+(`unconfirmed_menu`) with the way the exploration found, which need not show it.
+
+`ld-vm/tests/explore.rs` checks it against the exploration of every state on each
+synthetic game above: it reaches every game menu that one reaches, finds play for
+each of them, and reaches no other but where its values were met apart: the dial's
+scene at positions that play gives only in the door's scene, which the walks between
+them pass on. A panel's close-ups are explored only at the looks play gives: a
+button shown only with its control one short of the answer is pressed with that
+position alone, whether the flags are added and subtracted or flipped. Its two
+puzzles explore 103 states by components, against 112,692 for every state. A
+control that goes round past its last position, below the bit of another kept only in
+another close-up, reads nothing dead in its own.
+
+On the whole game (9,807 menus), with the generator's buttons flipped and the
+observatory's flags read by their digits, the exploration by components finishes:
+24,767 states in about 1,320 s with the witness search, 3.1 GB at the peak (release
+build, 116 components). It reaches 7,751 menus: 1,019 of the scenes' looks are unused
+and no scene is unreachable. Play is found for 3,203 of the menus; the other 4,548
+are reported as unconfirmed, as the witness search stops at its bounds (four million
+states searched, 200 million steps) rather than because they are out of play's
+reach. It reads nothing dead, and every menu has a way out. Before the tree was taken
+with the valve and the pilot, it reported `no_way_out` on three looks of the alcove
+inside the tree (4630): the tree below the island with the boiler's pressure in
+balance, where only the release is shown, and it shows the alcove again. Play never
+gives that state (the valves are outside the tree, and the tree leaves the island or
+the bottom only out of balance; the exploration of every state of the stack of
+`ld-vm/tests/tree.rs` never shows those looks): the disc's screens keep for the scene
+the values of all its looks, met apart, so that coming back from them brought a
+tree's position from one look together with a valve's from another, and the pilot
+out, met with the tree at the bottom, with the tree at the island. Taken together,
+the three take only the values play gives them together, and `ld-vm/tests/tree.rs`
+checks that the stack explored by components has a way out of every menu.
+
+The build (`compile_pruned`) checks the whole game this way. It compiles it twice: the
+first check leaves out 854 menus of looks no play shows (no scene is unreachable), and
+the second, on the 8,953 menus left in 10 titlesets, finds nothing more to leave out.
+Of the 7,751 menus it reaches, play is found for 3,462 and 4,289 are kept unconfirmed;
+the other menus kept are the disc's screens, kept whole, and chains of commands. It
+is the same for PAL and NTSC. The two checks take about 2,700 s to compile and check
+for each standard (2,692 s for PAL, 2,707 s for NTSC; each `build` checks its own
+program), and the whole build peaks at 3.2 GB (release build):
+
+| Age | Menus before | Menus after |
+|---|---:|---:|
+| Myst Island | 6,839 | 6,063 |
+| Stoneship | 521 | 508 |
+| Mechanical | 394 | 391 |
+| Selenitic | 931 | 886 |
+| Channelwood | 763 | 759 |
+| D'ni | 58 | 46 |
+
+What it reaches beyond the exploration of every state (bounded at five million
+states, 4,873 menus of the game's scenes) is mostly likely play's, though no play was
+found for it: the clock's views at each of its 144 times (1,428 menus), which play
+sets freely, and scenes the bounded exploration never got to (the tree's scenes,
+about 290 menus, among them). With the values kept for each node, the fireplace's
+close-ups (480 menus), the rocket's sliders (175) and the sound lock's close-ups are
+explored only at the looks play gives; before, a node's presses were made with every
+value its components met anywhere, so a button shown only with its control one short
+of the answer was pressed with the control elsewhere. A test that a field is at least
+a bound was also taken as no run's way, which left the field's bits as constants
+after a clamped subtraction: the fireplace's flags then took values no press gives.
 
 ### Pruning the menus no play reaches
 
 The compiler makes a menu for every look a scene's conditions can give, whether or
 not play gives it. `ld_vm::compile_pruned` compiles the disc, checks it with the codes
 of every checkpoint (with each progress variable at its initial value) added to those
-the exploration types and the state taken apart as above, and compiles it again (`ld_compile::compile_keeping`) without
-what the check found no play reaches, until nothing more is left out:
+the exploration types and the state taken apart by components (above), and compiles it
+again (`ld_compile::compile_keeping`) without what the check found no play reaches,
+until nothing more is left out:
 
 - a scene's looks no play shows while it shows others (`unused_menu`): the scene makes
   menus only for the looks shown, and its chains pick among those;
 - the scenes no play reaches at all (`unreachable_menu`), other than the entry and the
   checkpoints, with the buttons that lead to them (shown only in looks no play shows).
 
-This leaves the program the same in every state play gives. The disc's own screens
+This leaves the program the same in every state play gives: the exploration by
+components stands for every state play reaches, and a menu it reaches is kept whether
+or not play is found that shows it (its `unconfirmed_menu` finding is reported as
+allowed). The disc's own screens
 (the code and pages screens, the keypads and the loader) are kept whole, as their menus
 follow from codes and pages the exploration samples, and so are a scene's chains of
 commands that no play enters (the far ends of tests that never pass, which go with the
@@ -947,12 +1080,13 @@ instead (`ld-vm/tests/walkthrough.rs`).
 `ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
 3,822, compiled under `Limits::NATIVE` into 5 titlesets.
 
-The whole game ([lowering.md › The whole game](lowering.md#the-whole-game)) compiles
+Before the island's puzzles and the ages' were lowered, the whole game
+([lowering.md › The whole game](lowering.md#the-whole-game)) compiled
 into 3,850 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling of
 3,822 and its 98 menus per titleset: four Myst Island scenes have 309 menus each.
-Explored state by state it does not finish (Myst Island alone passes 30 million
-states). Taken apart, its check explores 3,260,680 states and reaches every scene that
-play can reach, and pruning leaves 1,524 menus in 2 titlesets, the same for PAL and
+Explored state by state it did not finish (Myst Island alone passed 30 million
+states). Taken apart, its check explored 3,260,680 states and reached every scene that
+play could reach, and pruning left 1,524 menus in 2 titlesets, the same for PAL and
 NTSC:
 
 | Age | Menus before | Menus after |
@@ -965,9 +1099,12 @@ NTSC:
 | D'ni | 32 | 25 |
 | The disc's own screens | 207 | 204 |
 
-125 scenes no play reaches are left out, most of them behind puzzles not yet lowered.
-Most of the states are Myst Island's and its screens', and about 281,000 the other
-ages', each explored once for every state of the island.
+125 scenes no play reached were left out, most of them behind puzzles not yet lowered.
+Most of the states were Myst Island's and its screens', and about 281,000 the other
+ages', each explored once for every state of the island. With every puzzle lowered,
+the game has 9,807 menus, and the build checks it by components
+([above](#taking-the-state-apart-by-components)), which leaves 8,953 menus in 10
+titlesets.
 
 ## Myst Island
 

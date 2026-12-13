@@ -279,10 +279,12 @@ with the time it took:
    `overrides/adjacency/<stack>.json` where that file exists, and compile the menu
    program for the standard, checked against the backend's limits
    (`Limits::NATIVE`, or `Limits::DVDAUTHOR` with `--backend dvdauthor`);
-4. **check**: run the program in `ld-vm`, typing a code for each checkpoint, and
-   compile it again without the menus no play reaches, until it shows them all
-   ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)); any
-   other finding fails the build. If the exploration stops at its bound (ten million
+4. **check**: run the program in `ld-vm`, typing a code for each checkpoint, with the
+   state taken apart by components, and compile it again without the menus no play
+   reaches, until it shows them all
+   ([dvd-limits.md › Pruning](dvd-limits.md#pruning-the-menus-no-play-reaches)); the
+   menus it reaches with no play found are kept (`unconfirmed_menu`), and any other
+   finding fails the build. If the exploration stops at its bound (ten million
    states), nothing is pruned, the menus it did not reach are kept unchecked, and the
    build says so; otherwise it gives the menus kept of each age;
 5. **stills** (cached): encode every still the program shows: the game's, then, on a
