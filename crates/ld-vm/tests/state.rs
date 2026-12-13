@@ -209,11 +209,14 @@ fn pruning_leaves_out_the_look_no_play_shows() {
             && m.buttons.len() == 3));
         assert!(pruned.menus_pruned >= 1);
         assert_eq!(pruned.rounds, 2);
-        // The pruned program plays as the IR says from every state play reaches.
+        // The pruned program plays as the IR says from every state play reaches, and
+        // its check reaches every menu play shows, the disc's own screens' too.
         let vm = Vm::new(&pruned.program);
+        let reported: BTreeSet<MenuRef> = pruned.report.paths.iter().map(|p| p.menu).collect();
         for state in reachable(&vm) {
             let menu = pruned.program.menu(state.menu).unwrap();
             assert!(menu.still.is_some());
+            assert!(reported.contains(&state.menu), "{:?}", menu.scene);
         }
     }
 }

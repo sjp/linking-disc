@@ -317,6 +317,16 @@ fn game_looks(program: &CompiledDisc, report: &Report) -> BTreeSet<(SceneId, Str
         .collect()
 }
 
+/// The looks of the disc's own screens a report has play reach.
+fn screen_looks(program: &CompiledDisc, report: &Report) -> BTreeSet<(SceneId, String)> {
+    report
+        .paths
+        .iter()
+        .filter(|p| program.menu(p.menu).unwrap().scene.is_screen())
+        .map(|p| (p.scene, look_name(&p.look)))
+        .collect()
+}
+
 /// A look's still and buttons, written out.
 fn look_name(look: &Option<Look>) -> String {
     format!("{look:?}")
@@ -335,6 +345,14 @@ fn pruned_reaches_every_look(
     let wanted = game_looks(program, every);
     let missing: Vec<_> = wanted.difference(&reached).collect();
     assert!(missing.is_empty(), "not reached: {missing:?}");
+    // The disc's own screens are explored with every value they are shown with: the
+    // save code's symbols of every state play reaches, say.
+    let screens = screen_looks(&pruned.program, &pruned.report);
+    let missing: Vec<_> = screen_looks(program, every)
+        .difference(&screens)
+        .cloned()
+        .collect();
+    assert!(missing.is_empty(), "screens not reached: {missing:?}");
     let extra: BTreeSet<_> = reached.difference(&wanted).cloned().collect();
     for (scene, look) in &extra {
         assert!(
@@ -1739,4 +1757,73 @@ fn a_dial_going_round_leaves_the_bit_above_its_field_alone() {
             .all(|f| f.kind() != FindingKind::DeadRead)
     );
     assert_eq!(extra, BTreeSet::new());
+}
+
+/// A counter of progress, kept in save codes.
+const PROGRESS: VariableId = VariableId(14);
+
+#[test]
+fn the_save_codes_screens_are_explored_once_for_each_save_point() {
+    // A counter of progress of 16 values, kept in save codes and stepped in the first
+    // scene of a walk whose scenes share a save point: from each, the pause
+    // menu shows a code of each value. Taken apart, the code's screens are explored
+    // with every value that reaches them, once for each save point rather than once
+    // for each scene play was last in, so each scene of the walk adds fewer states
+    // than the counter has values.
+    let limits = Limits::NATIVE;
+    let values = 16;
+    let states = |length: u32| {
+        let mut disc = game_with_walk(length, 2);
+        let first = disc
+            .scenes
+            .iter_mut()
+            .find(|s| s.id == SceneId(700))
+            .unwrap();
+        first.buttons.push(button(
+            2,
+            vec![Effect::Add {
+                variable: PROGRESS,
+                amount: 1,
+                at_end: AtEnd::Wrap,
+            }],
+            None,
+            None,
+        ));
+        disc.variables.push(Variable {
+            id: PROGRESS,
+            values,
+            initial: 0,
+            life: Life::Progress,
+        });
+        let program = program(&disc, &limits);
+        let every = check(&program, &every_state(&disc));
+        assert!(every.passed(), "{:?}", every.findings);
+        let (parts, extra) = by_components(&disc, &limits, &program, &every);
+        assert_eq!(extra, BTreeSet::new());
+        // Every screen of the code that play shows is reached, and play is found for
+        // it.
+        let code = |r: &Report| -> BTreeSet<MenuRef> {
+            r.paths
+                .iter()
+                .filter(|p| {
+                    (0..SceneId::SAVE_CODE_SYMBOLS).any(|t| SceneId::save_code(t) == p.scene)
+                })
+                .map(|p| p.menu)
+                .collect()
+        };
+        let shown = code(&every);
+        assert!(shown.len() > usize::from(values));
+        assert_eq!(code(&parts), shown);
+        assert!(
+            parts
+                .paths
+                .iter()
+                .filter(|p| shown.contains(&p.menu))
+                .all(|p| !p.unconfirmed)
+        );
+        parts.states
+    };
+    let (few, many) = (states(4), states(12));
+    println!("taken apart: {few} states with a walk of 4, {many} with 12");
+    assert!(many - few < 8 * usize::from(values), "{few} then {many}");
 }

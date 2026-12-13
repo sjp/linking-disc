@@ -11,14 +11,78 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use ld_compile::{CompiledDisc, GPRMS, MenuRef, ProgramRegister};
-use ld_ir::SceneId;
+use ld_compile::{Command, CompiledDisc, GPRMS, MenuRef, Operand, ProgramRegister, SetOp};
+use ld_ir::{Comparison, SceneId};
 
 use super::{Explorer, Finding, NO_BITS, Options, Parent, arrows};
 use crate::machine::{Bits, Key, Provenance, State, Vm};
 
 /// A key press: the node it is made in, the button selected and the key.
 type Move = (usize, u32, Key);
+
+/// How the exploration tells a node apart: the key of its state, and whether it is a
+/// node of the save code's screens explored by save point (see [`Components::bounds`]).
+type NodeKey = (State, bool);
+
+/// Whether `scene` is one of the save code's screens, a symbol of the code.
+fn is_code(scene: SceneId) -> bool {
+    scene
+        .0
+        .checked_sub(SceneId::save_code(0).0)
+        .is_some_and(|i| (i as usize) < SceneId::SAVE_CODE_SYMBOLS)
+}
+
+/// The values of the scene register that the save code's screens tell apart, as the
+/// bounds between them in order, if they read it only by comparing it with constants
+/// (to find the save point the scene names): a value's place among them tells as much
+/// as the value. With them, the registers the screens read, one bit each. None if the
+/// disc has no such screens, if they read the register some other way, or if the
+/// screens of a symbol do not all have the same buttons (so that a way out of one is a
+/// way out of each).
+fn code_bounds(disc: &CompiledDisc) -> Option<(Vec<u16>, u16)> {
+    let scene = ProgramRegister::Scene.gprm();
+    let mut bounds = BTreeSet::new();
+    let mut read = 0u16;
+    let mut buttons_of = BTreeMap::new();
+    for (_, menu) in disc.menus().filter(|(_, m)| is_code(m.scene)) {
+        if !menu.buttons.is_empty()
+            && *buttons_of.entry(menu.scene).or_insert(&menu.buttons) != &menu.buttons
+        {
+            return None;
+        }
+        let buttons = menu.buttons.iter().flat_map(|b| b.commands());
+        for command in menu.pre.iter().chain(&menu.post).cloned().chain(buttons) {
+            match command {
+                Command::If { test, .. } => read |= 1 << test.gprm,
+                Command::Set(set) => {
+                    if set.op != SetOp::Mov {
+                        read |= 1 << set.gprm;
+                    }
+                    if let Operand::Gprm(g) = set.operand {
+                        read |= 1 << g;
+                    }
+                }
+                Command::JumpMenu(_) => {}
+            }
+            match command {
+                Command::If { test, .. } if test.gprm == scene => {
+                    // The first value past each change of the test's outcome.
+                    let (at, past) = (test.value, test.value.saturating_add(1));
+                    match test.compare {
+                        Comparison::Lt | Comparison::Ge => bounds.insert(at),
+                        Comparison::Le | Comparison::Gt => bounds.insert(past),
+                        Comparison::Eq | Comparison::Ne => bounds.insert(at) | bounds.insert(past),
+                    };
+                }
+                Command::Set(set) if set.gprm == scene || set.operand == Operand::Gprm(scene) => {
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
+    (!buttons_of.is_empty()).then(|| (bounds.into_iter().collect(), read))
+}
 
 /// A component given a value: its index, the bits the value was chosen by, and the
 /// value (the component's bits, the others 0).
@@ -154,6 +218,7 @@ pub(super) struct Edge {
 }
 
 /// A key press made with some components given values.
+#[derive(Clone)]
 struct Run {
     /// The state it led to.
     next: State,
@@ -233,7 +298,20 @@ pub(super) struct Components {
     /// component's new values.
     dirty: VecDeque<(usize, Move)>,
     /// The node of each key.
-    node_of: HashMap<State, usize>,
+    node_of: HashMap<NodeKey, usize>,
+    /// The values of the scene register the save code's screens tell apart, if they
+    /// are explored by save point: each of their nodes is then told apart by the
+    /// place of the scene register's value among these bounds rather than by the
+    /// value, so that their screens are explored once for each save point (and value
+    /// of what the code keeps) rather than once for each scene play was last in, and
+    /// with every value that reaches them.
+    bounds: Option<Vec<u16>>,
+    /// Whether each node is one of the save code's screens explored by save point.
+    by_save_point: Vec<bool>,
+    /// The components those nodes keep: those in the registers the save code's
+    /// screens read. Their ways out are not followed (see [`Explorer::enumerate`]), so
+    /// no other values are needed there.
+    code_kept: Kept,
     /// The moves from each node: for each key press and node it leads to, the first
     /// few runs with different needs.
     edges: Vec<Vec<Edge>>,
@@ -284,6 +362,11 @@ impl Components {
             .collect();
         let of_scene = scenes.into_iter().map(|s| (s, kept(Some(s)))).collect();
         let n = components.len();
+        let code = code_bounds(disc);
+        let read = code.as_ref().map_or(0, |c| c.1);
+        let code_kept = (0..n)
+            .filter(|&c| (0..GPRMS as usize).any(|g| read & 1 << g != 0 && bits[c][g] != 0))
+            .collect();
         Some(Components {
             bits,
             all,
@@ -300,6 +383,9 @@ impl Components {
             read_by: HashMap::default(),
             dirty: VecDeque::new(),
             node_of: HashMap::default(),
+            bounds: code.map(|c| c.0),
+            by_save_point: Vec::new(),
+            code_kept,
             edges: Vec::new(),
             known_edges: HashMap::default(),
         })
@@ -345,12 +431,28 @@ impl Explorer<'_, '_> {
         }
     }
 
+    /// The key of a node of the save code's screens explored by save point, given the
+    /// key of its state: the scene register's value is taken as its place among the
+    /// bounds.
+    fn by_save_point(bounds: &[u16], mut key: State) -> NodeKey {
+        let g = usize::from(ProgramRegister::Scene.gprm());
+        let value = key.registers.gprms[g];
+        key.registers.gprms[g] = bounds.partition_point(|&b| b <= value) as u16;
+        (key, true)
+    }
+
     /// Adds a node for `state`, told apart by `key` and reached as `parent` says, and
-    /// queues it; none at the bound.
-    fn add_node(&mut self, state: State, key: State, parent: Parent) -> Option<usize> {
-        let kept = self.kept(&state);
+    /// queues it; none at the bound. A node of the save code's screens explored by
+    /// save point keeps the components in the registers they read.
+    fn add_node(&mut self, state: State, key: NodeKey, parent: Parent) -> Option<usize> {
+        let kept = if key.1 {
+            Rc::clone(&self.parts_ref().code_kept)
+        } else {
+            self.kept(&state)
+        };
         let n = self.push(state, parent)?;
         let parts = self.parts();
+        parts.by_save_point.push(key.1);
         parts.node_of.insert(key, n);
         parts.edges.push(Vec::new());
         parts.at.push(At::new(kept));
@@ -363,7 +465,7 @@ impl Explorer<'_, '_> {
     pub(super) fn explore_components(&mut self, first: State) {
         let context = self.context(&first);
         let key = self.key(first, &context);
-        let Some(n) = self.add_node(first, key, Parent::Start) else {
+        let Some(n) = self.add_node(first, (key, false), Parent::Start) else {
             return;
         };
         for c in self.kept(&first).iter().copied() {
@@ -459,18 +561,21 @@ impl Explorer<'_, '_> {
             .into_iter()
             .collect();
         let mut budget = MOST_RUNS;
-        self.enumerate(at, base, &from, assign, None, &mut budget);
+        let by_save_point = self.parts_ref().by_save_point[n];
+        self.enumerate(at, base, &from, assign, None, &mut budget, by_save_point);
     }
 
     /// Runs the key press `at` from `base` with the components of `assign` given their
     /// values (or takes `run`, made so), then, for the first component whose bits it
     /// reads beyond those its value was chosen by, again with each value that reaches
     /// the node and differs in them; once every bit read is chosen, follows the state
-    /// it leads to.
+    /// it leads to. With `by_save_point`, the press is made in or into the save code's
+    /// screens explored by save point, and leads to them.
     #[allow(
         clippy::disallowed_types,
         reason = "the set is only looked up, never iterated"
     )]
+    #[allow(clippy::too_many_arguments, reason = "the parts of one press")]
     fn enumerate(
         &mut self,
         at: Move,
@@ -479,6 +584,7 @@ impl Explorer<'_, '_> {
         assign: Vec<Given>,
         run: Option<Run>,
         budget: &mut usize,
+        by_save_point: bool,
     ) {
         if self.bounded {
             return;
@@ -497,10 +603,31 @@ impl Explorer<'_, '_> {
                 }
             }
         };
-        // Within the disc's own screens the values first met stand for the others, as
-        // the save code's registers do: their menus are kept whole.
-        if self.scene_of(&base).is_screen() && self.scene_of(&run.next).is_screen() {
-            self.follow_run(at, from, run, false);
+        let into_code = self.parts_ref().bounds.is_some() && is_code(self.scene_of(&run.next));
+        if by_save_point {
+            if !into_code {
+                // A way out of the save code's screens explored by save point: it
+                // leads where the same press leads from the screen of the same symbol
+                // reached with the values first met (below), which every value
+                // reaches.
+                self.leave_code(at, from, &run);
+                return;
+            }
+        } else if self.scene_of(&base).is_screen() && self.scene_of(&run.next).is_screen() {
+            // Within the disc's own screens the values first met stand for the others,
+            // as the save code's registers do: their menus are kept whole, and every
+            // value is passed on, so that their ways out are made with every value.
+            if !into_code || is_code(self.scene_of(&base)) {
+                self.follow_run(at, from, run, false, false);
+                return;
+            }
+            // Into the save code's screens: so, and they are explored by save point
+            // too, with every value that reaches them, the press made again with each
+            // that differs in the bits it reads.
+            if assign.is_empty() {
+                self.follow_run(at, from, run.clone(), false, false);
+            }
+            self.enumerate(at, base, from, assign, Some(run), budget, true);
             return;
         }
         let mut wanted = None;
@@ -539,7 +666,7 @@ impl Explorer<'_, '_> {
             }
         }
         let Some((c, slot, mask, given)) = wanted else {
-            self.follow_run(at, from, run, true);
+            self.follow_run(at, from, run, true, by_save_point);
             return;
         };
         // The values of the component that reach the node and differ in the bits
@@ -563,7 +690,7 @@ impl Explorer<'_, '_> {
         for v in choices {
             let mut other: Vec<Given> = assign.iter().filter(|g| g.0 != c).copied().collect();
             other.push((c, mask, v));
-            self.enumerate(at, base, from, other, run.take(), budget);
+            self.enumerate(at, base, from, other, run.take(), budget, by_save_point);
             if self.bounded {
                 return;
             }
@@ -634,8 +761,9 @@ impl Explorer<'_, '_> {
     /// it was made in that hold the bits it read of a component as its own did (all of
     /// them, unless `guarded`) are passed on to the node it leads to, changed as it
     /// changed its own in place; a value it leaves in a component otherwise is given
-    /// to that node alone.
-    fn follow_run(&mut self, at: Move, from: &Kept, run: Run, guarded: bool) {
+    /// to that node alone. With `by_save_point`, the state it leads to is one of the
+    /// save code's screens explored by save point.
+    fn follow_run(&mut self, at: Move, from: &Kept, run: Run, guarded: bool, by_save_point: bool) {
         let (n, button, key) = at;
         let Run {
             next,
@@ -644,31 +772,19 @@ impl Explorer<'_, '_> {
             read,
             dead_read,
         } = run;
-        if dead_read {
-            let scene = self.scene_of(&input);
-            self.notes.found.insert(Finding::DeadRead {
-                menu: input.menu,
-                scene,
-            });
-        }
-        if key == Key::Enter && next.menu != input.menu {
-            self.notes.way_out.insert(input.menu);
-        }
-        let needs: Needs = from
-            .iter()
-            .filter_map(|&c| {
-                let bits = self.parts_ref().bits[c];
-                let mask = and(&read, &bits);
-                (mask != NO_BITS).then(|| (c, mask, and(&input.registers.gprms, &mask)))
-            })
-            .collect();
+        self.note_run(key, &input, &next, dead_read);
+        let needs = self.needs(from, &input, &read);
         let made = Made {
             at,
             needs: Rc::clone(&needs),
             from: None,
         };
         let to = self.context(&next);
-        let key_of = self.key(next, &to);
+        let told = self.key(next, &to);
+        let key_of = match &self.parts_ref().bounds {
+            Some(bounds) if by_save_point => Self::by_save_point(bounds, told),
+            _ => (told, false),
+        };
         let target = match self.parts_ref().node_of.get(&key_of) {
             Some(&m) => m,
             None => {
@@ -722,6 +838,23 @@ impl Explorer<'_, '_> {
             let i = self.note_value(c, value, || Some(made.clone()));
             self.reach(target, c, i);
         }
+        self.add_edge(n, button, key, needs, target);
+    }
+
+    /// What a run made in `input` that read `read` needed of the components `from`.
+    fn needs(&self, from: &Kept, input: &State, read: &Bits) -> Needs {
+        from.iter()
+            .filter_map(|&c| {
+                let bits = self.parts_ref().bits[c];
+                let mask = and(read, &bits);
+                (mask != NO_BITS).then(|| (c, mask, and(&input.registers.gprms, &mask)))
+            })
+            .collect()
+    }
+
+    /// Keeps the move of button `button` and key `key` from node `n` to node `target`,
+    /// by a run that needed `needs`, for the witness search, unless it has enough.
+    fn add_edge(&mut self, n: usize, button: u32, key: Key, needs: Needs, target: usize) {
         let parts = self.parts();
         let count = parts
             .known_edges
@@ -739,6 +872,35 @@ impl Explorer<'_, '_> {
                 needs,
                 to: target,
             });
+        }
+    }
+
+    /// Notes what a run of `key` from `input` to `next` tells of the menus: whether it
+    /// read dead bits (as `dead_read` says), and whether it is a way out.
+    fn note_run(&mut self, key: Key, input: &State, next: &State, dead_read: bool) {
+        if dead_read {
+            let scene = self.scene_of(input);
+            self.notes.found.insert(Finding::DeadRead {
+                menu: input.menu,
+                scene,
+            });
+        }
+        if key == Key::Enter && next.menu != input.menu {
+            self.notes.way_out.insert(input.menu);
+        }
+    }
+
+    /// Notes a run out of the save code's screens explored by save point, which is not
+    /// followed. For the witness search, it is kept as a move to the node of the state
+    /// it leads to, if there is one: play from another scene leads to that scene's.
+    fn leave_code(&mut self, at: Move, from: &Kept, run: &Run) {
+        let (n, button, key) = at;
+        self.note_run(key, &run.input, &run.next, run.dead_read);
+        let to = self.context(&run.next);
+        let told = (self.key(run.next, &to), false);
+        if let Some(&target) = self.parts_ref().node_of.get(&told) {
+            let needs = self.needs(from, &run.input, &run.read);
+            self.add_edge(n, button, key, needs, target);
         }
     }
 
@@ -897,6 +1059,8 @@ impl Explorer<'_, '_> {
         Graph {
             edges: std::mem::take(&mut parts.edges),
             node_of: std::mem::take(&mut parts.node_of),
+            bounds: parts.bounds.clone(),
+            by_save_point: std::mem::take(&mut parts.by_save_point),
             values: std::mem::take(&mut parts.values),
             transforms: std::mem::take(&mut parts.transforms),
             bits: parts.bits.clone(),
@@ -914,7 +1078,12 @@ impl Explorer<'_, '_> {
 )]
 pub(super) struct Graph {
     edges: Vec<Vec<Edge>>,
-    node_of: HashMap<State, usize>,
+    node_of: HashMap<NodeKey, usize>,
+    /// The bounds the save code's screens are explored by save point with, if they
+    /// are.
+    bounds: Option<Vec<u16>>,
+    /// Whether each node is one of the save code's screens explored by save point.
+    by_save_point: Vec<bool>,
     values: Vec<Values>,
     transforms: Vec<Vec<(Transform, Made)>>,
     bits: Vec<Bits>,
@@ -1143,8 +1312,27 @@ fn spend(work: &Cell<usize>) -> bool {
 impl Witnesses<'_, '_> {
     /// The node of a state play reached, if the exploration followed it (it always
     /// should, as the exploration stands for every state play reaches).
+    /// On the save code's screens, the node of the screen reached with the values first
+    /// met if it is that one, else the node explored by save point.
     fn node(&self, state: State) -> Option<usize> {
-        self.graph.node_of.get(&(self.key)(state)).copied()
+        let (node, by_save_point) = self.nodes(state);
+        node.or(by_save_point)
+    }
+
+    /// The node of a state play reached, and on the save code's screens explored by
+    /// save point, its node so explored.
+    fn nodes(&self, state: State) -> (Option<usize>, Option<usize>) {
+        let key = (self.key)(state);
+        let node = self.graph.node_of.get(&(key, false)).copied();
+        let by_save_point = self.graph.bounds.as_ref().and_then(|bounds| {
+            let menu = self.vm.disc().menu(state.menu)?;
+            is_code(menu.scene).then_some(())?;
+            self.graph
+                .node_of
+                .get(&Explorer::by_save_point(bounds, key))
+                .copied()
+        });
+        (node, by_save_point)
     }
 
     /// Whether play holds the values `needs` says in the components it names.
@@ -1157,16 +1345,17 @@ impl Witnesses<'_, '_> {
     /// Notes play that reached a state, for its node and menu.
     fn reached(&mut self, play: &Play) {
         let first_menu = !self.hits.contains_key(&play.state.menu);
-        let node = self.node(play.state).filter(|&n| self.found[n].is_none());
-        if !first_menu && node.is_none() {
+        let (node, by_save_point) = self.nodes(play.state);
+        let new = [node, by_save_point].map(|n| n.filter(|&n| self.found[n].is_none()));
+        if !first_menu && new == [None, None] {
             return;
         }
         let play = Rc::new(play.clone());
         if first_menu {
             self.hits.insert(play.state.menu, Rc::clone(&play));
         }
-        if let Some(n) = node {
-            self.found[n] = Some(play);
+        for n in new.into_iter().flatten() {
+            self.found[n] = Some(Rc::clone(&play));
             self.queue.push_back(n);
         }
     }
@@ -1234,6 +1423,10 @@ impl Witnesses<'_, '_> {
                 return;
             }
             let edge = self.graph.edges[p][e].clone();
+            if self.graph.by_save_point[p] {
+                self.press_on_code(p, &edge);
+                continue;
+            }
             let start = (**self.found[p].as_ref().expect("only moves from nodes found")).clone();
             self.presses = 0;
             let mut play = start.clone();
@@ -1265,6 +1458,52 @@ impl Witnesses<'_, '_> {
                 .collect();
             let within: Vec<usize> = within.into_iter().collect();
             self.search_for(&mut play, &within, &|_, state: &State| state.menu == menu);
+        }
+    }
+
+    /// Makes the move `edge` from node `p`, one of the save code's screens explored by
+    /// save point. As the screens change no state, its needs are made to hold where
+    /// play entered them, by the moves found from a node found before them, and the
+    /// presses from there to `p` made again (the screens of each symbol have the same
+    /// buttons).
+    fn press_on_code(&mut self, p: usize, edge: &Edge) {
+        // The ways back from `p` through the screens to the nodes found that enter them.
+        let mut back: BTreeMap<usize, (usize, u32, Key)> = BTreeMap::new();
+        let mut queue = VecDeque::from([p]);
+        let mut entries = Vec::new();
+        while let Some(n) = queue.pop_front() {
+            for &(q, e) in &self.preds[n] {
+                if back.contains_key(&q) || q == p {
+                    continue;
+                }
+                let move_ = &self.graph.edges[q][e];
+                back.insert(q, (n, move_.button, move_.key));
+                if self.graph.by_save_point[q] {
+                    queue.push_back(q);
+                } else if self.found[q].is_some() {
+                    entries.push(q);
+                }
+            }
+        }
+        for z in entries.into_iter().take(MOST_REPAIRS) {
+            if self.found[edge.to].is_some() {
+                return;
+            }
+            let mut presses = Vec::new();
+            let mut n = z;
+            while n != p {
+                let (next, button, key) = back[&n];
+                presses.push((button, key));
+                n = next;
+            }
+            presses.push((edge.button, edge.key));
+            let mut play = (**self.found[z].as_ref().expect("entries are found")).clone();
+            self.presses = 0;
+            let _ = self.satisfy(&mut play, z, &edge.needs, MOST_DEPTH, true)
+                && presses
+                    .into_iter()
+                    .all(|(button, key)| self.press(&mut play, button, key));
+            self.total += self.presses;
         }
     }
 
