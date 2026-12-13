@@ -23,7 +23,7 @@ use ld_testkit::hotspot::{SwitchPayload, script};
 use ld_testkit::picture::direct_pict;
 use ld_testkit::script::CardScriptBuilder;
 use ld_testkit::{CardBuilder, HotspotListBuilder, MohawkBuilder};
-use ld_vm::{Key, State};
+use ld_vm::{FindingKind, Key, Options, State, check, checkpoint_codes, component_options};
 
 // Opcodes.
 const SET_VARIABLE: u16 = 1;
@@ -582,4 +582,32 @@ fn the_alcove_needs_a_lit_pilot_and_every_position_is_reached() {
     assert_eq!(in_alcove, all);
     assert_eq!(lookout, (6..=TREE_TOP).collect());
     assert!(entered > 0);
+}
+
+#[test]
+fn explored_by_components_the_alcove_always_has_a_way_out() {
+    // The disc's screens keep the values of every look of the scene they are shown
+    // from; coming back, they must not put the tree between the bottom and the island
+    // with the pressure in balance, which play never gives inside the alcove.
+    let p = player();
+    let base = Options {
+        codes: checkpoint_codes(&p.disc),
+        allow: [
+            FindingKind::UnusedMenu,
+            FindingKind::UnreachableMenu,
+            FindingKind::UnconfirmedMenu,
+        ]
+        .into(),
+        ..Options::default()
+    };
+    let options = component_options(&p.disc, &Limits::NATIVE, &base).unwrap();
+    let report = check(&p.program, &options);
+    let stuck: Vec<_> = report
+        .findings
+        .iter()
+        .chain(&report.allowed)
+        .filter(|f| f.kind() == FindingKind::NoWayOut)
+        .collect();
+    assert!(stuck.is_empty(), "{stuck:?}");
+    assert!(report.passed(), "{:?}", report.findings);
 }

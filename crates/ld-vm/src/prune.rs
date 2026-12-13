@@ -9,7 +9,7 @@ use ld_compile::{
     AdjacencyOverrides, Allocation, CompileError, CompiledDisc, GPRMS, KeptLooks, Limits,
     ProgramRegister, ShownLook, allocate, compile_keeping,
 };
-use ld_ir::{Disc, Life, Scene, SceneId, VariableId, VideoStandard};
+use ld_ir::{Condition, Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
 use crate::check::{Area, Component, Finding, FindingKind, Options, Region, Report, check_areas};
 use crate::machine::Bits;
@@ -490,7 +490,10 @@ fn dead_bits(disc: &Disc, allocation: &Allocation) -> BTreeMap<SceneId, Bits> {
 ///   than each to a constant, are one component, while their values together are at
 ///   most [`MOST_JOINT_VALUES`]: play may tie their values to each other (a dial and
 ///   the flag that it is at its answer, say), and kept apart, every combination of
-///   them would be explored;
+///   them would be explored. So are a variable a button steps (changes other than to
+///   a constant) and the others kept in the same scenes that the button is shown for:
+///   the tree rises only with the pilot lit and the valve past the balance, so play
+///   never gives some of their values together;
 /// - states are told apart by menu ([`Options::by_menu`]).
 ///
 /// The exploration then stands for every state play reaches, and perhaps more
@@ -648,6 +651,37 @@ fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
                     }
                 }
             }
+            // What a button steps is tied to the other variables it is shown for: the
+            // tree rises only with the pressure above the balance, so play never
+            // gives some of their values together.
+            let Some(when) = &b.when else {
+                continue;
+            };
+            let mut read = Vec::new();
+            condition_bits(when, &mut read);
+            let stepped = effects
+                .iter()
+                .filter(|e| !matches!(e, ld_ir::Effect::Set { .. }))
+                .filter_map(|e| {
+                    let &i = index.get(&e.variable())?;
+                    Some(piece_of(i, changes(e, i)))
+                })
+                .flatten();
+            for a in stepped {
+                for &(variable, bits) in &read {
+                    let Some(&i) = index.get(&variable) else {
+                        continue;
+                    };
+                    if i == all[a].0
+                        || !kept_alike(&disc.variables[i].life, &disc.variables[all[a].0].life)
+                    {
+                        continue;
+                    }
+                    for b in piece_of(i, bits) {
+                        pairs.push((values_of(a) * values_of(b), a.min(b), a.max(b)));
+                    }
+                }
+            }
         }
     }
     pairs.sort_unstable();
@@ -703,6 +737,30 @@ fn components(disc: &Disc, allocation: &Allocation) -> Vec<Component> {
         c.bits[usize::from(f.gprm)] |= (piece << f.offset) & f.mask();
     }
     groups.into_values().collect()
+}
+
+/// Whether variables of these lives are kept in the same scenes: for the whole game
+/// (in save codes or not), or over the same list.
+fn kept_alike(a: &Life, b: &Life) -> bool {
+    match (a, b) {
+        (Life::Local(a), Life::Local(b)) => a == b,
+        (Life::Local(_), _) | (_, Life::Local(_)) => false,
+        _ => true,
+    }
+}
+
+/// Adds to `into` each variable `condition` reads, with the bits of its value it reads.
+fn condition_bits(condition: &Condition, into: &mut Vec<(VariableId, u16)>) {
+    match condition {
+        Condition::Compare { variable, .. } => into.push((*variable, u16::MAX)),
+        Condition::AnyBits { variable, mask } => into.push((*variable, *mask)),
+        Condition::And(list) | Condition::Or(list) => {
+            for c in list {
+                condition_bits(c, into);
+            }
+        }
+        Condition::Not(c) => condition_bits(c, into),
+    }
 }
 
 /// The variables kept for the whole game (in save codes or not), and those kept over
