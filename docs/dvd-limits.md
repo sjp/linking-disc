@@ -931,6 +931,27 @@ pressed with that position alone. The exploration stands for every state play
 reaches, and for some it does not: values of different components that reach a node
 apart are explored together. A menu reached only that way is kept, not pruned.
 
+The disc's own screens are told apart by the scene play was last in (the scene
+register), as their components are that scene's, and within them the values first met
+stand for the others: every value is passed on, so that their ways out are made with
+every value. So the save code's screens would show only the code of the values first
+met. They are explored a second time *by save point*: a press into them (*Get save
+code*) is made again with each value of the components it reads, as a press of the
+game is, and leads to nodes of those screens told apart not by the scene but by the
+save point the scene register names. The code's chains read the register only to
+compare it with constants (the first scene of each save point), so the exploration
+takes the bounds from their commands and tells values apart by their place among them;
+these nodes keep the components in the registers the chains read. They are explored
+as the game's nodes are, but a way out of them is not followed: every screen of a
+symbol has the same buttons, so it leads where the same press leads from the screen of
+that symbol reached with the values first met, which passes every value on. (If the
+chains read the register otherwise, or a symbol's screens differ, they are explored
+only as before.) So each symbol's screens are explored with every code play shows,
+once for each save point rather than once for each of the game's 1,416 scenes they
+are shown from. The witness search reaches such a screen from where play entered the
+screens: they change no state, so the values a press there needs are made to hold
+before entering them, and the presses from there made again.
+
 Following bit by bit, a test against a bound whose low bits are 0 depends only on the
 bits above them (`x < 0x400` on bits 10 and up), and a field read into the scratch
 register, stepped and written back keeps the bits the step leaves in place, so the
@@ -968,7 +989,11 @@ button shown only with its control one short of the answer is pressed with that
 position alone, whether the flags are added and subtracted or flipped. Its two
 puzzles explore 103 states by components, against 112,692 for every state. A
 control that goes round past its last position, below the bit of another kept only in
-another close-up, reads nothing dead in its own.
+another close-up, reads nothing dead in its own. Every screen of the save code that the
+exploration of every state reaches is reached, and play found for it; with a counter
+of progress of 16 values kept in codes, each scene of a walk sharing a save point adds
+8 states, fewer than the counter's values
+(`the_save_codes_screens_are_explored_once_for_each_save_point`).
 
 On the whole game (9,807 menus), with the generator's buttons flipped and the
 observatory's flags read by their digits, the exploration by components finishes:
@@ -977,11 +1002,17 @@ about 400 s exploring and the rest in the witness search. It reaches 7,751 menus
 and no scene is unreachable. Play is found for 3,203 of the menus; the other 4,548
 are reported as unconfirmed, as the witness search stops at its bounds (four million
 states searched, 200 million steps) rather than because they are out of play's
-reach. It reads nothing dead, and every menu has a way out. Before the tree was taken
-with the valve and the pilot, it reported `no_way_out` on three looks of the alcove
-inside the tree (4630): the tree below the island with the boiler's pressure in
-balance, where only the release is shown, and it shows the alcove again. Play never
-gives that state (the valves are outside the tree, and the tree leaves the island or
+reach. It reads nothing dead, and every menu has a way out. Exploring the save code's
+screens by save point (11 bounds, so 12 classes of the scene register) adds 3,014
+states, 27,781 in all, and the peak grows to 3.4 GB; the time stays about the same
+(1,420 s with other work running). It reaches the same 7,696 menus of the game's
+scenes and 125 more of the code's screens, 180 of the disc's own in all. The witness
+search does not keep up: it finds play for none of the new screens and for 606 fewer
+of the game's menus (5,277 menus unconfirmed in all), which changes no menu kept.
+Before the tree was taken with the valve and the pilot, it reported `no_way_out` on
+three looks of the alcove inside the tree (4630): the tree below the island with the
+boiler's pressure in balance, where only the release is shown, and it shows the
+alcove again. Play never gives that state (the valves are outside the tree, and the tree leaves the island or
 the bottom only out of balance; the exploration of every state of the stack of
 `ld-vm/tests/tree.rs` never shows those looks): the disc's screens keep for the scene
 the values of all its looks, met apart, so that coming back from them brought a
