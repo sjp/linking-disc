@@ -19,7 +19,7 @@ mod run;
 
 pub use check::{
     Area, Component, DEFAULT_MAX_STATES, Finding, FindingKind, Link, Look, MenuPath, Options,
-    ParseFindingKindError, Region, Report, check,
+    ParseFindingKindError, Region, Report, check, check_confirming,
 };
 pub use machine::{Bits, Fault, Key, Origin, ParseKeyError, Registers, State, Vm};
 pub use prune::{

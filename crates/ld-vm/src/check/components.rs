@@ -873,9 +873,10 @@ impl Explorer<'_, '_> {
         }
     }
 
-    /// Takes the moves and what each node needed, for the paths.
-    pub(super) fn take_graph(&mut self) -> Graph {
-        let menus = self.nodes.iter().map(|n| n.state.menu).collect();
+    /// Takes the moves and what each of `nodes` (the nodes explored) needed, for the
+    /// paths.
+    pub(super) fn take_graph(&mut self, nodes: &[super::Node]) -> Graph {
+        let menus = nodes.iter().map(|n| n.state.menu).collect();
         let parts = self.parts();
         let kept = parts.at.iter().map(|a| Rc::clone(&a.kept)).collect();
         // What only the exploration needs is let go before the witness search.
@@ -1047,7 +1048,7 @@ impl Graph {
     /// arrow keys that select its button. Played from first play, they need not show
     /// the node's menu, as each step may have been made with other values of the
     /// components.
-    fn steps(nodes: &[super::Node], vm: &Vm<'_>, mut node: usize) -> Vec<Key> {
+    pub(super) fn steps(nodes: &[super::Node], vm: &Vm<'_>, mut node: usize) -> Vec<Key> {
         let mut steps = Vec::new();
         while let Parent::Press { from, button, key } = nodes[node].parent {
             steps.push((from, button, key));

@@ -710,12 +710,43 @@ impl Report {
 /// produces from first play, up to `options.max_states` states, and does not tell
 /// states apart by the values of `options.untracked`.
 pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
+    check_confirming(disc, options, |_| true)
+}
+
+/// Checks `disc` as [`check`] does, but with the state taken apart by components
+/// ([`Options::components`]) looks for play on the machine that shows each menu (the
+/// witness search) only if `confirm` asks for it, given the report without it, in which
+/// every path is the way the exploration found and is unconfirmed. Only the paths and
+/// the [`Finding::UnconfirmedMenu`] findings differ: a caller that needs only which
+/// menus the exploration reached (to leave out the others, say) is spared the search.
+pub fn check_confirming(
+    disc: &CompiledDisc,
+    options: &Options,
+    confirm: impl FnOnce(&Report) -> bool,
+) -> Report {
     let vm = Vm::new(disc);
-    let stateless = disc.gprms_used.is_empty();
     let mut found = BTreeSet::new();
     check_targets(disc, &mut found);
+    let mut confirm = Some(confirm);
+    let (explored, noted) = Explorer::new(vm, options).run(&mut |explored, noted| {
+        let mut found = found.clone();
+        found.extend(noted.iter().cloned());
+        let report = report(disc, &vm, options, explored, found);
+        confirm.take().is_some_and(|confirm| confirm(&report))
+    });
+    found.extend(noted);
+    report(disc, &vm, options, &explored, found)
+}
 
-    let explored = explore(&vm, options, &mut found);
+/// The report of the exploration `explored` of `disc`, which found `found` on the way.
+fn report(
+    disc: &CompiledDisc,
+    vm: &Vm<'_>,
+    options: &Options,
+    explored: &Explored,
+    mut found: BTreeSet<Finding>,
+) -> Report {
+    let stateless = disc.gprms_used.is_empty();
     if explored.start == Err(Fault::NoStart) {
         found.insert(Finding::NoStart);
     }
@@ -813,8 +844,13 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
             let m = disc.menu(menu).expect("reached menus exist");
             let (keys, state, confirmed) = match &explored.found {
                 Some(found) => found[&menu].clone(),
+                // Not looked for: the way the exploration by components found.
+                None if explored.components => {
+                    let keys = components::Graph::steps(&explored.nodes, vm, node);
+                    (keys, explored.nodes[node].state, false)
+                }
                 None => {
-                    let (keys, state) = explored.path(&vm, node);
+                    let (keys, state) = explored.path(vm, node);
                     (keys, state, true)
                 }
             };
@@ -1034,8 +1070,11 @@ struct Explored {
     /// Whether the exploration explored menu by menu, so that paths need the arrow
     /// keys that select each button.
     by_menu: bool,
-    /// With the state taken apart by components, the path found to each menu shown.
+    /// With the state taken apart by components, the path found to each menu shown,
+    /// if looked for.
     found: Option<BTreeMap<MenuRef, components::Found>>,
+    /// Whether the state was taken apart by components.
+    components: bool,
 }
 
 impl Explored {
@@ -2861,7 +2900,13 @@ impl<'a, 'o> Explorer<'a, 'o> {
         replays
     }
 
-    fn run(mut self) -> (Explored, BTreeSet<Finding>) {
+    /// Explores from first play, and with the state taken apart by components looks for
+    /// play that shows each menu if `confirm` asks for it, given what was explored and
+    /// found.
+    fn run(
+        mut self,
+        confirm: &mut dyn FnMut(&Explored, &BTreeSet<Finding>) -> bool,
+    ) -> (Explored, BTreeSet<Finding>) {
         let vm = self.vm;
         let start = {
             let notes = &mut self.notes;
@@ -2942,25 +2987,32 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 _ => Finding::JumpLoop { menu, scene },
             });
         }
-        let paths = self.components.is_some().then(|| {
-            let graph = self.take_graph();
-            let explorer = &self;
-            components::paths(&self.nodes, &self.shown, &vm, &graph, &|s| {
-                let context = explorer.context(&s);
-                explorer.key(s, &context)
-            })
-        });
-        let explored = Explored {
+        let mut explored = Explored {
             start,
-            found: paths,
-            nodes: self.nodes,
-            shown: self.shown,
-            entered: self.notes.entered,
-            way_out: self.notes.way_out,
-            edges: self.edges,
-            calls: self.calls,
+            found: None,
+            components: self.components.is_some(),
+            nodes: std::mem::take(&mut self.nodes),
+            shown: std::mem::take(&mut self.shown),
+            entered: std::mem::take(&mut self.notes.entered),
+            way_out: std::mem::take(&mut self.notes.way_out),
+            edges: std::mem::take(&mut self.edges),
+            calls: std::mem::take(&mut self.calls),
             by_menu: self.options.by_menu,
         };
+        if explored.components && confirm(&explored, &found) {
+            let graph = self.take_graph(&explored.nodes);
+            let explorer = &self;
+            explored.found = Some(components::paths(
+                &explored.nodes,
+                &explored.shown,
+                &vm,
+                &graph,
+                &|s| {
+                    let context = explorer.context(&s);
+                    explorer.key(s, &context)
+                },
+            ));
+        }
         (explored, found)
     }
 }
@@ -2987,13 +3039,4 @@ fn reach(menu: &Menu) -> Vec<u64> {
             bits
         })
         .collect()
-}
-
-/// Explores every state the keys reach from first play, as [`check`] describes, and
-/// adds to `found` what goes wrong on the way: chains that run past their end, entry
-/// loops, reads of unwritten registers, overflows and reads of dead bits.
-fn explore(vm: &Vm<'_>, options: &Options, found: &mut BTreeSet<Finding>) -> Explored {
-    let (explored, mut noted) = Explorer::new(*vm, options).run();
-    found.append(&mut noted);
-    explored
 }

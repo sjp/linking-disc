@@ -11,7 +11,9 @@ use ld_compile::{
 };
 use ld_ir::{Condition, Disc, Life, Scene, SceneId, VariableId, VideoStandard};
 
-use crate::check::{Area, Component, Finding, FindingKind, Options, Region, Report, check};
+use crate::check::{
+    Area, Component, Finding, FindingKind, Options, Region, Report, check_confirming,
+};
 use crate::machine::Bits;
 
 /// The most times a disc is compiled again without what the last check did not reach.
@@ -968,7 +970,9 @@ fn groups(
 ///
 /// The exploration by components stands for every state play reaches, and perhaps
 /// more: a menu it reaches is kept whether or not play is found that shows it, and
-/// those without are reported as allowed (`unconfirmed_menu`).
+/// those without are reported as allowed (`unconfirmed_menu`). Play is looked for
+/// (the witness search of [`check_confirming`]) only in the last round, whose report is
+/// returned: the others need only which menus the exploration reached.
 ///
 /// The disc's own screens (the code and pages screens, the keypads and the loader)
 /// are kept whole, as their menus follow from codes and pages the exploration samples:
@@ -995,29 +999,24 @@ pub fn compile_pruned(
     loop {
         rounds += 1;
         let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
-        let mut report = check(&program, &component_options(&disc, limits, &options)?);
-        // The bound counts whether or not `options` allows stopping at it.
-        let bounded = report
-            .findings
-            .iter()
-            .chain(&report.allowed)
-            .any(|f| f.kind() == FindingKind::StateBound);
-        let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
-        // Findings left as allowed: the screens' unused menus, the menus reached with
-        // no play found, and with a bound, every menu not reached.
+        // The witness search is made only in the round that prunes nothing more: the
+        // others need only which menus the exploration reached.
+        let mut plan = None;
+        let mut report = check_confirming(
+            &program,
+            &component_options(&disc, limits, &options)?,
+            |report| {
+                let p = Plan::of(&disc, &program, &keep, report);
+                let last = p.bounded || rounds == MAX_ROUNDS || p.prunes_nothing(&keep);
+                plan = Some(p);
+                last
+            },
+        );
+        let plan = plan.expect("the check gives its report to plan from");
         let (allowed, findings): (Vec<Finding>, Vec<Finding>) =
             std::mem::take(&mut report.findings)
                 .into_iter()
-                .partition(|f| match *f {
-                    Finding::UnusedMenu { menu, scene } => {
-                        bounded
-                            || !ours.contains(&scene)
-                            || program.menu(menu).is_some_and(|m| m.still.is_none())
-                    }
-                    Finding::UnreachableMenu { .. } => bounded,
-                    Finding::UnconfirmedMenu { .. } => true,
-                    _ => false,
-                });
+                .partition(|f| plan.allows(&program, f));
         report.findings = findings;
         report.allowed.extend(allowed);
         report.allowed.sort();
@@ -1028,10 +1027,55 @@ pub fn compile_pruned(
                 *menus_before.entry(m.scene).or_insert(0) += 1;
             }
         }
+        if plan.bounded || rounds == MAX_ROUNDS || plan.prunes_nothing(&keep) {
+            return Ok(Pruned {
+                disc,
+                program,
+                report,
+                menus_pruned: first - menus,
+                menus_before,
+                scenes_pruned: scenes_pruned.into_iter().collect(),
+                rounds,
+            });
+        }
+        keep = plan.kept;
+        drop_scenes(&mut disc, &plan.unreachable);
+        for scene in &plan.unreachable {
+            keep.0.remove(scene);
+        }
+        scenes_pruned.extend(plan.unreachable);
+    }
+}
 
-        let unused: BTreeSet<SceneId> = report
+/// What a round of [`compile_pruned`] leaves out, from the check of its program.
+struct Plan {
+    /// Whether the exploration stopped at its bound.
+    bounded: bool,
+    /// The disc's scenes.
+    ours: BTreeSet<SceneId>,
+    /// The looks to keep of each scene, those no play shows left out.
+    kept: KeptLooks,
+    /// The scenes no play reaches, to leave out.
+    unreachable: BTreeSet<SceneId>,
+}
+
+impl Plan {
+    fn of(disc: &Disc, program: &CompiledDisc, keep: &KeptLooks, report: &Report) -> Plan {
+        // The bound counts whether or not the options allow stopping at it.
+        let bounded = report
             .findings
             .iter()
+            .chain(&report.allowed)
+            .any(|f| f.kind() == FindingKind::StateBound);
+        let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
+        let mut plan = Plan {
+            bounded,
+            ours,
+            kept: keep.clone(),
+            unreachable: BTreeSet::new(),
+        };
+        let failing = || report.findings.iter().filter(|f| !plan.allows(program, f));
+        let unused: BTreeSet<SceneId> = failing()
             .filter_map(|f| match *f {
                 Finding::UnusedMenu { scene, .. } => Some(scene),
                 _ => None,
@@ -1042,12 +1086,10 @@ pub fn compile_pruned(
             .iter()
             .flat_map(|c| c.scenes.iter().copied())
             .collect();
-        let unreachable: BTreeSet<SceneId> = report
-            .findings
-            .iter()
+        let unreachable: BTreeSet<SceneId> = failing()
             .filter_map(|f| match *f {
                 Finding::UnreachableMenu { scene, .. }
-                    if ours.contains(&scene)
+                    if plan.ours.contains(&scene)
                         && scene != disc.entry
                         && !checkpoints.contains(&scene) =>
                 {
@@ -1068,23 +1110,30 @@ pub fn compile_pruned(
                 kept.0.entry(path.scene).or_default().insert(look);
             }
         }
-        if bounded || rounds == MAX_ROUNDS || (kept == keep && unreachable.is_empty()) {
-            return Ok(Pruned {
-                disc,
-                program,
-                report,
-                menus_pruned: first - menus,
-                menus_before,
-                scenes_pruned: scenes_pruned.into_iter().collect(),
-                rounds,
-            });
+        plan.kept = kept;
+        plan.unreachable = unreachable;
+        plan
+    }
+
+    /// Whether the round leaves out nothing more than `keep` does.
+    fn prunes_nothing(&self, keep: &KeptLooks) -> bool {
+        self.kept == *keep && self.unreachable.is_empty()
+    }
+
+    /// Whether finding `f` is left as allowed: the screens' unused menus and the
+    /// chains of commands no play enters, the menus reached with no play found, and
+    /// with a bound, every menu not reached.
+    fn allows(&self, program: &CompiledDisc, f: &Finding) -> bool {
+        match *f {
+            Finding::UnusedMenu { menu, scene } => {
+                self.bounded
+                    || !self.ours.contains(&scene)
+                    || program.menu(menu).is_some_and(|m| m.still.is_none())
+            }
+            Finding::UnreachableMenu { .. } => self.bounded,
+            Finding::UnconfirmedMenu { .. } => true,
+            _ => false,
         }
-        keep = kept;
-        drop_scenes(&mut disc, &unreachable);
-        for scene in &unreachable {
-            keep.0.remove(scene);
-        }
-        scenes_pruned.extend(unreachable);
     }
 }
 

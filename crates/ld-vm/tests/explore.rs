@@ -26,8 +26,8 @@ use ld_ir::{
     Variant, VideoStandard,
 };
 use ld_vm::{
-    Finding, FindingKind, Look, Options, Pruned, Report, Vm, check, checkpoint_codes,
-    compile_pruned, component_options, exploration_options,
+    Finding, FindingKind, Look, Options, Pruned, Report, Vm, check, check_confirming,
+    checkpoint_codes, compile_pruned, component_options, exploration_options,
 };
 
 /// The island's switches, kept for the whole game but not in save codes.
@@ -648,6 +648,44 @@ fn menus_only_values_taken_apart_reach_are_reported_unconfirmed() {
             .filter(|&&m| !program.menu(m).unwrap().scene.is_screen())
             .all(|m| menus.contains(m))
     );
+}
+
+#[test]
+fn without_the_witness_search_every_path_is_the_way_the_exploration_found() {
+    let disc = dial_in_door(walk_beyond(game_with(&[PUZZLE_A])));
+    let limits = Limits::NATIVE;
+    let program = program(&disc, &limits);
+    let options = component_options(&disc, &limits, &every_state(&disc)).unwrap();
+    let confirmed = check(&program, &options);
+    let mut asked = 0;
+    let unconfirmed = check_confirming(&program, &options, |report| {
+        asked += 1;
+        assert!(report.paths.iter().all(|p| p.unconfirmed));
+        false
+    });
+    assert_eq!(asked, 1);
+    // The same menus, states and findings, but for the menus with no play found.
+    assert_eq!(unconfirmed.states, confirmed.states);
+    let menus = |r: &Report| r.paths.iter().map(|p| p.menu).collect::<Vec<_>>();
+    assert_eq!(menus(&unconfirmed), menus(&confirmed));
+    assert!(unconfirmed.paths.iter().all(|p| p.unconfirmed));
+    let other = |r: &Report| {
+        r.findings
+            .iter()
+            .chain(&r.allowed)
+            .filter(|f| f.kind() != FindingKind::UnconfirmedMenu)
+            .copied()
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(other(&unconfirmed), other(&confirmed));
+    let unconfirmed_findings = unconfirmed
+        .findings
+        .iter()
+        .filter(|f| f.kind() == FindingKind::UnconfirmedMenu)
+        .count();
+    assert_eq!(unconfirmed_findings, unconfirmed.paths.len());
+    // Asked for, the search gives the same report as the check.
+    assert_eq!(check_confirming(&program, &options, |_| true), confirmed);
 }
 
 #[test]
