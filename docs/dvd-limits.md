@@ -950,7 +950,11 @@ only as before.) So each symbol's screens are explored with every code play show
 once for each save point rather than once for each of the game's 1,416 scenes they
 are shown from. The witness search reaches such a screen from where play entered the
 screens: they change no state, so the values a press there needs are made to hold
-before entering them, and the presses from there made again.
+before entering them, and the presses from there made again. It takes these nodes
+only once it has done with every other, with budgets of their own: their ways out
+lead into the game's nodes, and taken with the others they used up the few moves into
+each node the search tries, and its budgets, on presses play makes only through the
+screens.
 
 Following bit by bit, a test against a bound whose low bits are 0 depends only on the
 bits above them (`x < 0x400` on bits 10 and up), and a field read into the scratch
@@ -1004,11 +1008,13 @@ are reported as unconfirmed, as the witness search stops at its bounds (four mil
 states searched, 200 million steps) rather than because they are out of play's
 reach. It reads nothing dead, and every menu has a way out. Exploring the save code's
 screens by save point (11 bounds, so 12 classes of the scene register) adds 3,014
-states, 27,781 in all, and the peak grows to 3.4 GB; the time stays about the same
-(1,420 s with other work running). It reaches the same 7,696 menus of the game's
-scenes and 125 more of the code's screens, 180 of the disc's own in all. The witness
-search does not keep up: it finds play for none of the new screens and for 606 fewer
-of the game's menus (5,277 menus unconfirmed in all), which changes no menu kept.
+states, 27,781 in all, and the peak grows to 3.4 GB. It reaches the same 7,696 menus
+of the game's scenes and 125 more of the code's screens, 180 of the disc's own in all.
+Taking those screens' nodes with the others, the witness search found play for 606
+fewer of the game's menus; taking them last, with an eighth of the budgets, it finds
+play for as many as before (4,527 of the game's menus unconfirmed, 4,671 menus in
+all) and for none of the new screens, in about 30 s more: 1,550 s in all, about 630 s
+exploring and 880 s in the search of the game's nodes. No menu kept changes.
 Before the tree was taken with the valve and the pilot, it reported `no_way_out` on
 three looks of the alcove inside the tree (4630): the tree below the island with the
 boiler's pressure in balance, where only the release is shown, and it shows the
