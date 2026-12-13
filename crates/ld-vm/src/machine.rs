@@ -851,7 +851,8 @@ impl Shadow for Taint {
 /// bits it is made from, are *decisions*: each is noted with the original bits it
 /// depends on and which way it went. A run from other original bits that makes every
 /// decision the same way runs the same commands, leaves the same constants and makes
-/// each other bit from the same original bits in the same way.
+/// each other bit from the same original bits in the same way. Each register also has
+/// a number that its value is at most in every such run: the bits above it hold 0.
 #[derive(Clone, Debug)]
 pub(crate) struct Provenance {
     /// For each register, the register whose original bits its `same` bits hold.
@@ -863,6 +864,9 @@ pub(crate) struct Provenance {
     /// The bits made some other way, from the original bits `mixed`.
     made: [u16; GPRMS as usize],
     mixed: [Bits; GPRMS as usize],
+    /// For each register, a number its value is at most in every run that makes each
+    /// decision the same way.
+    top: [u16; GPRMS as usize],
     /// The original bits the decisions depended on.
     pub read: Bits,
     /// The decisions that depended on original bits, in the order made: the bits, and
@@ -899,6 +903,7 @@ impl Default for Provenance {
             flip: [0; GPRMS as usize],
             made: [0; GPRMS as usize],
             mixed: [NO_BITS; GPRMS as usize],
+            top: [u16::MAX; GPRMS as usize],
             read: NO_BITS,
             decisions: Vec::new(),
             prefer: NO_BITS,
@@ -954,6 +959,7 @@ impl Provenance {
     }
 
     fn copy(&mut self, d: usize, g: usize) {
+        self.top[d] = self.top[g];
         self.from[d] = self.from[g];
         self.same[d] = self.same[g];
         self.flip[d] = self.flip[g];
@@ -984,6 +990,42 @@ impl Provenance {
             }
         }
         best.map_or(NO_BITS, |(_, _, sources)| sources)
+    }
+
+    /// Register `d`, which now holds `value`, is at most `top` in every run that makes
+    /// each decision the same way: so are the constants and the other bits at their
+    /// highest, and the bits above that hold 0.
+    fn bound(&mut self, d: usize, value: u16, top: u32) {
+        let top = top.min(u32::from(value | self.dependent(d))) as u16;
+        self.top[d] = top;
+        self.clear(d, !up_to(u32::from(top)));
+    }
+
+    /// The highest value of `set` with operand `b` (register `r`) on register `d`, in
+    /// every run that makes each decision the same way, where it stays within the
+    /// range; past the range, the result is a constant and its own value bounds it.
+    fn highest(&self, set: Set, d: usize, b: u16, r: Option<usize>) -> u32 {
+        let top_a = u32::from(self.top[d]);
+        let (top_b, low_b) = match r {
+            Some(g) => (u32::from(self.top[g]), u32::from(b & !self.dependent(g))),
+            None => (u32::from(b), u32::from(b)),
+        };
+        match set.op {
+            SetOp::Mov => top_b,
+            SetOp::Swap => match r {
+                Some(_) => top_b,
+                None => u32::from(b),
+            },
+            SetOp::And => top_a.min(top_b),
+            SetOp::Or | SetOp::Xor => u32::from(up_to(top_a.max(top_b))),
+            SetOp::Add => top_a + top_b,
+            // At least the operand's constant bits are taken away, where the value
+            // stays at least 0.
+            SetOp::Sub => top_a.saturating_sub(low_b),
+            SetOp::Mul => top_a * top_b,
+            SetOp::Div => top_a / low_b.max(1),
+            SetOp::Mod => top_a.min(top_b.saturating_sub(1)),
+        }
     }
 
     /// Notes a decision on the original bits `sources` that went the way `held` says.
@@ -1125,8 +1167,10 @@ impl Shadow for Provenance {
             Operand::Gprm(g) => (gprms[usize::from(g)], Some(usize::from(g))),
         };
         let a = gprms[d];
+        let highest = self.highest(set, d, b, r);
+        let top_d = self.top[d];
         match (set.op, r) {
-            (SetOp::Mov | SetOp::Swap, Some(g)) if g == d => {}
+            (SetOp::Mov | SetOp::Swap, Some(g)) if g == d => return,
             (SetOp::Mov, Some(g)) => self.copy(d, g),
             (SetOp::Swap, Some(g)) => {
                 let ours = (
@@ -1144,10 +1188,23 @@ impl Shadow for Provenance {
                     self.made[g],
                     self.mixed[g],
                 ) = ours;
+                self.top[g] = top_d;
             }
             (SetOp::Mov | SetOp::Swap, None) => self.clear(d, u16::MAX),
             (SetOp::And | SetOp::Or | SetOp::Xor, _) => self.bitwise(set.op, d, (a, b), r),
             (op, _) => self.arithmetic(op, d, (a, b), r),
+        }
+        let mut after = *gprms;
+        set.apply(&mut after);
+        // Past the range, the result is a constant (`bound` takes its value).
+        let highest = if overflows(set, gprms) {
+            u32::MAX
+        } else {
+            highest
+        };
+        self.bound(d, after[d], highest);
+        if let (SetOp::Swap, Some(g)) = (set.op, r) {
+            self.bound(g, after[g], u32::from(self.top[g]));
         }
     }
 
@@ -1183,6 +1240,7 @@ impl Shadow for Provenance {
         let at_most = match (test.compare, held) {
             (Comparison::Eq, true) | (Comparison::Ne, false) => {
                 self.clear(g, u16::MAX);
+                self.top[g] = test.value;
                 return;
             }
             (Comparison::Lt, true) | (Comparison::Ge, false) => Some(v.checked_sub(1)),
@@ -1191,7 +1249,7 @@ impl Shadow for Provenance {
             _ => None,
         };
         match at_most {
-            Some(Some(top)) => self.clear(g, !up_to(top)),
+            Some(Some(top)) => self.bound(g, gprms[g], top),
             // Below 0: no run goes this way.
             Some(None) => self.clear(g, u16::MAX),
             None => {}
@@ -1514,5 +1572,152 @@ mod tests {
         let p = traced(&mut gprms, &[constant(0, SetOp::Add, 10 << 9)]);
         assert_eq!(p.decisions, vec![(top, false)]);
         assert_eq!(p.dependent(0), 0);
+    }
+
+    /// A step of a press: a command, or commands run where a test holds.
+    enum Step {
+        Set(Set),
+        When(Test, Vec<Set>),
+    }
+
+    fn test(compare: ld_ir::Comparison, value: u16) -> Test {
+        Test {
+            gprm: 1,
+            compare,
+            value,
+        }
+    }
+
+    /// Runs `steps` on `gprms` with a provenance alongside; also gives the way each
+    /// test and each command went (held, or within the range).
+    fn stepped(gprms: &mut [u16; GPRMS as usize], steps: &[Step]) -> (Provenance, Vec<bool>) {
+        let mut p = Provenance::default();
+        let mut ways = Vec::new();
+        let set = |p: &mut Provenance,
+                   ways: &mut Vec<bool>,
+                   gprms: &mut [u16; GPRMS as usize],
+                   s: &Set| {
+            ways.push(overflows(*s, gprms));
+            p.set(*s, gprms);
+            s.apply(gprms);
+        };
+        for step in steps {
+            match step {
+                Step::Set(s) => set(&mut p, &mut ways, gprms, s),
+                Step::When(t, sets) => {
+                    p.test(*t, gprms);
+                    let held = t.holds(gprms);
+                    ways.push(held);
+                    if held {
+                        for s in sets {
+                            set(&mut p, &mut ways, gprms, s);
+                        }
+                    }
+                }
+            }
+        }
+        (p, ways)
+    }
+
+    /// A step of the field of ten values in bits 8 to 11 of register 0, through
+    /// register 1, as the compiler writes it: on by `amount` and round past the last
+    /// value, or on and held at the last value, or down and held at 0.
+    fn dial(amount: u16, wrap: bool, add: bool) -> Vec<Step> {
+        use ld_ir::Comparison;
+        let n = 10;
+        let mut steps = vec![
+            Step::Set(register(1, SetOp::Mov, 0)),
+            Step::Set(constant(1, SetOp::And, 0x0f00)),
+            Step::Set(constant(1, SetOp::Div, 0x0100)),
+        ];
+        match (wrap, add) {
+            (true, _) => {
+                let by = if add { amount } else { n - amount };
+                steps.push(Step::Set(constant(1, SetOp::Add, by)));
+                steps.push(Step::When(
+                    test(Comparison::Ge, n),
+                    vec![constant(1, SetOp::Sub, n)],
+                ));
+            }
+            (false, true) => {
+                steps.push(Step::Set(constant(1, SetOp::Add, amount)));
+                steps.push(Step::When(
+                    test(Comparison::Gt, n - 1),
+                    vec![constant(1, SetOp::Mov, n - 1)],
+                ));
+            }
+            (false, false) => {
+                steps.push(Step::When(
+                    test(Comparison::Lt, amount),
+                    vec![constant(1, SetOp::Mov, amount)],
+                ));
+                steps.push(Step::Set(constant(1, SetOp::Sub, amount)));
+            }
+        }
+        for set in [
+            constant(1, SetOp::Mul, 0x0100),
+            constant(0, SetOp::And, !0x0f00),
+            register(0, SetOp::Or, 1),
+        ] {
+            steps.push(Step::Set(set));
+        }
+        steps
+    }
+
+    #[test]
+    fn a_field_going_round_past_its_last_value_leaves_the_bit_above_it_alone() {
+        // At 9, one on goes past the last value, 9, and back by ten: the result is
+        // at most 15 + 1 - 10 whatever the field held, so the bit above the field,
+        // another field's, stays in place and nothing is made from it.
+        let mut gprms = [0; GPRMS as usize];
+        gprms[0] = 0x1900;
+        let (p, _) = stepped(&mut gprms, &dial(1, true, true));
+        assert_eq!(gprms[0], 0x1000);
+        let mut field = [0; GPRMS as usize];
+        field[0] = 0x0f00;
+        assert_eq!(p.kept(0).0 & 0x1000, 0x1000);
+        assert_eq!(p.sources(0, 0x0f00), field);
+        assert!(p.decisions.iter().all(|(bits, _)| bits[0] & 0x1000 == 0));
+        // Going round one way, the field is at most 6, so its top bit is 0 too.
+        assert_eq!(p.dependent(0) & 0x0f00, 0x0700);
+    }
+
+    #[test]
+    fn the_bounds_hold_for_every_run_that_decides_the_same_way() {
+        // For each step of the dial and each value of register 0's bits 7 to 13, a
+        // run from any other such value that goes each way the same leaves the same
+        // constants, keeps the bits kept in place, and is at most each register's
+        // bound.
+        let mut steps = Vec::new();
+        for amount in [1, 3, 9] {
+            for (wrap, add) in [(true, true), (true, false), (false, true), (false, false)] {
+                steps.push(dial(amount, wrap, add));
+            }
+        }
+        let start = |x: u16| {
+            let mut gprms = [0; GPRMS as usize];
+            gprms[0] = 0x8041 | x << 7;
+            gprms
+        };
+        for steps in &steps {
+            for x in 0..1 << 7 {
+                let mut gprms = start(x);
+                let (p, ways) = stepped(&mut gprms, steps);
+                for y in 0..1 << 7 {
+                    let original = start(y);
+                    let mut other = original;
+                    if stepped(&mut other, steps).1 != ways {
+                        continue;
+                    }
+                    for g in 0..GPRMS as usize {
+                        let constant = !p.dependent(g);
+                        assert_eq!(other[g] & constant, gprms[g] & constant, "{x} {y} g{g}");
+                        let (kept, flip) = p.kept(g);
+                        assert_eq!(other[g] & kept, (original[g] ^ flip) & kept, "{x} {y} g{g}");
+                        assert!(other[g] <= p.top[g], "{x} {y} g{g}");
+                    }
+                }
+            }
+        }
     }
 }

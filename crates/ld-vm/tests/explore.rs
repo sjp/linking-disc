@@ -14,7 +14,8 @@
 //! with the control. The island's walks, which read nothing, are explored once rather
 //! than once for every value of the island's shared state. A lever of the age whose
 //! bits a panel's control shares is the lever's own in its scenes, and the screens
-//! shown there are a way there and back.
+//! shown there are a way there and back. A control that goes round past its last
+//! position never reaches the bit above its field, dead in its close-up.
 
 use std::collections::BTreeSet;
 
@@ -1625,4 +1626,42 @@ fn bits_an_age_part_shares_with_a_panel_are_its_own_there() {
         many_alone - few_alone,
         "{few} then {many} states"
     );
+}
+
+#[test]
+fn a_dial_going_round_leaves_the_bit_above_its_field_alone() {
+    // The panel's controls are each kept in their own close-up only: the first, of
+    // ten positions, in four bits, and the second, of twenty, in the same bits and
+    // the one above, which is dead in the first's close-up. Going round, the first
+    // control steps past its last position and back by ten; it never reaches the bit
+    // above its field, so its close-up reads nothing dead.
+    let limits = Limits::NATIVE;
+    let mut disc = game_with_panel(10);
+    for v in &mut disc.variables {
+        if v.id == CONTROL_A {
+            v.life = Life::Local(vec![SceneId(601)]);
+        } else if v.id == CONTROL_B {
+            v.life = Life::Local(vec![SceneId(602)]);
+            v.values = 20;
+        }
+    }
+    let allocation = ld_compile::allocate(&disc, &limits).unwrap();
+    let a = allocation.field(CONTROL_A).copied().unwrap();
+    let b = allocation.field(CONTROL_B).copied().unwrap();
+    let above = (a.mask() << 1) & !a.mask();
+    assert_eq!(a.gprm, b.gprm);
+    assert_eq!(b.mask() & (a.mask() | above), a.mask() | above);
+    let options = component_options(&disc, &limits, &every_state(&disc)).unwrap();
+    assert_ne!(options.dead[&SceneId(601)][usize::from(a.gprm)] & above, 0);
+    let program = program(&disc, &limits);
+    let every = check(&program, &every_state(&disc));
+    assert!(every.passed(), "{:?}", every.findings);
+    let (parts, extra) = by_components(&disc, &limits, &program, &every);
+    assert!(
+        parts
+            .findings
+            .iter()
+            .all(|f| f.kind() != FindingKind::DeadRead)
+    );
+    assert_eq!(extra, BTreeSet::new());
 }
