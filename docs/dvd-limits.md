@@ -972,8 +972,8 @@ another close-up, reads nothing dead in its own.
 
 On the whole game (9,807 menus), with the generator's buttons flipped and the
 observatory's flags read by their digits, the exploration by components finishes:
-24,767 states in about 1,320 s with the witness search, 3.1 GB at the peak (release
-build, 116 components). It reaches 7,751 menus: 1,019 of the scenes' looks are unused
+24,767 states in about 1,320 s, 3.1 GB at the peak (release build, 116 components):
+about 400 s exploring and the rest in the witness search. It reaches 7,751 menus: 1,019 of the scenes' looks are unused
 and no scene is unreachable. Play is found for 3,203 of the menus; the other 4,548
 are reported as unconfirmed, as the witness search stops at its bounds (four million
 states searched, 200 million steps) rather than because they are out of play's
@@ -986,18 +986,22 @@ the bottom only out of balance; the exploration of every state of the stack of
 `ld-vm/tests/tree.rs` never shows those looks): the disc's screens keep for the scene
 the values of all its looks, met apart, so that coming back from them brought a
 tree's position from one look together with a valve's from another, and the pilot
-out, met with the tree at the bottom, with the tree at the island. Taken together,
-the three take only the values play gives them together, and `ld-vm/tests/tree.rs`
-checks that the stack explored by components has a way out of every menu.
+out, met with the tree at the bottom, with the tree at the island. Telling the
+screens' states apart by the menu they were entered from does not remove it alone:
+values met apart are paired within the game's own menus too. Taken together, the
+three take only the values play gives them together, and `ld-vm/tests/tree.rs` checks that the stack explored by components has
+a way out of every menu.
 
 The build (`compile_pruned`) checks the whole game this way. It compiles it twice: the
 first check leaves out 854 menus of looks no play shows (no scene is unreachable), and
 the second, on the 8,953 menus left in 10 titlesets, finds nothing more to leave out.
 Of the 7,751 menus it reaches, play is found for 3,462 and 4,289 are kept unconfirmed;
 the other menus kept are the disc's screens, kept whole, and chains of commands. It
-is the same for PAL and NTSC. The two checks take about 2,700 s to compile and check
-for each standard (2,692 s for PAL, 2,707 s for NTSC; each `build` checks its own
-program), and the whole build peaks at 3.2 GB (release build):
+is the same for PAL and NTSC. Compiling and checking takes about 1,570 s for each
+standard (1,573 s for PAL; each `build` checks its own program), as only the second
+check looks for play (about 370 s exploring in each round and 800 s searching in the
+second); when both looked for play it took about 2,700 s (2,692 s for PAL, 2,707 s for
+NTSC). The whole build peaks at 3.2 GB (release build):
 
 | Age | Menus before | Menus after |
 |---|---:|---:|
@@ -1037,9 +1041,11 @@ until nothing more is left out:
 This leaves the program the same in every state play gives: the exploration by
 components stands for every state play reaches, and a menu it reaches is kept whether
 or not play is found that shows it (its `unconfirmed_menu` finding is reported as
-allowed). The disc's own screens
-(the code and pages screens, the keypads and the loader) are kept whole, as their menus
-follow from codes and pages the exploration samples, and so are a scene's chains of
+allowed). Only the last round, which finds nothing more to leave out, looks for play
+on the machine (the witness search, `ld_vm::check_confirming`): the others need only
+which menus the exploration reached, and their report would be dropped. The disc's
+own screens (the code and pages screens, the keypads and the loader) are kept whole,
+as their menus follow from codes and pages the exploration samples, and so are a scene's chains of
 commands that no play enters (the far ends of tests that never pass, which go with the
 looks): their `unused_menu` findings are reported as allowed. If the exploration stops
 at its bound, nothing is pruned, and the `unused_menu` and `unreachable_menu` findings
