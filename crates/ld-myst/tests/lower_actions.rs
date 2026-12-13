@@ -5,7 +5,7 @@
 
 use std::io::Cursor as Bytes;
 
-use ld_ir::{AtEnd, Button, Comparison, Condition, Disc, Effect, Scene, SceneId, VariableId};
+use ld_ir::{Button, Comparison, Condition, Disc, Effect, Scene, SceneId, VariableId};
 use ld_mohawk::Archive;
 use ld_myst::{Lowering, NavGraph, Stack, lower_stack_with_state};
 use ld_testkit::hotspot::{SwitchPayload, script};
@@ -398,10 +398,9 @@ fn a_page_put_in_its_book_sets_its_bit_and_the_fireplace_page_loses() {
         shelf,
         1,
         &[
-            Effect::Add {
+            Effect::FlipBits {
                 variable: var(RED_PAGES),
-                amount: 2,
-                at_end: AtEnd::Clamp,
+                mask: 2,
             },
             Effect::Set {
                 variable: var(HELD_PAGE),
@@ -509,10 +508,9 @@ fn leaving_the_dock_shuts_the_vault_and_runs_the_exit_script() {
 fn leaving_the_cover_completes_a_book_with_its_five_pages() {
     let disc = lower().disc;
     let cover = scene(&disc, 4);
-    let complete = Effect::Add {
+    let complete = Effect::FlipBits {
         variable: var(RED_PAGES),
-        amount: 64,
-        at_end: AtEnd::Clamp,
+        mask: 64,
     };
     let five = Condition::Or(vec![eq(var(RED_PAGES), 31), eq(var(RED_PAGES), 63)]);
     for index in [0, 1] {

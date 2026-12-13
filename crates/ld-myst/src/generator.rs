@@ -161,7 +161,7 @@ pub(crate) fn button_cases(button: u16) -> Option<Vec<Case>> {
         (
             1,
             voltages(weight, top),
-            [Write::Subtract(DOWN, bit), Write::Subtract(VOLTAGE, weight)],
+            [Write::FlipBits(DOWN, bit), Write::Subtract(VOLTAGE, weight)],
         ),
     ];
     let mut cases = Vec::new();
@@ -343,7 +343,7 @@ mod tests {
         for write in &case.writes {
             match *write {
                 Write::AddBit(DOWN, bit) => down += bit,
-                Write::Subtract(DOWN, bit) => down -= bit,
+                Write::FlipBits(DOWN, bit) => down ^= bit,
                 Write::Add(VOLTAGE, w) => voltage += w,
                 Write::Subtract(VOLTAGE, w) => voltage -= w,
                 Write::Set(TRIPPED, t) => tripped = t,

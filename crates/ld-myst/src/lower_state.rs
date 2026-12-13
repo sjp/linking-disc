@@ -441,6 +441,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             Write::FlipBits(_, mask) if values.is_power_of_two() && mask < values => {
                 Effect::FlipBits { variable, mask }
             }
+            // A bit known to be clear is set by flipping it, which leaves the others as
+            // they are rather than carrying into them.
+            Write::AddBit(_, bit)
+                if values.is_power_of_two() && bit.is_power_of_two() && bit < values =>
+            {
+                Effect::FlipBits {
+                    variable,
+                    mask: bit,
+                }
+            }
             Write::AddBit(_, amount) | Write::Add(_, amount) if amount < values => Effect::Add {
                 variable,
                 amount,

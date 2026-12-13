@@ -368,8 +368,10 @@ listed in a book, as putting it in ends the game.
 | D'ni 100, 300 (`EXIT` of Atrus's room) | none |
 | Mechanical 126 (stepping out of the elevator at the top waits for the countdown), 124 (the rotation room's call button stops the gears' movie) | none: the disc does not time the countdown, and the rest of each script moves the elevator ([puzzles.md](puzzles.md#mechanical-the-elevator-escape)) |
 
-A bit is added with `Add`, clamped at the end: a page held is never in its book, so
-adding its bit sets it.
+A bit known to be clear is set with `FlipBits`: a page held is never in its book, so
+flipping its bit sets it, and leaves the other bits as they are rather than carrying
+into them, which the check follows bit by bit
+([dvd-limits.md › Taking the state apart by components](dvd-limits.md#taking-the-state-apart-by-components)).
 
 A control, which the game drives with the mouse held, gets buttons only where a puzzle's
 redesign gives them for its three handlers (mouse down, drag, mouse up) together, in
