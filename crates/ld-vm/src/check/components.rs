@@ -1293,20 +1293,28 @@ struct Witnesses<'g, 'a> {
     /// `most_searched`.
     searched: usize,
     most_searched: usize,
-    /// The steps taken in looking for ways through the moves found and the values,
-    /// which may be at most [`MOST_WORK`].
+    /// The steps left for looking for ways through the moves found and the values.
     work: Cell<usize>,
+    /// Whether the save code's screens explored by save point are searched: only
+    /// once every other node has been, so that they spend none of its budgets.
+    save_points: bool,
 }
 
 /// The most steps the witness search takes in all in looking for ways through the
 /// moves found and the values of components.
 const MOST_WORK: usize = 200_000_000;
 
-/// Counts a step of the witness search's looking for ways; false past [`MOST_WORK`].
+/// What the witness search's budgets in all (states searched, presses and steps) are
+/// divided by for the save code's screens explored by save point: play is rarely
+/// found for those it does not reach by the moves found, and looking costs as much
+/// as for the game's.
+const SAVE_POINT_SHARE: usize = 8;
+
+/// Counts a step of the witness search's looking for ways; false once none is left.
 fn spend(work: &Cell<usize>) -> bool {
-    let done = work.get() + 1;
-    work.set(done);
-    done <= MOST_WORK
+    let left = work.get();
+    work.set(left.saturating_sub(1));
+    left > 0
 }
 
 impl Witnesses<'_, '_> {
@@ -1316,7 +1324,12 @@ impl Witnesses<'_, '_> {
     /// met if it is that one, else the node explored by save point.
     fn node(&self, state: State) -> Option<usize> {
         let (node, by_save_point) = self.nodes(state);
-        node.or(by_save_point)
+        node.or(by_save_point.filter(|_| self.save_points))
+    }
+
+    /// Whether the search takes node `n` now.
+    fn searched(&self, n: usize) -> bool {
+        self.save_points || !self.graph.by_save_point[n]
     }
 
     /// The node of a state play reached, and on the save code's screens explored by
@@ -1354,9 +1367,13 @@ impl Witnesses<'_, '_> {
         if first_menu {
             self.hits.insert(play.state.menu, Rc::clone(&play));
         }
+        // A node explored by save point is noted found while it is not yet searched,
+        // and its moves followed once it is.
         for n in new.into_iter().flatten() {
             self.found[n] = Some(Rc::clone(&play));
-            self.queue.push_back(n);
+            if self.searched(n) {
+                self.queue.push_back(n);
+            }
         }
     }
 
@@ -1397,7 +1414,10 @@ impl Witnesses<'_, '_> {
             let play = Rc::clone(self.found[n].as_ref().expect("queued nodes are found"));
             for e in 0..self.graph.edges[n].len() {
                 let edge = &self.graph.edges[n][e];
-                if self.found[edge.to].is_some() || !Self::meets(&play, &edge.needs) {
+                if self.found[edge.to].is_some()
+                    || !self.searched(edge.to)
+                    || !Self::meets(&play, &edge.needs)
+                {
                     continue;
                 }
                 let (button, key) = (edge.button, edge.key);
@@ -1409,13 +1429,65 @@ impl Witnesses<'_, '_> {
         }
     }
 
+    /// Follows the moves found, then takes the moves into the nodes searched not yet
+    /// reached until none is left or the budgets for `count` nodes, and at most a
+    /// `share`th of those in all, are spent.
+    fn search_nodes(&mut self, nodes: &[super::Node], count: usize, share: usize) {
+        self.total = 0;
+        self.searched = 0;
+        self.work.set(MOST_WORK / share);
+        self.most_searched = SEARCHED_PER_NODE
+            .saturating_mul(count)
+            .min(MOST_SEARCHED_IN_ALL / share);
+        self.forward();
+        let budget = PRESSES_PER_NODE
+            .saturating_mul(count)
+            .min(MOST_PRESSES_IN_ALL / share);
+        let mut tried = vec![false; nodes.len()];
+        loop {
+            // The nodes not reached that some move leads to from one reached, of menus
+            // not shown first.
+            let frontier: Vec<usize> = (0..nodes.len())
+                .filter(|&n| {
+                    !tried[n]
+                        && self.searched(n)
+                        && self.found[n].is_none()
+                        && self.preds[n]
+                            .iter()
+                            .any(|&(p, _)| self.found[p].is_some() && self.searched(p))
+                })
+                .collect();
+            if frontier.is_empty() || self.total >= budget {
+                break;
+            }
+            // The nodes of menus not shown yet first, one for each menu; the others
+            // only once none is left, for the ways on from them.
+            let (unshown, rest): (Vec<usize>, Vec<usize>) = frontier
+                .into_iter()
+                .partition(|&n| !self.hits.contains_key(&nodes[n].state.menu));
+            let ways_on = unshown.is_empty();
+            for n in if ways_on { rest } else { unshown } {
+                if self.total >= budget {
+                    break;
+                }
+                tried[n] = true;
+                if self.found[n].is_none()
+                    && (ways_on || !self.hits.contains_key(&nodes[n].state.menu))
+                {
+                    self.repair(n);
+                    self.forward();
+                }
+            }
+        }
+    }
+
     /// Tries the moves into node `target` from nodes found whose needs their play does
     /// not hold, making it hold them first.
     fn repair(&mut self, target: usize) {
         let moves: Vec<(usize, usize)> = self.preds[target]
             .iter()
             .copied()
-            .filter(|&(p, _)| self.found[p].is_some())
+            .filter(|&(p, _)| self.found[p].is_some() && self.searched(p))
             .take(MOST_REPAIRS)
             .collect();
         for (p, e) in moves {
@@ -1443,7 +1515,13 @@ impl Witnesses<'_, '_> {
         // The needs the exploration kept for the moves may all be of values no play
         // gives together: play is then looked for near each node found before it.
         let menu = self.graph.menus[target];
-        for (p, _) in self.preds[target].clone().into_iter().take(MOST_REPAIRS) {
+        let preds: Vec<usize> = self.preds[target]
+            .iter()
+            .map(|&(p, _)| p)
+            .filter(|&p| self.searched(p))
+            .take(MOST_REPAIRS)
+            .collect();
+        for p in preds {
             if self.found[target].is_some() || self.hits.contains_key(&menu) {
                 return;
             }
@@ -1803,6 +1881,7 @@ impl Witnesses<'_, '_> {
             }
             for (e, edge) in self.graph.edges[n].iter().enumerate() {
                 if (met && !Self::meets(play, &edge.needs))
+                    || !self.searched(edge.to)
                     || failed.contains(&(n, edge.button, edge.key, edge.to))
                 {
                     continue;
@@ -1853,9 +1932,8 @@ pub(super) fn paths(
         total: 0,
         searched: 0,
         work: Cell::new(0),
-        most_searched: SEARCHED_PER_NODE
-            .saturating_mul(nodes.len())
-            .min(MOST_SEARCHED_IN_ALL),
+        most_searched: 0,
+        save_points: false,
     };
     if let Ok(start) = vm.start() {
         search.reached(&Play {
@@ -1863,44 +1941,19 @@ pub(super) fn paths(
             keys: Vec::new(),
         });
     }
-    search.forward();
-    let budget = PRESSES_PER_NODE
-        .saturating_mul(nodes.len())
-        .min(MOST_PRESSES_IN_ALL);
-    let mut tried = vec![false; nodes.len()];
-    loop {
-        // The nodes not reached that some move leads to from one reached, of menus
-        // not shown first.
-        let frontier: Vec<usize> = (0..nodes.len())
-            .filter(|&n| {
-                !tried[n]
-                    && search.found[n].is_none()
-                    && search.preds[n]
-                        .iter()
-                        .any(|&(p, _)| search.found[p].is_some())
-            })
+    // The save code's screens explored by save point are searched last, with budgets
+    // of their own (a share of the others): from them, the search would follow ways
+    // out that play rarely takes and spend on them the budgets the game's menus need.
+    let by_save_point = |n: &usize| graph.by_save_point[*n];
+    let saved = (0..nodes.len()).filter(by_save_point).count();
+    search.search_nodes(nodes, nodes.len() - saved, 1);
+    if saved > 0 {
+        search.save_points = true;
+        search.queue = (0..nodes.len())
+            .filter(by_save_point)
+            .filter(|&n| search.found[n].is_some())
             .collect();
-        if frontier.is_empty() || search.total >= budget {
-            break;
-        }
-        // The nodes of menus not shown yet first, one for each menu; the others only
-        // once none is left, for the ways on from them.
-        let (unshown, rest): (Vec<usize>, Vec<usize>) = frontier
-            .into_iter()
-            .partition(|&n| !search.hits.contains_key(&nodes[n].state.menu));
-        let ways_on = unshown.is_empty();
-        for n in if ways_on { rest } else { unshown } {
-            if search.total >= budget {
-                break;
-            }
-            tried[n] = true;
-            if search.found[n].is_none()
-                && (ways_on || !search.hits.contains_key(&nodes[n].state.menu))
-            {
-                search.repair(n);
-                search.forward();
-            }
-        }
+        search.search_nodes(nodes, saved, SAVE_POINT_SHARE);
     }
     shown
         .iter()
