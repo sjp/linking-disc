@@ -59,9 +59,14 @@ rebuilt unless its inputs change.
    entry ptt;` from first play or the title menu. dvdauthor was confirmed, on a small
    disc read back with `dvdunauthor`, to accept each of these forms without jumppad,
    a way out at `jump menu 99` after 98 menus, and the video manager's dispatcher
-   linking on to its next chain (`jump vmgm menu N`). It still keeps `g14` and `g15`
-   for buttons whose commands take more than one instruction, which it moves into the
-   menu's chain behind a jump table on them.
+   linking on to its next chain (`jump vmgm menu N`).
+
+   dvdauthor runs with all 16 registers (`allgprm="yes"`), as the whole game's state
+   needs `g13` and `g14`, which dvdauthor otherwise keeps for itself. It then takes
+   only buttons of one instruction, so a button whose commands take more sets `g15`
+   to its number and links to its own menu (`g15 = n; jump menu m;`), whose pre
+   commands begin with each such button's commands under a test of `g15`
+   (`ld_compile::dvdauthor_pre`, [dvd-limits.md](dvd-limits.md#counting-commands)).
 3. **dvdauthor** (stage `dvdauthor`, one run per disc). dvdauthor runs in the entry
    being built, on the control file and the VOBs hard-linked (or copied) into it, with
    `SOURCE_DATE_EPOCH` set. The run is keyed on the bytes of the control file and of

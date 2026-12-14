@@ -15,7 +15,7 @@ reachability.
 | Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 menus | 1,024 menus |
 | Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 99 | 99 |
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
-| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 14 (`g0`–`g13`) without jumppad | `g14`–`g15` reserved | none reserved |
+| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`), or 16 with `allgprm` | `g15` reserved | none reserved |
 
 `Limits::DVDAUTHOR` is the type's default; `build` compiles under `Limits::NATIVE`,
 or `Limits::DVDAUTHOR` with `--backend dvdauthor`. `Limits::NATIVE` is for the native
@@ -49,16 +49,21 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
   needs. 99 titlesets of 98 hold 9,702 menus.
 - **Titles:** dvdauthor refuses a titleset with no title ("no titles defined",
   `dvdauthor.c`), so the backend gives each titleset a short dummy title.
-- **GPRMs:** the spec has 16 general registers ([VM instructions][vmi]). dvdauthor's
-  jumppad passes the jump target in `g15` and `g14` and compares with `g13`; it is
-  not used. Without it, dvdauthor still uses `g15` and `g14` for button commands that
-  do not fit in one instruction: the button sets `g15` to its number and links to the
-  chain's post commands, which copy it to `g14`, clear `g15` and jump on `g14` (seen
-  with `dvdunauthor` on a disc it wrote). `--allgprm` would free them too, but then
-  dvdauthor refuses such buttons ("Button command is too complex to fit in one
-  instruction, and allgprm==true"), which the program has. So `g0`–`g13` are the
-  program's and the game state's. Both backends' dispatchers use the program's own
-  scratch register `g1`.
+- **GPRMs:** the spec has 16 general registers ([VM instructions][vmi]). dvdauthor
+  keeps `g13`–`g15` for itself unless run with `allgprm` (its language refuses `g13`:
+  "Can only access g0-g12"): its jumppad passes the jump target in `g15` and `g14` and
+  compares with `g13`, and button commands that do not fit in one instruction pass
+  the button number in `g15` to a jump table in the chain's post commands, which
+  copies it to `g14` (seen with `dvdunauthor` on a disc it wrote). The whole game's
+  state takes 154 bits, more than `g4`–`g12` hold (144), so the backend runs
+  dvdauthor with `allgprm="yes"`. dvdauthor then refuses a button of more than one
+  instruction ("Button command is too complex to fit in one instruction, and
+  allgprm==true"), so the backend moves such a button's commands itself, as dvdauthor
+  did, with one register of its own, `g15` (`ld_compile::SPILL`): the button sets it
+  to its number and links to its own menu, whose pre commands start with a test of
+  `g15` for each such button, under which it is set back to 0 and the button's
+  commands run (they end with a jump). Both backends' dispatchers use the program's
+  own scratch register `g1`.
 - **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
   libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
   chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
@@ -441,13 +446,14 @@ with each jump as the backend makes it:
   titleset's dispatcher) from first play or the video manager. This is the same with
   both backends: dvdauthor merges `g1 = n; jump menu w;` into one set-and-link.
 
-As dvdauthor writes them, a menu's program chain holds one instruction to select the
-default button (if it has buttons), its pre commands, and its post commands or one
-exit. A button whose commands take more than one instruction has them moved into the
-chain: then a jump table comes before the post commands, two instructions and one per
-such button, and the buttons' instructions after them. The smallest menu needs 2
-commands; a menu of 36 buttons that each take three instructions would need 148. A
-chain of commands only holds its pre commands and the exit.
+As the dvdauthor backend writes them (`ld_compile::dvdauthor_pre`), a menu's program
+chain holds one instruction to select the default button (if it has buttons), its pre
+commands, and its post commands or one exit. A button whose commands take more than
+one instruction has them moved into the pre commands, ahead of the menu's own: a
+`goto` past them unless `g15` holds the button's number, the clearing of `g15`, and
+the button's instructions. The smallest menu needs 2 commands; a menu of 36 buttons
+that each take three instructions would need 182. A chain of commands only holds its
+pre commands and the exit.
 
 The native writer's menu chain holds one instruction to select the default button,
 its pre commands and its post commands. A button whose commands are one instruction
@@ -468,8 +474,8 @@ chains, split so that none holds more than 128.
 | `g1` | The program's: scratch for reading fields, compare chains and arithmetic, and the target of the native writer's jumps between titlesets (`Scratch`). |
 | `g2` | The program's: the first word of the save code being entered, or the symbol being shown (`SaveCode`). |
 | `g3` | The program's: the rest of the save code being entered, its second word (`SaveCodeRest`). |
-| `g4`–`g13` | Game state: 10 registers, 160 bits. |
-| `g14`–`g15` | dvdauthor's, for button commands of more than one instruction (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (12 registers, 192 bits). |
+| `g4`–`g14` | Game state: 11 registers, 176 bits. |
+| `g15` | The dvdauthor backend's, for button commands of more than one instruction (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (12 registers, 192 bits). |
 
 The program's registers come first and stay where they are whatever the backend
 reserves.
@@ -517,7 +523,8 @@ register and the fields in it, and the bits used, before sharing and available i
 registers. This is printed by the ignored test `ld-compile/tests/real_registers.rs`.
 For the whole game, with the planned redesigns and the decided resets, the estimate is
 136 to 145 bits ([variables.md › Bits](variables.md#bits)): 9 or 10 registers, which
-dvdauthor's 10 and the native backend's 12 hold.
+dvdauthor's 11 and the native backend's 12 hold. Built, the whole game takes 154 bits
+in 10 registers.
 
 ## Reachability checks
 
@@ -1107,7 +1114,18 @@ commands that no play enters (the far ends of tests that never pass, which go wi
 looks): their `unused_menu` findings are reported as allowed. If the exploration stops
 at its bound, nothing is pruned, and the `unused_menu` and `unreachable_menu` findings
 are reported as allowed, since states may be missing. `build` compiles a disc with
-state this way. Each kind can be allowed,
+state this way.
+
+A disc whose menus fit the limits only once pruned (under `Limits::DVDAUTHOR`, the
+whole game: before pruning some scenes have more than 98 menus) is compiled for the
+exploration under the native writer's titleset sizes, which change only where the
+menus are placed, not what they are or how many commands they hold. Once a round
+prunes nothing more, the disc is compiled under the real limits and checked again,
+and that round's report is the one returned; if it still does not fit, the error is
+the limits' (`TooManyMenus`, or `SceneTooLarge`, which names a scene with more menus
+than a titleset has room for). Placement fills each titleset up to an even share of
+the menus, or less where the next scene would not fit, which it leaves to the next
+titleset. Each kind can be allowed,
 which reports its findings apart without failing the checks. The report also gives the
 shortest key sequence to each menu, ending with the registers it leaves (for a program
 that uses any), as JSON or as one line per menu
