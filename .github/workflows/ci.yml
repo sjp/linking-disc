@@ -13,7 +13,7 @@ env:
 jobs:
   rust:
     name: fmt, clippy, test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -35,7 +35,7 @@ jobs:
 
   game-data-guard:
     name: no game data
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -47,7 +47,7 @@ jobs:
   # hashes, inside the devcontainer so the tools are the pinned ones.
   double-build:
     name: double build, verify and backend parity
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
