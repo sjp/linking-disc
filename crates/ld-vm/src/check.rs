@@ -720,6 +720,8 @@ pub fn check(disc: &CompiledDisc, options: &Options) -> Report {
 /// every path is the way the exploration found and is unconfirmed. Only the paths and
 /// the [`Finding::UnconfirmedMenu`] findings differ: a caller that needs only which
 /// menus the exploration reached (to leave out the others, say) is spared the search.
+/// Without components there is no search to ask for, and `confirm` is given the
+/// report once the exploration is done.
 pub fn check_confirming(
     disc: &CompiledDisc,
     options: &Options,
@@ -736,7 +738,11 @@ pub fn check_confirming(
         confirm.take().is_some_and(|confirm| confirm(&report))
     });
     found.extend(noted);
-    report(disc, &vm, options, &explored, found)
+    let done = report(disc, &vm, options, &explored, found);
+    if let Some(confirm) = confirm.take() {
+        confirm(&done);
+    }
+    done
 }
 
 /// The report of the exploration `explored` of `disc`, which found `found` on the way.
