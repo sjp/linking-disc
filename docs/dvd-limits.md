@@ -1038,7 +1038,10 @@ is the same for PAL and NTSC. Compiling and checking takes about 1,570 s for eac
 standard (1,573 s for PAL; each `build` checks its own program), as only the second
 check looks for play (about 370 s exploring in each round and 800 s searching in the
 second); when both looked for play it took about 2,700 s (2,692 s for PAL, 2,707 s for
-NTSC). The whole build peaks at 3.2 GB (release build):
+NTSC). The whole build peaks at 3.2 GB (release build). With the save code's screens
+explored by save point (27,781 states in each round), it leaves out the same 854
+menus and compiling and checking takes 2,265 s for PAL and 2,436 s for NTSC, at a peak
+of 3.8 GB:
 
 | Age | Menus before | Menus after |
 |---|---:|---:|
