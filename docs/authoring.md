@@ -289,18 +289,23 @@ the same four colours on every menu) are left out.
 The synthetic disc is checked in CI, in the devcontainer (which has libdvdnav's
 development files). The same test on the real game is ignored by default, since it
 needs the source disc (`cargo test -p linking-disc --release --test parity -- --ignored`).
-The whole real disc cannot be built with dvdauthor: its 8,991 menus are over the 3,822
-that 39 titlesets of 98 hold, and 11 of Myst Island's scenes (the clock's views and
-three of the observatory's close-ups) have more than 98 menus, which must stay in one
-titleset. The other scenes that had more are split into hidden copies
-([dvd-limits.md](dvd-limits.md#scenes-split-into-copies)). So the real test builds one age alone (`build --stack channel`):
-Channelwood, the largest age that fits (under dvdauthor's limits 911 menus in 11
-titlesets of 78 to 88, 904 natively; no scene has more than 33 looks), with its
-state, puzzles and save code. Its
-states are far too many to visit each (more than two million), so instead of every
-state it plays, from first play, the check's path to each menu (the shortest key
-sequence, as in `….paths.txt`), then every key from where each leads; every look the
-check reaches is shown, and compared between the backends.
+Its states are far too many to visit each (more than two million for one age), so
+instead of every state it plays, from first play, the check's path to each menu (the
+shortest key sequence, as in `….paths.txt`), then every key from where each leads;
+every look the check reaches is shown, and compared between the backends. The
+replay's output is read one sequence at a time, as for the whole game it takes about
+5 GB. There are two real tests:
+
+- the whole game, in PAL only: 6,500 menus in 7 titlesets natively and 6,596 in 89
+  under dvdauthor's limits; 44,528 key sequences on each image, every one played as
+  `ld-vm` plays it, and the 2,646 looks shown the same on both. It takes 5,524 s (two
+  cold builds of about 20 minutes each, the test's own compilation of each for the
+  check's paths, about 18 minutes each, and two replays of about 10 minutes), at a
+  peak of 4.2 GB. NTSC is left out for the time: its program is the same but for the
+  rectangles, and the next test plays both standards;
+- one age alone (`build --stack channel`), in both standards: Channelwood (under
+  dvdauthor's limits 911 menus in 11 titlesets, 904 natively; no scene has more than
+  33 looks), with its state, puzzles and save code, in about 17 minutes.
 
 ## The build command
 
@@ -399,8 +404,13 @@ its bound), which a second build repeats; authoring takes about 10 s. In a secon
 drawing every still from the archives to find its cache entry takes 11 s one at a time
 and 2 s in 8 threads. The peak memory is the check's, about 4.6 GB, whatever the thread
 count. The times one at a time are of the build before it made stills in parallel, which
-`--jobs 1` repeats. With `--backend dvdauthor` the whole game does not compile: four
-Myst Island scenes have 309 menus each, over the 98 a titleset holds there
+`--jobs 1` repeats. With `--backend dvdauthor` the whole game builds too, in 6,596 menus in 89
+titlesets (the remote's scene dispatcher has chains in each titleset, which take the
+96 more than natively) and 10 registers of state: in PAL 1,537 s (image 403,761,152 bytes)
+and in NTSC 1,436 s (366,000,128 bytes), at a peak of 3.2 GB, from a work cache that
+held the stills. Compiling (twice: the disc fits dvdauthor's titlesets only once
+pruned) takes about 1,100 s of it, and making the
+6,596 menu VOBs with ffmpeg and spumux and running dvdauthor about 320 s
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
 ## Verification

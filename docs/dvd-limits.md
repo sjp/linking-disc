@@ -1285,6 +1285,10 @@ largest are the tree chamber, 4642, at 94, the maze runner's cockpit's copies at
 rocket's slider close-ups' at 74. The observatory's panel has 34 menus from each card
 it is zoomed into from.
 
+Under `Limits::DVDAUTHOR` the same disc compiles to 6,596 menus in 89 titlesets, in
+both standards: 764 left out by pruning, the same 26,959 states, and its state in 10
+of the 11 registers dvdauthor leaves it (154 of 176 bits).
+
 ## Myst Island
 
 The 240 scenes and 813 buttons of Myst Island compile into three titlesets of 80 menus
