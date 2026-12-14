@@ -1222,9 +1222,50 @@ gained 51 (21 on the five cards that lead in, 30 on the generator's close-ups, 8
 menus each before and 12 after). The disc has 8,991 menus in 10 titlesets, 38 more
 than before (4 from pruning that differs elsewhere), with 832 left out by pruning (854
 before) and 29,238 states checked. The tree chamber, 4642, is the largest scene not
-redesigned, at 94 menus as before; the largest copy has 89. Every scene over 98 is one
-of the clock tower's eight views or the observatory's close-ups 45002, 45003 and
-45005, which are to be redesigned instead.
+redesigned, at 94 menus as before; the largest copy has 89. Every scene over 98 was
+one of the clock tower's eight views or the observatory's close-ups 45002, 45003 and
+45005, which are redesigned instead (below).
+
+### Scenes redesigned under 98 menus
+
+Two puzzles drew a control's state on cards whose other state multiplied it, and are
+redesigned as the combination panels are, each control's state drawn only on a
+close-up of its own ([puzzles.md](puzzles.md#myst-island-the-clock-tower),
+[the observatory](puzzles.md#myst-island-the-observatory)):
+
+- the clock tower's eight views drew the face at each of the 144 times, with the
+  bridge or the clock tower's marker switch (151 to 309 menus each). They draw it at
+  twelve o'clock; each hand's time is drawn on a close-up of its own (40030, 40031),
+  a copy of the shore's card that a press of its wheel shows;
+- the observatory's close-ups drew their part by the lights, and the year's two
+  close-ups a hundred values each (45002 at 210 menus, 45003 at 232, and the
+  minute's, 45005, at 126). The close-ups are drawn lit whatever the lights, and the
+  year is set a digit at a time on four close-ups of ten values (45002 to 45005; the
+  hour and the minute are now 45006 and 45007).
+
+| Scene | Menus before | Menus after |
+|---|---:|---:|
+| 4003, the shore facing the clock tower | 309 | 27 (the wheels' picture and the bridge) |
+| 4010, 4193, 4197, 4206, clock tower views | 309 each | 3 each |
+| 4014 | 177 | 3 |
+| 4172, 4176 | 151 each | 1 each |
+| 40030, 40031, the hands' close-ups | — | 13 each |
+| 45000, 45001, the month's and the day's close-ups | 26, 67 | 12, 32 |
+| 45002–45005, the year's (centuries and years before; its four digits after) | 210, 232 | 11 each |
+| 45006, 45007, the hour's and the minute's (45004, 45005 before) | 51, 126 | 25, 62 |
+
+A digit read on its own from a part of ten values, through a formula of eleven images
+(the blank the panel draws at rest), gets a look for each value of the part rather
+than each image: a read whose stored state has fewer values than the read is tried
+over that state.
+
+Measured on a native PAL build of the whole real disc: 6,500 menus in 7 titlesets
+(8,991 in 10 before), 835 left out by pruning (832 before) and 26,959 states checked,
+the build taking 1,084 s at a peak of 3.5 GB. No scene has more than 98 menus: the
+largest are the tree chamber, 4642, at 94, the maze runner's cockpit's copies at 89,
+88, 87 and 87, the generator room's at 83 and 83, the book's at 77 and 75 and the
+rocket's slider close-ups' at 74. The observatory's panel has 34 menus from each card
+it is zoomed into from.
 
 ## Myst Island
 

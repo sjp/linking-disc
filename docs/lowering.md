@@ -129,13 +129,14 @@ computed ones.
 | 26–33 | the box's bit of 1107 (var 26 bit 0), the box always shown: [puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship) |
 | 37 | the clock's hour and minute step, each modulo 3 |
 | 43 | the clock's hour × 12 + minute step |
+| 1196, 1197 | the clock's face on the hands' close-ups: hour × 12; the minute step |
 | 48 | the dock switch (var 4) against the ship (var 10) |
 | 93, 94 | the tripped breaker (1120) |
 | 44, 49, 52–65, 96, 97 | the generator's buttons down (1119, a bit each for 52–61), its voltage (1131) and the tripped breaker (1120): [puzzles.md](puzzles.md#myst-island-the-generator-and-the-circuit-breakers) |
 | 95 | the tree's position (var 72) |
 | 99, 305, 307 | the pilot light (var 98) and the gas valve (1118) |
 | 34–36, 45, 51 | the imager's selection (1108), whether it is on (1109) and the recordings erased (1110): [puzzles.md](puzzles.md#myst-island-the-dock-imager) |
-| 73–83, 88 | the observatory's month (1126), day (1127), the year's centuries and years (1134, 1135), hour (1136) and minute (1137): [puzzles.md](puzzles.md#myst-island-the-observatory) |
+| 73–83, 88 | the observatory's month (1126), day (1127), the year's thousands, hundreds, tens and units (1134, 1135, 1193, 1194), hour (1136) and minute (1137): [puzzles.md](puzzles.md#myst-island-the-observatory) |
 | 23, 1143–1190 | the fireplace grid's rows (1101–1106) and which are at the pattern (1191): 23 while all six are, 1143–1190 a button's bit of its row: [puzzles.md](puzzles.md#myst-island-the-fireplace) |
 
 | Channelwood var | Computed from |
@@ -600,8 +601,8 @@ the safe's handle (308), the imager's erase button lit (310), the held page and 
 fireplace grid's rows (1101–1106), the courtyard boxes (1107), the imager (1108–1110), the clock (1111, 1112), the gears and their weight
 (1113–1116), the gas valve (1118), the generator (1119, 1131), the breakers (1120), the
 rocket's sliders (1121–1125), whether the rocket is powered (1132) and which sliders are
-at their notes (1133), the observatory's date and time (1126, 1127, 1134–1137), the sky
-shown (1138) and the clues' dates its parts are at (1139), the page of the combination book and the journals
+at their notes (1133), the observatory's date and time (1126, 1127, 1134–1137, 1193,
+1194), the sky shown (1138) and the clues' dates its parts are at (1139, 1195), the page of the combination book and the journals
 (1130) and the scratch value of the cards that keep one.
 
 The dock's marker switch (4143, var 4) is the switch seen in playback: a button
@@ -618,7 +619,9 @@ courtyard boxes are lowered, and the matchbox (4103), behind the cabin's safe, i
 close-up of each dial (41001 to 41003), and the rocket (4528–4539) since the generator
 is, with a close-up of each button (42970 to 42979); the rocket's panel has a close-up
 of each slider (45300 to 45304) and its piano two halves (45320, 45321), and the
-observatory's panel a close-up of each part of its date and time (45000 to 45005).
+observatory's panel a close-up of each part of its date and time (45000 to 45007). The
+clock's two hands each have a close-up (40030, 40031), copies of the shore's card, as
+the tower's views draw the face at twelve.
 
 The cards differ from the stateless lowering's 240:
 
@@ -645,7 +648,7 @@ exactly. The difference, 7,856 stills:
 | 4100 (safe) | 2 | 2,000 | the redesign draws the dials at rest on the safe's card, and each on a close-up of its own (41001–41003, 20 stills each with the handle) |
 | 4113 (gears) | 2 | 540 | the gears and the weight are drawn by movies held at a frame, so the card's own images show only whether the gears are open |
 | 4709, 4698 (imager) | 203 | 430 | the panel's 200 (a selection, lit or not) and the imager's 3; the count also draws the imager's movies (51, 45) |
-| 4500 (observatory) | 684 | 32 | the count takes the date as 16 dates; the redesign draws the digits at rest on the panel's card with the view of each of four dates by the lights (8 stills), and each part's digits on a close-up of its own (45000–45005, 24 to 220 stills each) |
+| 4500 (observatory) | 684 | 32 | the count takes the date as 16 dates; the redesign draws the digits at rest on the panel's card with the view of each of four dates by the lights (8 stills), and each part's digits on a close-up of its own, drawn lit (45000–45007, 10 to 60 stills each) |
 | 4097, 4098 (boiler) | 38 | 96 | combinations the pilot light and gas valve cannot give together |
 | 4601, 4632 (tree) | 17 | 22 | positions whose entries draw the same |
 

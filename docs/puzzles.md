@@ -343,6 +343,7 @@ gears are open.
 |---|---|---|---|
 | 1111, 1112, the clock's hour and minute | 12 each | game | engine |
 | 37, 43, the wheels' picture and the time | computed from 1111 and 1112 | — | computed |
+| 1196, 1197, the face as the hands' close-ups draw it | computed from 1111 and from 1112 (not the engine's) | — | computed |
 | 12, the bridge raised | 0 down, 1 up | game | saved game |
 | 1113–1115, the gears, top to bottom | 3 each; on the disc 0 where they start, then one per step | the card's own: set by `INIT` 212 | engine |
 | 1116, the weight | 0 at the top to 9 on the floor | the card's own | engine |
@@ -353,8 +354,25 @@ one button that steps the hour or the minute once, going round from the last val
 the first, as holding the mouse on it does once a second. The button keeps the engine's
 check: with the bridge down and the clock at forty minutes past two it raises the
 bridge, with the bridge up and the clock at any other time it lowers it, and otherwise
-it is not shown. The time is kept for the game, 144 values, and shown on the face's
-cards as before.
+it is not shown. The time is kept for the game, 144 values.
+
+The time is not drawn on the tower's face, as it is in the original. Drawn on the
+eight cards that show the face, it gave each a look for each of the 144 times (with the
+bridge or the marker switch, up to 309 menus a card), more than a titleset of a disc
+built with dvdauthor holds ([dvd-limits.md](dvd-limits.md#scenes-redesigned-under-98-menus)).
+So those cards draw the face at twelve o'clock, whatever the time, and the time is
+read on a close-up of each hand, as each control of a combination panel has its own.
+Each close-up is a copy of the shore's card (4003, numbered 40030 for the hour and
+40031 for the minute) with the bridge and the wheels' picture drawn at rest. A press
+of a wheel on the panel steps its hand and shows the hand's close-up; there a button
+over the face steps the hand again, and every way out (forward, the turns and the
+wheels' picture) leads back to the panel; the way onto the bridge is left out. The
+hour's close-up draws the face at the hour on the hour (1196, hour × 12), the
+minute's at twelve o'clock and the minute (1197). The face's images draw both hands
+together, so the hour's close-up shows the minute hand at twelve and the minute's the
+hour hand at twelve, not one hand alone. Each close-up has twelve looks; the shore has
+one for each bridge and wheels' picture. The answer, 2:40, and the button's check are
+unchanged.
 
 The gears Each gear lever is cut across into two
 buttons: the upper half pulls the lever and lets it go, turning its outer gear and the
@@ -374,8 +392,8 @@ the same still for every position, as the gears are drawn by movies; the movies 
 sounds are left for later.
 
 The clock's time is part of the island's state that the reachability check explores
-as a product (cards 4010 and 4014 show the time with the clock tower's marker switch),
-and raising the bridge reaches the eighth marker switch and the gears. On the real disc
+as a product (the shore draws the wheels' picture by it, and the hands' close-ups the
+time), and raising the bridge reaches the eighth marker switch and the gears. On the real disc
 the whole-game check, explored as a product, then stops at its bound of 10 million
 states, even with the bridge raised from the start and the time fixed; the build takes
 the state apart by components instead, which finishes and prunes
@@ -389,15 +407,18 @@ showing the clock's face and the way onto the bridge while it is raised, the whe
 card with its button and two wheels, the bridge, the gears' card with its two gear
 levers, reset lever, gears' picture and `INIT` and `EXIT` handlers, and the door to the
 stairs, open while var 40 is), lowers it with state, compiles it and plays it by key
-presses: the wheels step the hour and the minute, going round, and the face shows the
-time; in every state play reaches, the bridge rises only from the engine's time and the
+presses: the wheels step the hour and the minute, going round, each showing its hand's
+close-up, where the face shows that hand alone (twelve looks each) and the button over
+it steps the hand again, while the shore shows the face at twelve; in every state play reaches, the bridge rises only from the engine's time and the
 tower's cards are reached only with it up, a lever opens the gears exactly when it
 turns them to the engine's positions, and the stairs are reached only with the gears
 open; the button lowers the bridge at any other time; holding a lever through the
 answer does not open the gears; the weight stops the levers once it is down; the reset
 lever winds the weight up, turns the gears back and shuts them; and the card starts
 again at 0 each time it is entered. `ld-vm/tests/real_clock.rs` (ignored) plays the
-same on Myst Island: it sets the clock and raises the bridge, lowers and raises it
+same on Myst Island: it checks that the tower's eight views show the face at twelve
+at every time and each hand's close-up only its own hand, at twelve places; it sets
+the clock and raises the bridge, lowers and raises it
 again, walks across the bridge to the clock tower's marker switch and the gears, opens
 the gears by two held pulls of the left lever and a pull of the right, walks to the
 stairs, and shuts them again with the reset lever; and it checks every press of a lever
@@ -897,13 +918,12 @@ constellations are a clue to another puzzle.
 |---|---|---|---|
 | 1126, the month | 0 to 11; 0 at first | the panel's card and the close-ups of its parts | engine |
 | 1127, the day | 1 to 31; 1 at first | as the month | engine |
-| 1134, the year's centuries | 0 to 99; 0 at first (not the engine's, which keeps the year, 1128) | as the month | — |
-| 1135, the years within the century | 0 to 99; 0 at first (not the engine's) | as the month | — |
+| 1134, 1135, 1193, 1194, the year's thousands, hundreds, tens and units | 0 to 9 each; 0 at first (not the engine's, which keeps the year, 1128) | as the month | — |
 | 1136, the hour | 0 to 23; 0 at first (not the engine's, which keeps the minute of the day, 1129) | as the month | — |
 | 1137, the minute within the hour | 0 to 59; 0 at first (not the engine's) | as the month | — |
 | 1138, the sky shown | 0 the start date's, then one for each date the clues name (not the engine's) | as the month | — |
-| 1139, the parts at the clues' dates | 0 to 4095: a digit from 0 to 3 for each part, the month's the lowest, 0 for none and `k` for the `k`th clue's date; 2 at first, the month being at the second clue's (not the engine's) | as the month | — |
-| 1192, the year's centuries at 0 | 0, 1; 1 at first (not the engine's) | as the month | — |
+| 1139, the month, the day, the hour and the minute at the clues' dates | 0 to 255: a digit from 0 to 3 for each, the month's the lowest, 0 for none and `k` for the `k`th of the part's values at the clues' dates; 2 at first, the month being at the second clue's (not the engine's) | as the month | — |
+| 1195, the year's digits at the clues' dates | 0 to 255, as 1139 for the thousands (the lowest), hundreds, tens and units; the thousands are 1 at two of the dates, so they have two such values; 32 at first, the tens being at the second clue's (not the engine's) | as the month | — |
 | 73 to 83, 88, the digits | worked out from the parts | — | — |
 | 1142, the viewer's picture | worked out from the lights and the sky shown (not the engine's) | — | — |
 
@@ -914,19 +934,24 @@ as constants.
 
 **On the disc.** *Redesign.* The year and the minute of the day have far too many
 values to be stepped one at a time, or drawn on one card, so the disc keeps the
-setting in six parts, as its digits show them: the month, the day, the year's
-centuries, its years within the century, the hour and the minute. Each part has a
+setting in eight parts, as its digits show them: the month, the day, the year's
+thousands, hundreds, tens and units, the hour and the minute. Each part has a
 close-up, a copy of the panel's card that draws only that part's digits, one look for
-each value by the lights; the panel's card draws the digits at rest, at the start date.
-A button over each part's digits (on the year, the hour and the minute, over its two
-digits) shows the part's close-up from the panel's card and from every other close-up.
-On a part's close-up the buttons above and below its column step it back and on by
-one, and the upper and lower halves of its column's slider, which covers its whole
-track on the disc, by ten, stopping at the ends: the part stops at its first or last
-value, and at an end there is no button for the step past it. On the panel's card
-each column's slider and buttons show the close-up of its first part (the centuries
-for the year, the hour for the time). The ways out of a close-up lead back to the
-panel's card (the copy zoomed into from 4497, which shows the same).
+each value; the close-ups are drawn lit whatever the lights, so that the lights do not
+double their looks, and the year's digits are drawn on their close-ups as they are, 0
+as 0, with no hiding of leading zeros. The panel's card draws the digits at rest, at
+the start date (the year as the engine draws 0: blank but for the units). A button
+over each part's digits (on the day, the hour and the minute, over its first two
+digits; on the year, over each digit) shows the part's close-up from the panel's card
+and from every other close-up. On a part's close-up the buttons above and below its
+column step it back and on by one, stopping at its first or last value (the year's
+digits at 0 and 9, with no carry into the next digit), and at an end there is no
+button for the step past it. The upper and lower halves of its column's slider, which
+covers its whole track on the disc, step the month, the day, the hour and the minute
+by ten, stopping at the ends, and take a digit of the year to 0 and to 9, a shortcut.
+On the panel's card each column's slider and buttons show the close-up of its first
+part (the thousands for the year, the hour for the time). The ways out of a close-up
+lead back to the panel's card (the copy zoomed into from 4497, which shows the same).
 
 The viewer is drawn on the panel's card only. The disc does not compute the sky for
 every date: it holds the view of each date the clues name and of the start date, each
@@ -935,20 +960,21 @@ image list on the viewer's hotspot (var 1142). The panel opens on the start date
 The go button, on the panel's card only, shows the view of the clue's date the setting
 is at, or the start date's view at any other date; pressing it again at the same date
 shows the same. The engine's running of the viewer, the blinking of the go button
-while the setting differs and the sounds are left out. Played together, the six parts
-would make the go button read about two billion combinations; so, as the rocket's
-sliders keep which are at their notes, each step also keeps which of the clues' dates
-its part is at, if any, a digit for each part (var 1139), and the go button reads that
-one number: every digit the same clue's. A part's flag is changed only by its own
-steps, so the whole-game check takes each part apart as an area of its close-up, with
-its flag as the area's key ([dvd-limits.md](dvd-limits.md#taking-the-state-apart)).
-The years' close-up draws the year's tens blank below ten only while the centuries are
-0; so that it need not read the centuries, their steps also keep whether they are 0
-(var 1192), which the panel's card and close-ups keep while play is on them.
-A step changes the part by the same amount from almost every value, so each control is
-a button for each change to its flag (and to var 1192): at most eight, and a close-up, with only its own column's controls working, has few
-enough buttons for a menu (36). The dates and the engine's way of placing the view are
-held in `ld-myst/src/observatory.rs` as plain facts.
+while the setting differs and the sounds are left out. Played together, the eight parts
+would make the go button read billions of combinations; so, as the rocket's sliders
+keep which are at their notes, each step also keeps which of the clues' dates its
+part is at, if any: a digit for each part, 0 for none and otherwise the place of the
+part's value among its values at the clues' dates (the year's thousands are 1 at two
+of them, so they have two). The month's, the day's, the hour's and the minute's
+digits are var 1139, the year's var 1195, and the go button reads the two: each part
+at the same clue's date. A part's flag is changed only by its own steps, so the
+whole-game check takes each part apart as an area of its close-up, with its flag as
+the area's key ([dvd-limits.md](dvd-limits.md#taking-the-state-apart)). Only the
+panel's card reads the flags, so every card of the panel keeps both. A step changes
+the part by the same amount from almost every value, so each control is a button for
+each change to its flag: at most eight, and a close-up, with only its own column's
+controls working, has few enough buttons for a menu (36). The dates and the engine's
+way of placing the view are held in `ld-myst/src/observatory.rs` as plain facts.
 
 Nothing the original lets the player reach is lost: the setting gates nothing, and
 each date the clues name shows its constellation. Other dates show the start date's
@@ -957,7 +983,7 @@ sky rather than their own; as nothing reads the setting, nothing new becomes rea
 The panel and its close-ups are in `ld-myst/src/observatory.rs`: the sliders and
 buttons as the controls' buttons, handler 133 as the go button's cases, `INIT` 214 as
 changing nothing, the digits worked out from the parts (`state.rs`), and the close-ups,
-numbered 45000 to 45005 after the card and the part's place from 0, as copies of the
+numbered 45000 to 45007 after the card and the part's place from 0, as copies of the
 card made before the lowering ([lowering.md › Actions](lowering.md#actions)).
 
 **Tests.** `ld-vm/tests/observatory.rs` builds a stack shaped like Myst Island's (the
@@ -965,14 +991,17 @@ two cards the panel is zoomed into from, one of them with a lights switch, and t
 panel with its sliders, buttons, digits, go button, viewer and handlers), lowers it
 with state, compiles it and plays it by key presses: a part's button shows its
 close-up, where the buttons step it by one and the slider's halves by ten and stop at
-the ends, with a look for each value; other columns' controls and the go button do
+the ends, with a look for each value, and each of the year's digits is set on its own
+close-up, its slider's halves taking it to 0 and 9; a close-up looks the same whatever
+the lights; other columns' controls and the go button do
 nothing on a close-up; the panel's card draws the digits at rest, and leaving the
 panel sets the setting back; and the go button shows the start's sky a minute off
 each clue's date and the clue's own sky at it, each different, by the lights. Unit
 tests in `observatory.rs` check that every step keeps its part's flag,
 the go button over every value of the flags, the digits against the engine's, and
 the viewer's place in the sky. `ld-vm/tests/real_observatory.rs` (ignored) plays the
-same on Myst Island: each part to both ends, the setting forgotten off the panel, and
+same on Myst Island: each part to both ends, the close-ups the same by either lights,
+the setting forgotten off the panel, and
 each clue's date set and shown, with a minute off it showing the start's sky.
 
 ## Myst Island: the courtyard boxes and the ship

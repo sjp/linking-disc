@@ -197,7 +197,7 @@ to 1002 (below).
 | 37 | clock wheels picture | computed, 9 | 0 | 1111, 1112 | — |
 | 40 | clock tower gears open | stored, 2 | 0 | handlers 127, 139 | progress: opens the way to Mechanical |
 | 41 | dock vault | stored, 3: shut, open and empty, open with the page | 0 | handlers 113, 114, 198; opcode 3 | card |
-| 43 | clock tower time | computed, 144 | 0 | 1111 × 12 + 1112 | — |
+| 43 | clock tower time | computed, 144 (the disc draws the tower's face at rest, 0, on every card but the hands' close-ups) | 0 | 1111 × 12 + 1112 | — |
 | 44 | rocket power | computed, 3: none, wrong, right | 0 | 1131 (the voltage against the engine's answer), 1120 | — |
 | 45 | imager showing the water | computed, 2 | 1 | 1108–1110 | — |
 | 46, 47 | red, blue book page count | computed, 7 | 0 | 1001, 1002: the five age pages counted, or 6 once complete | — |
@@ -211,7 +211,7 @@ to 1002 (below).
 | 70 | match | stored, 3: held, lit, none | 2 | scripts, handlers 147, 169, 182 | visit |
 | 71 | observatory lights | stored, 2 | 1 | scripts | age |
 | 72 | tree position | stored, 13 | 0 | the boiler and valve handlers over time (146–156, 128, 168) | age |
-| 73–83, 88 | observatory date and time digits, afternoon | computed, 10 to 12 each (blank 10 where the engine shows no leading digit) | see code | 1126, 1127, 1134–1137, the setting's parts | — |
+| 73–83, 88 | observatory date and time digits, afternoon | computed, 10 to 12 each (blank 10 where the engine shows no leading digit; the year's digits, 76–79, as their close-ups draw them, with no blank) | see code | 1126, 1127, 1134–1137, 1193, 1194, the setting's parts | — |
 | 89, 91, 92, 300 | slider images | constant 1 | 1 | — | — |
 | 93, 94 | breakers tripped | computed, 2 | 0 | 1120 | — |
 | 95 | way out of the tree | computed, 3 | 0 | var 72 | — |
@@ -240,17 +240,19 @@ to 1002 (below).
 | 1119 | generator buttons | stored, 1024 (ten buttons, a bit each in the order of vars 52–61 from bit 0) | 0 | handler 120 | age |
 | 1120 | tripped breaker | stored, 3: none, either | 0 | handlers 120, 142 | age |
 | 1121–1125 | rocket sliders, left to right | stored, 36 notes each, 0 at the top (the engine keeps the height, 62 positions, from which it works out the note) | 35, the bottom (where the engine puts a slider never moved) | handlers 158–160, 219 | card: the rocket's panel and the close-ups of its sliders |
-| 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored; the disc keeps the month and the day, and the year and the time as 1134–1137 ([puzzles.md](puzzles.md#myst-island-the-observatory)) | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | card: the observatory's panel and the close-ups of its parts |
+| 1126–1129 | observatory month (12), day (32), year (10,000), time in minutes (1,440) | stored; the disc keeps the month and the day, and the year and the time as 1134–1137, 1193 and 1194 ([puzzles.md](puzzles.md#myst-island-the-observatory)) | 0, 1, 0, 0 | handlers 129–137, 170–177, 192–197 | card: the observatory's panel and the close-ups of its parts |
 | 1130 | book page | stored, 150 (the largest book) | 0 | handlers 101, 102, 190, 191, 200 | card: the combination book and the four journals |
 | 1131 | generator voltage | stored, 100 (the sum of the weights of the buttons down) | 0 | handler 120 | age |
 | 1132 | rocket powered | stored, 2: the voltage right and no breaker tripped (not the engine's: kept beside the generator for save codes) | 0 | handlers 120, 142 | progress: keeps the way to Selenitic open |
 | 1133 | rocket sliders at their notes | stored, 32: a bit per slider, in the order of 1121–1125 from bit 0 (not the engine's: kept beside the sliders so that the lever reads one number) | 0 | handlers 158–160 | card: as the sliders |
-| 1134–1137 | observatory year's centuries (100), years within the century (100), hour (24), minute within the hour (60) | stored (not the engine's: the year and the time in the parts their digits show) | 0 | the observatory's step buttons | card: as 1126 |
+| 1134, 1135, 1193, 1194 | observatory year's thousands, hundreds, tens and units (10 each) | stored (not the engine's: the year in the digits it is set by) | 0 | the observatory's step buttons | card: as 1126 |
+| 1136, 1137 | observatory hour (24), minute within the hour (60) | stored (not the engine's: the time in the parts its digits show) | 0 | the observatory's step buttons | card: as 1126 |
 | 1138 | observatory sky shown | stored, 4: the start date's, or one for each date the clues name (not the engine's) | 0 | handler 133 | card: as 1126 |
-| 1139 | observatory parts at the clues' dates | stored, 4,096: a digit from 0 to 3 for each part, 0 for none and `k` for the `k`th clue's date (not the engine's: kept beside the parts so that the go button reads one number) | 2 | the observatory's step buttons | card: as 1126 |
+| 1139 | observatory month, day, hour and minute at the clues' dates | stored, 256: a digit from 0 to 3 for each, the month's the lowest, 0 for none and `k` for the `k`th of the part's values at the clues' dates (not the engine's: kept beside the parts so that the go button reads a flag for each) | 2 | the observatory's step buttons | card: as 1126 |
 | 1142 | observatory viewer picture | computed, 8: the lights (71) times 4 plus the sky shown (1138) (not the engine's) | 4 | 71, 1138 | — |
 | 1191 | fireplace rows at the pattern | stored, 64: a bit for each row, the top row bit 0 (not the engine's: kept beside the rows so that the fireplace's button reads one number) | 0 | handler 103 | card: as 1101 |
-| 1192 | observatory year's centuries at 0 | stored, 2 (not the engine's: kept beside the centuries so that the years' close-up draws the year's tens without reading them) | 1 | the centuries' step buttons | card: as 1126 |
+| 1195 | observatory year's digits at the clues' dates | stored, 256: as 1139, for the thousands (the lowest), hundreds, tens and units; the thousands are 1 at two of the dates, so they have two such values (not the engine's) | 32 | the year's step buttons | card: as 1126 |
+| 1196, 1197 | clock face as the hands' close-ups draw it: the hour on the hour, twelve o'clock and the minute | computed, 144 (not the engine's) | 0 | 1111 × 12; 1112 | — |
 | 1143–1190 | fireplace button pressed, row by row from the top left (not the engine's: each is a bit of its row, which the close-ups of the buttons draw) | computed, 2 each | 0 | the row (1101–1106) | — |
 
 Not catalogued, as they change nothing the DVD keeps: the shown voltage (it follows the
