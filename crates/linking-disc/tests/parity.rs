@@ -23,13 +23,13 @@
 //! colours are left out.
 //!
 //! The synthetic disc is checked by default. The real game needs the real source disc
-//! in `source/`, so its test is ignored by default; run it with
-//! `cargo test -p linking-disc --release --test parity -- --ignored`. The whole real
-//! game is far over dvdauthor's limits (98 menus in each of 39 titlesets, and all of a
-//! scene's menus in one titleset), so that test builds one age alone, the largest that
-//! fits ([`CUT`]). Its states are far too many to visit each, so it plays the check's
-//! path to each menu (the shortest key sequence, as in `….paths.txt`) and then every
-//! key from where each path leads.
+//! in `source/`, so its tests are ignored by default; run them with
+//! `cargo test -p linking-disc --release --test parity -- --ignored`. One builds the
+//! whole game, in PAL only ([`WHOLE_GAME_STANDARDS`]); the other one age alone,
+//! Channelwood ([`CUT`]), in both standards, a quicker check. Their states are far too
+//! many to visit each, so they play the check's path to each menu (the shortest key
+//! sequence, as in `….paths.txt`) and then every key from where each path leads. The
+//! replay's output is read a sequence at a time, as the whole game's takes gigabytes.
 //!
 //! The builds need the pinned external tools, and the replay a C compiler, `pkg-config`
 //! and libdvdnav's development files; the tests are skipped, with a message, where one
@@ -37,7 +37,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File};
-use std::io::BufReader;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -58,11 +58,16 @@ use serde_json::Value;
 /// The ages `build` builds the game from, in its order.
 const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
 
-/// The age of the real game its test builds alone (`build --stack`): the largest that
-/// fits dvdauthor's limits. Myst Island (6,255 menus, 20 scenes of more than 98) and
-/// Selenitic (scene 1191 has 334 menus) do not; Channelwood has 911 menus in 11
-/// titlesets, none of its scenes more than 33.
+/// The age of the real game one of its tests builds alone (`build --stack`), in both
+/// standards: Channelwood, 911 menus in 11 titlesets under dvdauthor's limits, none of
+/// its scenes more than 33. It is a quicker check than the whole game.
 const CUT: &str = "channel";
+
+/// The standards the whole real game's test builds: PAL only. One standard takes about
+/// an hour and a half (two builds, two compilations for the check's paths and 44,528
+/// key sequences replayed on each image); NTSC's program is the same but for its
+/// rectangles, and the Channelwood test plays both.
+const WHOLE_GAME_STANDARDS: [VideoStandard; 1] = [VideoStandard::Pal];
 
 /// What the test plays: from first play, each sequence of keys and then every key.
 #[derive(Clone, Copy)]
@@ -392,22 +397,44 @@ fn relabel(line: &str, order: &[u8]) -> String {
     )
 }
 
-/// The replay's output: for each sequence, its `= ` line and then each step, a state
-/// line with the lines of its buttons.
-fn sequences(text: &str) -> Vec<Vec<String>> {
-    let mut sequences: Vec<Vec<String>> = Vec::new();
-    for line in text.lines() {
-        if line.starts_with("= ") {
-            sequences.push(vec![line.to_owned()]);
-        } else if line.starts_with("  ") {
-            let step = sequences.last_mut().unwrap().last_mut().unwrap();
-            step.push('\n');
-            step.push_str(line);
-        } else {
-            sequences.last_mut().unwrap().push(line.to_owned());
-        }
+/// The replay's output, read sequence by sequence: for each, its `= ` line and then
+/// each step, a state line with the lines of its buttons. The output of a whole game
+/// is far larger than the memory the test should take, so it is never read whole.
+struct Sequences<R> {
+    lines: std::io::Lines<R>,
+    next: Option<String>,
+}
+
+impl<R: BufRead> Sequences<R> {
+    fn new(reader: R) -> Self {
+        let mut lines = reader.lines();
+        let next = lines.next().map(Result::unwrap);
+        Sequences { lines, next }
     }
-    sequences
+}
+
+impl<R: BufRead> Iterator for Sequences<R> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        let first = self.next.take()?;
+        assert!(first.starts_with("= "), "a sequence starts with its keys");
+        let mut sequence = vec![first];
+        for line in self.lines.by_ref() {
+            let line = line.unwrap();
+            if line.starts_with("= ") {
+                self.next = Some(line);
+                break;
+            } else if line.starts_with("  ") {
+                let step = sequence.last_mut().unwrap();
+                step.push('\n');
+                step.push_str(&line);
+            } else {
+                sequence.push(line);
+            }
+        }
+        Some(sequence)
+    }
 }
 
 /// A look of a scene: the scene, its still and the IR buttons shown.
@@ -418,6 +445,18 @@ fn look(program: &CompiledDisc, at: MenuRef) -> Look {
     let menu = program.menu(at).unwrap();
     let buttons = menu.buttons.iter().map(|b| b.source).collect();
     (menu.scene, menu.still, buttons)
+}
+
+/// The last line of the file at `path`, or nothing if it cannot be read.
+fn last_line(path: &Path) -> String {
+    let Ok(file) = File::open(path) else {
+        return String::new();
+    };
+    BufReader::new(file)
+        .lines()
+        .map_while(Result::ok)
+        .last()
+        .unwrap_or_default()
 }
 
 /// Builds `source` (a path relative to `dir`), or its age `alone`, for `standard` with
@@ -478,32 +517,25 @@ fn play(
         "{standard} {backend}: the build compiles the program the test plays"
     );
 
-    // From the end of each walk, every key; and the steps `ld-vm` takes along each
-    // sequence.
+    // From the end of each walk, every key.
     let vm = Vm::new(&program);
     let walks: Vec<Vec<Key>> = match explore {
         Explore::EveryState => states(&vm, &codes).into_iter().map(|(_, k)| k).collect(),
         Explore::CheckPaths => paths.into_iter().map(|p| p.keys).collect(),
     };
     assert!(walks.len() > 1, "{standard}: the disc goes somewhere");
+    let sequences: Vec<(&[Key], Key)> = walks
+        .iter()
+        .flat_map(|keys| Key::ALL.map(|key| (keys.as_slice(), key)))
+        .collect();
+    let names = |(keys, key): (&[Key], Key)| -> String {
+        let names: Vec<&str> = keys.iter().chain([&key]).map(|k| k.name()).collect();
+        names.join(" ")
+    };
     let mut script = String::new();
-    let mut steps = Vec::new();
-    for keys in &walks {
-        for key in Key::ALL {
-            let mut sequence = keys.clone();
-            sequence.push(key);
-            let names: Vec<&str> = sequence.iter().map(|k| k.name()).collect();
-            script.push_str(&names.join(" "));
-            script.push('\n');
-            let mut state = vm.start().unwrap();
-            let mut lines = vec![(format!("= {}", names.join(" ")), state.menu)];
-            lines.push((expected(&program, "start", state), state.menu));
-            for key in sequence {
-                state = vm.press(state, key).unwrap();
-                lines.push((expected(&program, key.name(), state), state.menu));
-            }
-            steps.push(lines);
-        }
+    for &sequence in &sequences {
+        script.push_str(&names(sequence));
+        script.push('\n');
     }
     let script_path = dir.join(format!("{standard}-{backend}.keys"));
     fs::write(&script_path, script).unwrap();
@@ -515,11 +547,10 @@ fn play(
         .arg(&output)
         .output()
         .unwrap();
-    let text = fs::read_to_string(&output).unwrap_or_default();
     assert!(
         ran.status.success(),
         "{standard} {backend}: the replay failed: {}",
-        text.lines().last().unwrap_or_default()
+        last_line(&output)
     );
     let messages = format!(
         "{}{}",
@@ -531,14 +562,27 @@ fn play(
         "{standard} {backend}: libdvdread complains:\n{messages}"
     );
 
-    let played = sequences(&text);
-    assert_eq!(played.len(), steps.len(), "{standard} {backend}");
+    // Each sequence as played, against the steps `ld-vm` takes along it.
+    let mut played = Sequences::new(BufReader::new(File::open(&output).unwrap()));
     let mut looks: BTreeMap<Look, Vec<String>> = BTreeMap::new();
-    for (got, want) in played.iter().zip(&steps) {
-        let sequence = &want[0].0;
-        assert_eq!(got.len(), want.len(), "{standard} {backend}: {sequence}");
-        assert_eq!(&got[0], sequence, "{standard} {backend}");
-        for (g, (w, menu)) in got.iter().zip(want).skip(1) {
+    for &(keys, key) in &sequences {
+        let sequence = format!("= {}", names((keys, key)));
+        let got = played
+            .next()
+            .unwrap_or_else(|| panic!("{standard} {backend}: {sequence} was not played"));
+        let mut state = vm.start().unwrap();
+        let mut want = vec![(expected(&program, "start", state), state.menu)];
+        for &k in keys.iter().chain([&key]) {
+            state = vm.press(state, k).unwrap();
+            want.push((expected(&program, k.name(), state), state.menu));
+        }
+        assert_eq!(
+            got.len(),
+            want.len() + 1,
+            "{standard} {backend}: {sequence}"
+        );
+        assert_eq!(got[0], sequence, "{standard} {backend}");
+        for (g, (w, menu)) in got.iter().skip(1).zip(&want) {
             // The colours follow the neighbours on each button's line.
             let without_colours: Vec<&str> = g
                 .lines()
@@ -561,15 +605,31 @@ fn play(
             );
         }
     }
+    assert!(
+        played.next().is_none(),
+        "{standard} {backend}: more sequences played than asked"
+    );
+    // The output of a whole game takes gigabytes.
+    fs::remove_file(&output).unwrap();
+    eprintln!(
+        "{standard} {backend}: {} sequences played, {} looks of {} menus shown",
+        sequences.len(),
+        looks.len(),
+        program.menus().count()
+    );
     looks
 }
 
 /// Builds `source` (a path relative to `dir`), or its age `alone`, with both backends
-/// in both standards and checks that both play as `ld-vm` does, as `explore` says,
+/// in each of `standards` and checks that both play as `ld-vm` does, as `explore` says,
 /// with the same highlights.
-fn both_backends_play_alike(dir: &Path, disc: (&str, Option<&str>, Explore)) {
+fn both_backends_play_alike(
+    dir: &Path,
+    disc: (&str, Option<&str>, Explore),
+    standards: &[VideoStandard],
+) {
     let replay = compile_replay(dir);
-    for standard in VideoStandard::ALL {
+    for &standard in standards {
         let [native, dvdauthor] = BACKENDS.map(|b| play(dir, &replay, disc, standard, b));
         assert_eq!(
             native.keys().collect::<Vec<_>>(),
@@ -597,22 +657,50 @@ fn both_backends_play_the_synthetic_disc_as_ld_vm_does() {
         ld_testkit::game::game_iso(),
     )
     .unwrap();
-    both_backends_play_alike(scratch.path(), ("synthetic.iso", None, Explore::EveryState));
+    both_backends_play_alike(
+        scratch.path(),
+        ("synthetic.iso", None, Explore::EveryState),
+        &VideoStandard::ALL,
+    );
+}
+
+/// The real source disc, if it is in `source/` and every tool is installed.
+fn real_source() -> Option<PathBuf> {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../source/Myst Masterpiece Edition.iso");
+    if !source.is_file() {
+        eprintln!("skipped: no {}", source.display());
+        return None;
+    }
+    tools_installed().then_some(source)
 }
 
 #[test]
 #[ignore = "needs the real source disc in source/"]
 fn both_backends_play_an_age_of_the_real_game_as_ld_vm_does() {
-    let source =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../source/Myst Masterpiece Edition.iso");
-    if !source.is_file() {
-        eprintln!("skipped: no {}", source.display());
+    let Some(source) = real_source() else {
         return;
-    }
-    if !tools_installed() {
-        return;
-    }
+    };
     let scratch = ScratchDir::new("linking-disc-parity-myst");
     let source = source.to_str().unwrap();
-    both_backends_play_alike(scratch.path(), (source, Some(CUT), Explore::CheckPaths));
+    both_backends_play_alike(
+        scratch.path(),
+        (source, Some(CUT), Explore::CheckPaths),
+        &VideoStandard::ALL,
+    );
+}
+
+#[test]
+#[ignore = "needs the real source disc in source/"]
+fn both_backends_play_the_whole_real_game_as_ld_vm_does() {
+    let Some(source) = real_source() else {
+        return;
+    };
+    let scratch = ScratchDir::new("linking-disc-parity-whole");
+    let source = source.to_str().unwrap();
+    both_backends_play_alike(
+        scratch.path(),
+        (source, None, Explore::CheckPaths),
+        &WHOLE_GAME_STANDARDS,
+    );
 }
