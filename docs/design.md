@@ -277,8 +277,11 @@ These need design work per puzzle and will drive most iteration:
 2. **Drag/continuous interactions** (e.g. levers, rotating mechanisms, sliders, the
    Selenitic sound puzzle, tower rotation) — discretise into button steps.
 3. **Inline animations** played over a card — pre-composite into full-frame motion
-   sequences (title/PGC with cells) that end on the resulting still.
-4. **Ambient audio** — loop per card or per area; trade size vs. fidelity.
+   sequences (title/PGC with cells) that end on the resulting still. Measured: every
+   movie composited fits a DVD-5 several times over ([media.md](media.md)).
+4. **Ambient audio** — loop per card or per area; trade size vs. fidelity. Measured: a
+   sound needs its menu's picture coded as video for as long as it plays, which decides
+   the medium ([media.md](media.md#size-budget), [decision 0004](decisions/0004-media-on-disc.md)).
 5. **Inventory/pages/notes** — the pause menu's *Journal and pages* shows the page
    carried and the pages returned to each book, as in the original; notes and
    journals stay ordinary scenes

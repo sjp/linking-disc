@@ -1,0 +1,359 @@
+# Movies and sound
+
+How the game uses its 202 movies and 472 sounds, what they cost when encoded for
+DVD-Video, the ways inline animations and ambient sound could be carried to the disc,
+and the size of the whole disc for each. The choice between the options is
+[decision 0004](decisions/0004-media-on-disc.md).
+
+Only counts, durations, sizes and descriptions are recorded here: no frames, audio,
+script dumps or lists derived from the game beyond file and resource names. "MB" and
+"GB" are 10⁶ and 10⁹ bytes; DVD-5 holds 4.70 GB, DVD-9 8.54 GB.
+
+## How the game starts movies and sounds
+
+Written from our own reading of the archives with `ld-mohawk`
+([formats/scripts.md](formats/scripts.md), [formats/cards.md](formats/cards.md)) and
+the handler descriptions in [handlers.md](handlers.md).
+
+**Movies** are started in two ways:
+
+- **Movie hotspots** (kind 6, also as branches of switches): the record names the
+  movie's path and seven words. 104 records name 102 of the 202 movies. *Guess* from
+  the data: the first two words are the movie's position on the card (left, top, in
+  card pixels), the third is 1 for a movie that loops, the fifth 1 for one that the
+  script waits for, and the sixth 1 for one that starts when the card is shown. Every
+  loop that starts by itself has 1, 1, 0, 1 there (the windmills, the water, the
+  linking-book panels); the rides and doors that the script waits for have 0, 1, 1, 0.
+  A few positions are not plain coordinates (values of 10,000 and more, and 65,535 for
+  the top): their meaning is not known. Paths use `/` or `\`, in any case.
+- **Age handlers**: the other 100 are named by no script; the engine's handler for
+  a hotspot or a card plays them (the library elevator, the fireplace, the
+  Channelwood elevators and holograms, the maze runner's moves, Atrus's scene, the
+  brothers' recordings in the imager and so on, as [handlers.md](handlers.md)
+  describes each). The five fly-bys at the top of `QTW/` are named by no script and no
+  handler description: the Masterpiece Edition's engine plays them itself (*guess*: on
+  linking into an age). Their trigger is not known and is counted on its own below.
+
+**Sounds** are started in five ways:
+
+- **A card's sound field** ([cards.md › Sound](formats/cards.md#sound)): a sound to
+  start, a new volume, stop, or nothing (the sound playing carries on), or one of
+  these chosen by a variable. 287 cards start a sound; 677 name nothing. This is
+  the game's background sound, which plays on across the cards that do not change it
+  (*likely*: it loops); 16 cards stop it and 340 change its volume. Opcode 30 changes
+  it from a hotspot.
+- **Sound opcodes in scripts**: 24, 27, 31, 41 and 42 play a sound once, mostly on a
+  click (575 entries in 427 places: hotspots and switch branches).
+- **Linking** (opcode 40): the third argument is a sound of the *destination* age's
+  archive, the linking sound (one per age).
+- **Handler arguments** that name a sound (the tunnel alarm, the orbs, the levers).
+- **Card resource lists** (kinds 2, 3 and 5): sounds a card may use, which the
+  handlers play (the rocket's organ notes, the maze's hint sounds and others). A sound
+  named only there is counted as *unclear*.
+
+`MJMP` resources name another sound of the same archive, and are followed to it.
+
+## Movies
+
+### By kind
+
+Every movie has one kind, chosen from its references and the handler that plays it.
+Seconds and bytes are the source's.
+
+| Kind | What it is | Movies | Seconds | MB | With audio |
+|---|---|---:|---:|---:|---:|
+| Sequence | Full-screen opening: publisher's and developer's logos, the intro | 3 | 92 | 5.3 | 3 |
+| Fly-by | The five age fly-bys at 432×302, played by the engine (trigger *unclear*) | 5 | 100 | 26.7 | 0 |
+| Story | Spoken messages inside a region of a card: the brothers' books by pages held, their endings, Atrus's green book, the imager's message, the Channelwood monitor and hologram recordings, Atrus in D'ni | 31 | 2,349 | 160.3 | 30 |
+| Book panel | A linking book's panel, looping while the book is open; the Selenitic book's preview; the opening book's panel | 10 | 230 | 10.2 | 1 |
+| One-shot | Plays once over a region and ends on the new look: rides (library elevator, Channelwood elevators, Mechanical elevator), doors, stairs, bridges, the fireplace, the bookcase, the clock's gears and weight, the imager's pictures, the chest and key, the snake box | 47 | 272 | 14.1 | 15 |
+| Loop | Plays by itself on a card, looping or at times: windmills and pipes, water, fountain, gulls, butterflies, the boiler's fire and gauge, Atrus seen from afar in D'ni | 58 | 338 | 8.5 | 1 |
+| Maze | The Selenitic maze runner's moves, in the cockpit's window | 36 | 615 | 42.5 | 36 |
+| Continuous | Scrubbed or simulated by the engine: the fortress gears and simulator, the elevator rotation's cog, Achenar's hologram, the generator's handle, the bird crank, the cloud orbs | 12 | 60 | 2.4 | 0 |
+| **All** | | **202** | **4,058** | **270.0** | **86** |
+
+By age (seconds / movies):
+
+| Kind | Myst Island | Channelwood | Selenitic | Stoneship | Mechanical | D'ni | Other |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Sequence | | | | | | | 92 / 3 |
+| Fly-by | | | | | | | 100 / 5 |
+| Story | 1,807 / 19 | 175 / 8 | | | | 368 / 4 | |
+| Book panel | 181 / 4 | 4 / 1 | 4 / 1 | 4 / 1 | 4 / 1 | 4 / 1 | 29 / 1 |
+| One-shot | 134 / 19 | 70 / 10 | 7 / 2 | 35 / 11 | 27 / 5 | | |
+| Loop | 110 / 14 | 42 / 37 | 4 / 1 | | | 181 / 6 | |
+| Maze | | | 615 / 36 | | | | |
+| Continuous | | | | 21 / 5 | 40 / 7 | | |
+| **All** | **2,232 / 56** | **291 / 56** | **630 / 40** | **59 / 17** | **71 / 13** | **553 / 11** | **221 / 9** |
+
+Observations:
+
+- **Story is 58 % of the seconds and 59 % of the bytes**, and 77 % of it is on Myst
+  Island: the brothers' messages (16 movies, 1,532 s, up to 260 s each), Atrus's green
+  book (2, 210 s) and the imager (65 s). These are the game's plot.
+- Only the 3 sequences and 5 fly-bys are full screen. Everything else plays inside a
+  region of a card (at most 276 pixels wide, most under 150×150) and must be composited over
+  the card's still to make a DVD frame.
+- **Loops are many and short**: 37 of Channelwood's 56 movies are windmill and pipe
+  loops of 1 to 2.5 s. D'ni's six loops are long (23 to 39 s, Atrus at his desk seen
+  from other places).
+- The maze's 36 movies cover all 290 positions: a move plays the movie of its kind of
+  passage, so each movie is used by many moves.
+- *Unclear:* the fly-bys' trigger (above); whether `calnorth`/`calsouth` (Selenitic)
+  and `templalt` (Channelwood) loop or play once (counted as one-shot); `sirsdsk`
+  (Stoneship) is a one-shot of unknown purpose. Together under 2 % of the seconds.
+
+## Sounds
+
+All 472 are 16-bit mono PCM at 22,050 Hz (3,787 s, 167.0 MB). Each sound has the first
+kind that applies, in this order:
+
+| Kind | Started by | Sounds | Seconds | MB |
+|---|---|---:|---:|---:|
+| Background | A card's sound field or opcode 30 | 140 | 3,219 | 142.0 |
+| … of which music (names starting `mu`) | | 45 | 1,550 | 68.4 |
+| … of which surroundings (wind, water, drips, machines) | | 95 | 1,670 | 73.6 |
+| Effect | A sound opcode in a script, mostly on a click | 117 | 134 | 5.9 |
+| Linking | Opcode 40, in the destination's archive | 6 | 24 | 1.1 |
+| Handler | Named as a handler's argument | 84 | 133 | 5.9 |
+| Unclear | Only in a card's resource list (organ notes, maze hints, others) | 117 | 230 | 10.2 |
+| Unreferenced | Named nowhere (a 4 s sound of the same name in six archives, two music variants) | 8 | 46 | 2.0 |
+| **All** | | **472** | **3,787** | **167.0** |
+
+By archive (seconds / sounds):
+
+| Kind | `myst` | `channel` | `selen` | `stone` | `mechan` | `dunny` | `intro`, `credits` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Background | 341 / 14 | 352 / 12 | 1,063 / 59 | 901 / 41 | 297 / 8 | 108 / 2 | 158 / 4 |
+| Effect | 31 / 28 | 17 / 19 | 13 / 25 | 40 / 24 | 33 / 21 | | |
+| Linking | 4 / 1 | 4 / 1 | 4 / 1 | 4 / 1 | 4 / 1 | 4 / 1 | |
+| Handler | 59 / 16 | 6 / 2 | 4 / 4 | 59 / 53 | 4 / 9 | | |
+| Unclear | 84 / 58 | 35 / 6 | 89 / 41 | 13 / 8 | 1 / 2 | 4 / 1 | 4 / 1 |
+| Unreferenced | | 4 / 1 | 4 / 1 | 28 / 3 | 4 / 1 | 4 / 1 | 4 / 1 |
+| **All** | **519 / 117** | **419 / 41** | **1,176 / 131** | **1,045 / 130** | **343 / 42** | **120 / 5** | **166 / 6** |
+
+- **Background sound is 85 % of the audio.** Background sounds last 1 to 56 s (median
+  19 s) and play on across cards: the 287 cards that start one cover the 1,331.
+  61 cards start music, mostly in Mechanical (25), Stoneship (15) and Myst Island (14).
+- Effects are short (1.1 s on average); 86 of the 202 movies carry their own sound.
+- D'ni's two background sounds have the same names and sizes as the credits' two.
+
+## Trial encodes
+
+### Method
+
+14 movies chosen to cover every kind, codec (Cinepak, Apple Video, Animation,
+Graphics, Sorenson), size (16 to 544 pixels wide) and rate (fixed 10 to 30 fps and
+variable), with the pinned ffmpeg (7.1.5, `tool-versions.tsv`), on aarch64:
+
+- **Compositing.** The card's still (the decoded `PICT` of the card a movie plays on)
+  scaled into the frame as the stills are ([`ld-media` geometry](../crates/ld-media/src/geometry.rs):
+  720×480 at 0, 48 for PAL, 720×400 at 0, 40 for NTSC), and the movie scaled by the
+  same factors and placed at its position mapped the same way (handler movies and
+  full-screen ones centred in the card frame). ffmpeg's Lanczos scaler for both, for
+  the trial; the build would scale as the stills are scaled.
+- **Frame rate.** ffmpeg's `fps` filter to 25 or 30000/1001 fps with `round=near`:
+  each output frame is the source frame showing at its time, so frames are only
+  duplicated or dropped (a 12 fps movie shows frames 2 or 3 times, 15 fps 2, 1, 2 …;
+  variable-rate movies by their timestamps).
+- **Encoding.** `mpeg2video`, one thread, `+bitexact+ildct`, top field first, GOP of
+  15 (PAL) or 18 (NTSC) frames, two B-frames, 4:3, VBV 224 KiB, at most 9 Mbit/s; at
+  a constant quantiser of 3 and 6, and at average targets of 2, 4 and 6 Mbit/s.
+- **Quality.** PSNR of each encode against the uncompressed composite, so it measures
+  only what MPEG-2 loses; and a few frames looked at by eye (not kept).
+- **Determinism.** Every sample was encoded twice at quantiser 3 in both standards:
+  the 28 pairs are byte-identical. Every audio encode was run twice: all identical.
+
+The 168 video encodes took 12 minutes on 4 workers (68 CPU-minutes, half of it the
+PSNR pass): encoding all 4,058 s of movies once for one standard would take about
+20 CPU-minutes.
+
+### Video
+
+Mbit/s of the video stream (bytes × 8 / source seconds) and average PSNR (dB), PAL;
+NTSC is 4–8 % lower in rate at the same quality. Targets of 4 and 6 Mbit/s are left
+out where they gave the same bytes as 2 Mbit/s or the quantiser's floor.
+
+| Movie | Kind | Codec, size, rate | Seconds | q3 | q6 | 2 Mbit/s | 4 Mbit/s | 6 Mbit/s |
+|---|---|---|---:|---|---|---|---|---|
+| `myst flyby` | fly-by | Sorenson 432×302, 15 | 19.1 | 4.68 / 46.3 | 2.40 / 41.7 | 2.01 / 40.1 | 3.99 / 44.8 | 5.44 / 47.8 |
+| `intro/intro` | sequence | Sorenson 544×332, 24 | 51.2 | 0.48 / 53.3 | 0.33 / 48.7 | 0.53 / 55.7 | = | = |
+| `intro/broder` | sequence | Sorenson 320×240, 30 | 14.1 | 1.64 / 50.9 | 0.90 / 46.9 | 1.66 / 51.0 | 1.88 / 52.0 | = |
+| `myst/spage3` | story | Cinepak 128×96, var. | 115.4 | 1.91 / 45.6 | 1.19 / 42.6 | 1.99 / 46.7 | 2.18 / 47.2 | = |
+| `dunny/atrus2` | story | Cinepak 148×120, var. | 165.1 | 1.45 / 43.5 | 0.81 / 39.8 | 1.86 / 45.9 | = | = |
+| `channel/holosmsg` | story | Cinepak 136×160, var. | 34.7 | 1.44 / 44.0 | 0.80 / 40.5 | 1.84 / 46.2 | = | = |
+| `myst/flystone` | book panel | Cinepak 124×84, var. | 104.4 | 0.93 / 46.3 | 0.65 / 43.4 | 1.10 / 48.0 | = | = |
+| `myst/libelev` | one-shot | Cinepak 120×136, 12 | 12.2 | 0.79 / 47.4 | 0.53 / 44.6 | 0.96 / 49.0 | = | = |
+| `channel/welev1up` | one-shot | Cinepak 120×84, var. | 8.0 | 1.02 / 45.0 | 0.68 / 41.8 | 1.28 / 47.0 | = | = |
+| `stone/keychest` | one-shot | Animation 101×61, 12 | 2.5 | 1.64 / 42.7 | 0.91 / 38.9 | 2.16 / 45.0 | = | = |
+| `mech/ewindow` | one-shot | Apple Video 39×145, 10 | 11.8 | 0.74 / 46.3 | 0.45 / 43.4 | 0.92 / 48.1 | = | = |
+| `channel/v8nwmil` | loop | Cinepak 76×76, 12 | 1.0 | 1.88 / 43.0 | 1.19 / 38.9 | 2.21 / 44.5 | = | = |
+| `myst/vlt3watr` | loop | Graphics 56×16, 12 | 5.0 | 1.01 / 44.4 | 0.63 / 41.0 | 1.31 / 46.6 | = | = |
+| `selen/forwa1` | maze | Cinepak 140×140, var. | 24.3 | 1.31 / 44.6 | 0.80 / 41.0 | 1.61 / 46.7 | = | = |
+
+What this shows:
+
+- **A movie over a still costs about the still, again and again.** DVD-Video needs a
+  GOP to start at most every 15 (PAL) or 18 (NTSC) frames, so the whole background is
+  coded afresh as an I-frame 1.7 times a second; the movie's own region adds little.
+  Composited movies come to 0.5–2 Mbit/s at quantiser 3 and 0.45–1.2 at 6, whatever
+  their size, and the shortest cost the most per second (the first GOP).
+- **A target bitrate is the wrong control for composites.** Every composite reaches
+  the encoder's best quantiser (2) below 2.2 Mbit/s, so 2, 4 and 6 Mbit/s give the
+  same bytes or nearly. A constant quantiser, with the 9 Mbit/s cap, sizes each movie
+  by its content.
+- **The fly-by is the only real full-frame motion.** At 2 Mbit/s it keeps 40 dB; a
+  frame looked at shows no blocking, the trees a little soft. Quantiser 6 is
+  2.4 Mbit/s.
+- **The sources limit quality, not MPEG-2.** In the composites looked at, the
+  movie's region shows Cinepak's own blocks and the 2–3× upscale's softness at
+  quantiser 6 as at 3; the still around it stays clean. At 39–44 dB (q6) no MPEG-2
+  artefacts were seen; at q3 the composites are 42.7–47.4 dB.
+- Every movie of the 202 decodes in full (one variable-rate movie has a repeated
+  timestamp, which the frame-rate filter absorbs), the QDesign, IMA ADPCM and 8-bit
+  audio too. No movie has an alpha channel: each region is an opaque rectangle.
+- **Where a handler's movie goes is not in the archives.** The 102 movies of movie
+  hotspots carry their position; the 100 that handlers play do not, as the engine
+  holds it. The trial centred them, and Atrus's scene then shows its rectangle's edge
+  against the card. Each position has to be found, for example by matching a
+  movie's first or last frame against the card's still, and kept as a small table of
+  facts, as the maze's table is.
+
+Per kind, the rates used for the budget (Mbit/s, video only, PAL q3 / q6; NTSC about
+6 % less), from the samples of the kind weighted by their seconds: sequence 0.73 /
+0.45, fly-by 4.68 / 2.40, story 1.62 / 0.94, book panel 0.93 / 0.65, one-shot and
+continuous 0.89 / 0.57, loop 1.16 / 0.73, maze 1.31 / 0.80.
+
+### Audio
+
+Four sounds (a 14 s sea background, a 15 s wind background, a 36 s music background,
+a 0.3 s valve effect) and three movie soundtracks (a brother's message, the intro, the publisher's logo), resampled to
+48 kHz with ffmpeg's default resampler, one thread, bitexact. Signal-to-noise of the
+decoded result against the resampled source (dB; it understates how good lossy audio
+sounds, but ranks the rates):
+
+| Encode | kbit/s | 10 s costs | Background sounds | Brother's message (already QDesign-coded) |
+|---|---:|---:|---|---|
+| AC-3 mono | 64 | 80 KB | 25–34 | 19 |
+| AC-3 mono | 96 | 120 KB | 33–42 | 23 |
+| AC-3 mono | 128 | 160 KB | 42–51 | 29 |
+| AC-3 mono | 192 | 240 KB | 58–67 | 39 |
+| MPEG-1 Layer II mono | 128 | 160 KB | 32–43 | 28 |
+| MPEG-1 Layer II mono | 192 | 240 KB | 41–55 | 34 |
+| LPCM 16-bit mono 48 kHz | 768 | 960 KB | lossless | lossless |
+
+The sources are 22,050 Hz (sounds) or QDesign at 44.1 kHz (movies): nothing above
+11 kHz in the sounds. Two movies have stereo sound (the publisher's logo, AC-3 2.0 at
+192 kbit/s tried, and the opening book's panel); every sound and every other movie is
+mono.
+
+Which audio each standard allows on DVD-Video: **AC-3** and **LPCM** in both; **MPEG
+audio** (MP2) as the only audio in PAL, but in NTSC only beside an AC-3 or LPCM
+stream. All at 48 kHz. AC-3 is therefore the one format that is shared by both
+standards and cheap, as [design.md › Video standard](design.md#video-standard) already
+says: one encode, cached once, used by both. LPCM is 6–12 times larger.
+
+### A still with sound
+
+A menu that plays sound must carry it in its own VOB, with its picture, and DVD-Video
+starts a GOP at most every 15 or 18 frames, so a still that lasts 10 s is ten seconds
+of video, not one frame. A card still (the sea background's card) looped for the 14 s
+of its sound, as a menu VOB with AC-3 at 96 kbit/s, P-frames only between I-frames:
+
+| Quantiser of the repeated still | PAL | NTSC |
+|---|---:|---:|
+| 2 (the stills' own) | 169 KB/s (1.35 Mbit/s) | 155 KB/s |
+| 4 | 103 KB/s | 99 KB/s |
+| 8 | 72 KB/s | 68 KB/s |
+| One still (today's menu) | 62 KB, once | |
+
+Of these, the audio is 12 KB/s. The cheaper way, one I-frame and then VOBUs with
+sound and no video, would cost the still plus the sound (about 13 KB/s), but players'
+handling of VOBUs without video is not known to us and would have to be tried.
+
+## Carrying them to the disc
+
+### What the DVD allows
+
+| Limit | Value | Bearing |
+|---|---|---|
+| Titles on a disc | 99 | Too few for clips (over 200 with variants); enough for the sequences, fly-bys and endings |
+| Program chains in a menu domain | 32,767 by `LinkPGCN`; 1,024 natively, 98 with dvdauthor ([dvd-limits.md](dvd-limits.md#limits)) | A clip played from a menu can be a menu program chain of its own, in the same titleset |
+| Cells in a program chain | 255 | Ample for a clip or a chain of clips |
+| A titleset's menu VOBs | One file, at most 1 GiB | Motion in menus counts against it; each titleset holds 1,024 menus natively |
+| Audio streams | One in a menu domain, eight in a title | Menus' sound is one format per titleset (today AC-3 stereo silence) |
+| GOP | 15 frames PAL, 18 NTSC; VOBU 0.4–1 s | The cost of any picture that lasts (above) |
+| Rates | 9.8 Mbit/s video, 10.08 Mbit/s in all | No sample comes near |
+
+Menus can be motion menus: a menu program chain plays cells of video and sound, with
+its buttons live in every VOBU, and its post commands can jump on, or its last cell
+can hold its last picture (still time). So every in-game clip can stay in the menu
+domain, beside the scene it belongs to, and the title domain is kept for the few
+full-screen sequences.
+
+### Inline animations
+
+| Option | How | Bytes (PAL) | Program chains |
+|---|---|---:|---:|
+| I0. Leave out | The cards show their stills (today) | 0 | 0 |
+| I1. Clips as menu chains | A button jumps to a menu chain that plays the composited clip and ends on the new look, then jumps to that look's menu (or holds it with the look's buttons, one chain per look variant). Book panels and loops become motion menus: the menu's own cell is the loop. The maze's 36 moves are shared, dispatched by register to the next position | 0.58–1.42 GB for all movies | about 140–280 more, by variants |
+| I2. Clips as titles | As I1 with titles | the same | over 99: not possible for all |
+
+I1 is the only option that carries the movies. Its range is the quantiser (6 or 3)
+and how many look variants a clip must be composited over: once for one-shots and
+story, 2–3 times for book panels, 2–5 times for loops (low/high). Full-screen
+sequences (the opening and the fly-bys) can be titles or menu chains alike.
+
+### Effects
+
+| Option | How | Bytes | Program chains |
+|---|---|---:|---:|
+| E0. None | | 0 | 0 |
+| E1. Effect chains | A click that plays a sound jumps to a short chain: the card's still with the sound (1.2 s on average), then on as before. 427 places | 0.05–0.17 GB | 430–850 |
+
+With dvdauthor's limits (98 menus per titleset, 89 titlesets in use) E1's chains
+would need 5 to 9 more titlesets and could pass the 99; natively they fit.
+
+### Background sound
+
+| Option | How | Bytes (PAL) |
+|---|---|---:|
+| A0. None | Menus stay silent (today) | 0 |
+| A1. A loop in every menu | Each of the 6,202 game menus plays its background sound, cut to 5 or 10 s and looped, over its still repeated | 1.85 GB (5 s, q8), 4.07 GB (10 s, q8), 10.1 GB (10 s, q2) |
+| A2. Sound without video | As A1, with one I-frame and then VOBUs of sound only; to be tried on players | 0.78 GB (10 s), 1.56 GB (20 s) |
+| A3. Music cues | Only the menus of the 61 cards that start music (about 284 menus) play 10 s of it, as A1 | 0.19 GB |
+
+A1 changes no counts of menus or chains, but its VOBs grow: at 10 s and q8 a
+titleset of 1,024 menus is 0.73 GB, under the 1 GiB of a titleset's menu VOBs; at q2
+it is 1.7 GB, and titlesets would have to be smaller. Each menu's loop restarts when
+the menu is entered again (also from the pause menu), and a loop cannot continue
+across cards as the game's does. NTSC is about 4 % less in each.
+
+## Size budget
+
+The whole disc: the current image (Phase 3: 0.39 GB PAL, 0.36 GB NTSC) plus each
+option. Ranges run from quantiser 6 and few variants to quantiser 3 and many; movie
+sound AC-3 mono at 128 kbit/s; 5 % for the program stream. Percentages are of DVD-5
+(of DVD-9 for the upper end).
+
+| Option | PAL GB | NTSC GB | DVD-5 | DVD-9 |
+|---|---:|---:|---|---|
+| Stills only (today) | 0.39 | 0.36 | 8 % | 5 % |
+| I1: every movie | 0.97–1.81 | 0.90–1.70 | 21–39 % | 21 % |
+| I1 + E1 | 1.02–1.99 | 0.96–1.87 | 22–42 % | 23 % |
+| I1 + E1 + A3 music cues | 1.21–2.17 | 1.13–2.05 | 26–46 % | 25 % |
+| I1 + E1 + A2, 10 s | 1.80–2.77 | 1.74–2.65 | 38–59 % | 32 % |
+| I1 + E1 + A2, 20 s | 2.58–3.55 | 2.52–3.44 | 55–76 % | 42 % |
+| I1 + E1 + A1, 5 s at q8 | 2.87–3.84 | 2.74–3.65 | 61–82 % | 45 % |
+| I1 + E1 + A1, 10 s at q8 | 5.09–6.05 | 4.84–5.76 | over | 71 % |
+| I1 + E1 + A1, 10 s at q2 | 11.13–12.10 | 10.25–11.16 | over | over |
+
+Every movie fits a DVD-5 with room to spare in both standards, at either quantiser.
+Only background sound in every menu decides the medium: it fits a DVD-5 if it has no
+video of its own (A2, if players accept it) or is short and coarse (A1 at 5 s and q8);
+looping 10 s of picture behind every menu needs a DVD-9.
+
+The estimate leaves out the variants that a clip's region may differ by beyond those
+counted, the save-code screens' growth (none expected), and a second set of stills if
+motion menus are coded at another quantiser than the stills; none of them is near the
+headroom.

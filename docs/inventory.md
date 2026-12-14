@@ -127,8 +127,10 @@ the smallest and largest frame by area:
 
 Only seven movies are 300 pixels wide or more: the five age fly-bys at 432×302
 (Sorenson, 15 fps, one variable), one intro movie at 544×332 and one at 320×240. All
-others are small and play inside a region of a card, so they will have to be composited
-over the card image to make a full DVD frame.
+others are small, and all but one play inside a region of a card, so they will have to
+be composited over the card image to make a full DVD frame; the exception is the
+developer's logo (92×116), which the opening plays on its own. How each movie is used
+is in [media.md](media.md).
 
 Audio streams: 84 QDesign Music 2 (`qdm2`) at 44.1 kHz (83 mono, 1 stereo), 1 IMA ADPCM
 stereo 44.1 kHz, 1 unsigned 8-bit PCM mono at 11,127 Hz.
