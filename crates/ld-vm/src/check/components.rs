@@ -4,16 +4,12 @@
 use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-#[allow(
-    clippy::disallowed_types,
-    reason = "the hash sets and maps are only looked up, never iterated"
-)]
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ld_compile::{Command, CompiledDisc, GPRMS, MenuRef, Operand, ProgramRegister, SetOp};
 use ld_ir::{Comparison, SceneId};
 
+use super::hasher::{FastMap, FastSet};
 use super::{Explorer, Finding, NO_BITS, Options, Parent, arrows};
 use crate::machine::{Bits, Key, Provenance, State, Vm};
 
@@ -107,14 +103,10 @@ struct Made {
 
 /// The values a component's bits take, in the order met, each with how it was first
 /// made (none for those first play gives).
-#[allow(
-    clippy::disallowed_types,
-    reason = "the map is only looked up, never iterated"
-)]
 #[derive(Default)]
 struct Values {
     list: Vec<Bits>,
-    index: HashMap<Bits, u32>,
+    index: FastMap<Bits, u32>,
     made: Vec<Option<Made>>,
 }
 
@@ -163,6 +155,22 @@ impl Reach {
         self.list.push(i);
         true
     }
+
+    /// Whether value `i` is there.
+    fn contains(&self, i: u32) -> bool {
+        self.set
+            .get(i as usize / 64)
+            .is_some_and(|word| word & 1 << (i % 64) != 0)
+    }
+
+    /// Whether every value of `other` is there.
+    fn holds(&self, other: &Reach) -> bool {
+        other
+            .set
+            .iter()
+            .enumerate()
+            .all(|(w, &word)| word & !self.set.get(w).copied().unwrap_or(0) == 0)
+    }
 }
 
 /// How a run of a key press passes the values of a component on: those of the node it
@@ -180,6 +188,10 @@ struct Flow {
 
 /// No index.
 const NONE: u32 = u32::MAX;
+
+/// How many of the flows last added from a node of a component are compared with a
+/// new one before it is looked up among those known.
+const RECENT_FLOWS: usize = 4;
 
 /// What the exploration keeps for each node: the components its menu keeps, in
 /// order, and for each of them the values that reach the node, the ways runs from it
@@ -242,15 +254,11 @@ const MOST_NEEDS: usize = 4;
 
 /// The bits of a component that a key press's runs read, and the values of those bits
 /// it was made for.
-#[allow(
-    clippy::disallowed_types,
-    reason = "the set is only looked up, never iterated"
-)]
 struct Read {
     mask: Bits,
     /// The values of the bits `taken` among the first `upto` values of the component
     /// that reach the press's node.
-    made_for: HashSet<Bits>,
+    made_for: FastSet<Bits>,
     taken: Bits,
     upto: u32,
     /// The place among the values that reach the press's node from which the press is
@@ -262,17 +270,13 @@ struct Read {
 }
 
 /// What the exploration by components keeps besides the nodes.
-#[allow(
-    clippy::disallowed_types,
-    reason = "the hash sets and maps are only looked up, never iterated"
-)]
 pub(super) struct Components {
     /// The bits of each component.
     bits: Vec<Bits>,
     /// The bits of every component.
     all: Bits,
     /// The components each scene's menus keep.
-    of_scene: HashMap<SceneId, Kept>,
+    of_scene: FastMap<SceneId, Kept>,
     /// The components kept everywhere.
     everywhere: Kept,
     /// The values each component takes anywhere, for the witness search.
@@ -280,25 +284,25 @@ pub(super) struct Components {
     /// The changes in place key presses make to each component, for the witness
     /// search.
     transforms: Vec<Vec<(Transform, Made)>>,
-    known_transforms: HashSet<(usize, Transform)>,
+    known_transforms: FastSet<(usize, Transform)>,
     /// What each node keeps.
     at: Vec<At>,
     /// The transforms of the flows, and their indices.
     flow_transforms: Vec<Transform>,
-    transform_index: HashMap<Transform, u32>,
+    transform_index: FastMap<Transform, u32>,
     /// How the values that flows change were made.
     flow_made: Vec<Made>,
     /// The flows known: from a node, of a component, by a transform, to a node.
-    known_flows: HashSet<(u32, u32, u32, u32)>,
+    known_flows: FastSet<(u32, u32, u32, u32)>,
     /// For each component and key press whose runs read it, the bits of it they read,
     /// and the values of it the press was made for: their bits read, and how many of
     /// the first values they are.
-    read_by: HashMap<(usize, Move), Read>,
+    read_by: FastMap<(usize, Move), Read>,
     /// The components and key presses whose runs read them, to make again with the
     /// component's new values.
     dirty: VecDeque<(usize, Move)>,
     /// The node of each key.
-    node_of: HashMap<NodeKey, usize>,
+    node_of: FastMap<NodeKey, usize>,
     /// The values of the scene register the save code's screens tell apart, if they
     /// are explored by save point: each of their nodes is then told apart by the
     /// place of the scene register's value among these bounds rather than by the
@@ -315,7 +319,9 @@ pub(super) struct Components {
     /// The moves from each node: for each key press and node it leads to, the first
     /// few runs with different needs.
     edges: Vec<Vec<Edge>>,
-    known_edges: HashMap<(usize, u32, Key, usize), u8>,
+    known_edges: FastMap<(usize, u32, Key, usize), u8>,
+    /// The values left to pass on, kept to be used again.
+    work: Vec<(usize, u32)>,
 }
 
 fn and(a: &Bits, b: &Bits) -> Bits {
@@ -332,10 +338,6 @@ fn without(a: &Bits, b: &Bits) -> Bits {
 
 impl Components {
     /// The exploration by the components of `options`, if it has some.
-    #[allow(
-        clippy::disallowed_types,
-        reason = "the hash sets and maps are only looked up, never iterated"
-    )]
     pub(super) fn new(disc: &CompiledDisc, options: &Options) -> Option<Components> {
         let components = &options.components;
         if components.is_empty() {
@@ -374,20 +376,21 @@ impl Components {
             everywhere: kept(None),
             values: (0..n).map(|_| Values::default()).collect(),
             transforms: vec![Vec::new(); n],
-            known_transforms: HashSet::default(),
+            known_transforms: FastSet::default(),
             at: Vec::new(),
             flow_transforms: Vec::new(),
-            transform_index: HashMap::default(),
+            transform_index: FastMap::default(),
             flow_made: Vec::new(),
-            known_flows: HashSet::default(),
-            read_by: HashMap::default(),
+            known_flows: FastSet::default(),
+            read_by: FastMap::default(),
             dirty: VecDeque::new(),
-            node_of: HashMap::default(),
+            node_of: FastMap::default(),
             bounds: code.map(|c| c.0),
             by_save_point: Vec::new(),
             code_kept,
             edges: Vec::new(),
-            known_edges: HashMap::default(),
+            known_edges: FastMap::default(),
+            work: Vec::new(),
         })
     }
 
@@ -571,10 +574,6 @@ impl Explorer<'_, '_> {
     /// the node and differs in them; once every bit read is chosen, follows the state
     /// it leads to. With `by_save_point`, the press is made in or into the save code's
     /// screens explored by save point, and leads to them.
-    #[allow(
-        clippy::disallowed_types,
-        reason = "the set is only looked up, never iterated"
-    )]
     #[allow(clippy::too_many_arguments, reason = "the parts of one press")]
     fn enumerate(
         &mut self,
@@ -650,7 +649,7 @@ impl Explorer<'_, '_> {
                     // The values that reach the node so far are taken below.
                     e.insert(Read {
                         mask: read,
-                        made_for: HashSet::default(),
+                        made_for: FastSet::default(),
                         taken: NO_BITS,
                         upto: 0,
                         next: node.reach[slot].list.len() as u32,
@@ -673,7 +672,7 @@ impl Explorer<'_, '_> {
         // read, the run's own first, so that it is not made again.
         let own = and(&run.input.registers.gprms, &self.parts_ref().bits[c]);
         let mut choices = vec![own];
-        let mut seen = BTreeSet::from([and(&own, &mask)]);
+        let mut seen: FastSet<Bits> = [and(&own, &mask)].into_iter().collect();
         let parts = self.parts_ref();
         for &i in &parts.at[at.0].reach[slot].list {
             let v = &parts.values[c].list[i as usize];
@@ -932,6 +931,18 @@ impl Explorer<'_, '_> {
     /// now and those that reach it later.
     fn add_flow(&mut self, n: usize, c: usize, t: Transform, to: usize, made: &Made) {
         let parts = self.parts();
+        // Most runs of a press pass a component on as the runs before did: a flow
+        // among the last few added from the node is known without looking it up.
+        let node = &parts.at[n];
+        if let Some(slot) = node.slot(c)
+            && node.flows[slot]
+                .iter()
+                .rev()
+                .take(RECENT_FLOWS)
+                .any(|f| f.to == to as u32 && parts.flow_transforms[f.transform as usize] == t)
+        {
+            return;
+        }
         let next = parts.flow_transforms.len() as u32;
         let id = *parts.transform_index.entry(t).or_insert(next);
         if id == next {
@@ -955,23 +966,35 @@ impl Explorer<'_, '_> {
         let slot = node
             .slot(c)
             .expect("a node keeps the components it is pressed with");
-        node.flows[slot].push(Flow {
+        let flow = Flow {
             to: to as u32,
             transform: id,
             made: made_index,
-        });
-        let present: Vec<u32> = node.reach[slot].list.clone();
-        for i in present {
-            self.pass(
-                c,
-                i,
-                Flow {
-                    to: to as u32,
-                    transform: id,
-                    made: made_index,
-                },
-                &mut None,
-            );
+        };
+        node.flows[slot].push(flow);
+        // The values that reach `n` now, in order: those met while they are passed on
+        // reach it after the flow was added, which passes them on itself.
+        let present = node.reach[slot].list.len();
+        if !changes && t.guard_mask == NO_BITS {
+            // Every value is passed on as it is: none is passed that is there already.
+            let Some(to_slot) = parts.at[to].slot(c) else {
+                return;
+            };
+            if parts.at[to].reach[to_slot].holds(&parts.at[n].reach[slot]) {
+                return;
+            }
+            for k in 0..present {
+                let parts = self.parts_ref();
+                let i = parts.at[n].reach[slot].list[k];
+                if !parts.at[to].reach[to_slot].contains(i) {
+                    self.reach(to, c, i);
+                }
+            }
+            return;
+        }
+        for k in 0..present {
+            let i = self.parts_ref().at[n].reach[slot].list[k];
+            self.pass(c, i, flow, &mut None);
         }
     }
 
@@ -1002,7 +1025,15 @@ impl Explorer<'_, '_> {
         };
         match work {
             Some(work) => work.push((flow.to as usize, j)),
-            None => self.reach(flow.to as usize, c, j),
+            None => {
+                let node = &self.parts_ref().at[flow.to as usize];
+                if node
+                    .slot(c)
+                    .is_some_and(|slot| !node.reach[slot].contains(j))
+                {
+                    self.reach(flow.to as usize, c, j);
+                }
+            }
         }
     }
 
@@ -1010,7 +1041,8 @@ impl Explorer<'_, '_> {
     /// `n` pass it on, and the key presses from `n` whose runs read the component are
     /// made again with it.
     fn reach(&mut self, n: usize, c: usize, i: u32) {
-        let mut work = vec![(n, i)];
+        let mut work = std::mem::take(&mut self.parts().work);
+        work.push((n, i));
         while let Some((n, i)) = work.pop() {
             let parts = self.parts();
             let node = &mut parts.at[n];
@@ -1033,6 +1065,7 @@ impl Explorer<'_, '_> {
                 self.pass(c, i, flow, &mut Some(&mut work));
             }
         }
+        self.parts().work = work;
     }
 
     /// Takes the moves and what each of `nodes` (the nodes explored) needed, for the
@@ -1072,13 +1105,9 @@ impl Explorer<'_, '_> {
 }
 
 /// What the exploration by components found, for finding the paths.
-#[allow(
-    clippy::disallowed_types,
-    reason = "the map is only looked up, never iterated"
-)]
 pub(super) struct Graph {
     edges: Vec<Vec<Edge>>,
-    node_of: HashMap<NodeKey, usize>,
+    node_of: FastMap<NodeKey, usize>,
     /// The bounds the save code's screens are explored by save point with, if they
     /// are.
     bounds: Option<Vec<u16>>,
@@ -1159,9 +1188,9 @@ impl Graph {
     ) -> Option<Vec<Step>> {
         let values = &self.values[c];
         let start = *values.index.get(&from)?;
-        let mut back: BTreeMap<u32, (u32, Step)> = BTreeMap::new();
+        let mut back: FastMap<u32, (u32, Step)> = FastMap::default();
         let mut queue = VecDeque::from([start]);
-        let mut seen = BTreeSet::from([start]);
+        let mut seen: FastSet<u32> = [start].into_iter().collect();
         while let Some(u) = queue.pop_front() {
             let held = values.list[u as usize];
             if and(&held, mask) == *value {
@@ -1732,10 +1761,6 @@ impl Witnesses<'_, '_> {
     /// there on the machine through nodes that keep the components `within` (where
     /// their values are kept: a panel's, say), trying at most [`MOST_SEARCHED`]
     /// states.
-    #[allow(
-        clippy::disallowed_types,
-        reason = "the set is only looked up, never iterated"
-    )]
     fn search_for(
         &mut self,
         play: &mut Play,
@@ -1743,7 +1768,7 @@ impl Witnesses<'_, '_> {
         done: &dyn Fn(&Self, &State) -> bool,
     ) -> bool {
         let mut states: Vec<(State, usize, Vec<Key>)> = vec![(play.state, usize::MAX, Vec::new())];
-        let mut seen: HashSet<State> = HashSet::from([play.state]);
+        let mut seen: FastSet<State> = [play.state].into_iter().collect();
         let mut i = 0;
         while i < states.len() && states.len() < MOST_SEARCHED {
             if self.searched >= self.most_searched {

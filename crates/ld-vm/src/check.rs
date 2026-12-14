@@ -24,6 +24,7 @@ use thiserror::Error;
 use crate::machine::{Bits, Fault, Key, Note, Origin, Recall, Registers, State, Taint, Vm};
 
 mod components;
+mod hasher;
 
 /// What refers to a button by number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
