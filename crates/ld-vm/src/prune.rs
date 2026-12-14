@@ -981,6 +981,12 @@ fn groups(
 /// looks. If the exploration stops at its bound,
 /// nothing is pruned and the unreached menus are reported as allowed too: states may
 /// be missing.
+///
+/// A disc whose menus fit `limits` only once pruned (a scene with more looks than a
+/// titleset holds, before the looks no play shows are left out) is compiled for the
+/// exploration under the native writer's titleset sizes, which change only where the
+/// menus are placed, and its last round compiles it under `limits`. If no round can
+/// prune more and it still does not fit, the error is `limits`'.
 pub fn compile_pruned(
     disc: &Disc,
     overrides: &AdjacencyOverrides,
@@ -996,9 +1002,31 @@ pub fn compile_pruned(
     let mut first_menus = None;
     let mut menus_before = BTreeMap::new();
     let mut rounds = 0;
+    let exploring = Limits {
+        menus_per_titleset: limits
+            .menus_per_titleset
+            .max(Limits::NATIVE.menus_per_titleset),
+        titlesets: limits.titlesets.max(Limits::NATIVE.titlesets),
+        ..*limits
+    };
     loop {
         rounds += 1;
-        let program = compile_keeping(&disc, overrides, standard, limits, &keep)?;
+        // Under `limits` if the menus fit, else under `exploring`, keeping why not.
+        let (program, too_many) =
+            match compile_keeping(&disc, overrides, standard, limits, &keep) {
+                Ok(program) => (program, None),
+                Err(
+                    e @ (CompileError::TooManyMenus { .. } | CompileError::SceneTooLarge { .. }),
+                ) if exploring != *limits => (
+                    compile_keeping(&disc, overrides, standard, &exploring, &keep)?,
+                    Some(e),
+                ),
+                Err(e) => return Err(e),
+            };
+        // A round under `exploring` is never the last while it prunes something.
+        let ends = |p: &Plan| {
+            p.bounded || p.prunes_nothing(&keep) || (too_many.is_none() && rounds >= MAX_ROUNDS)
+        };
         // The witness search is made only in the round that prunes nothing more: the
         // others need only which menus the exploration reached.
         let mut plan = None;
@@ -1007,7 +1035,7 @@ pub fn compile_pruned(
             &component_options(&disc, limits, &options)?,
             |report| {
                 let p = Plan::of(&disc, &program, &keep, report);
-                let last = p.bounded || rounds == MAX_ROUNDS || p.prunes_nothing(&keep);
+                let last = too_many.is_none() && ends(&p);
                 plan = Some(p);
                 last
             },
@@ -1027,7 +1055,10 @@ pub fn compile_pruned(
                 *menus_before.entry(m.scene).or_insert(0) += 1;
             }
         }
-        if plan.bounded || rounds == MAX_ROUNDS || plan.prunes_nothing(&keep) {
+        if ends(&plan) {
+            if let Some(e) = too_many {
+                return Err(e);
+            }
             return Ok(Pruned {
                 disc,
                 program,

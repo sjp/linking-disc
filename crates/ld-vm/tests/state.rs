@@ -4,10 +4,11 @@
 //! pass apart from the menus the compiler makes for states no play gives, and a
 //! scripted key sequence reaches the dial room, which only the lever opens.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ld_compile::{
-    AdjacencyOverrides, CompiledDisc, Limits, MenuRef, ProgramRegister, allocate, compile,
+    AdjacencyOverrides, CompileError, CompiledDisc, Limits, MenuRef, ProgramRegister, allocate,
+    compile,
 };
 use ld_ir::{
     Action, Button, ButtonHint, ButtonId, Condition, Disc, Effect, Life, Scene, SceneId,
@@ -277,6 +278,42 @@ fn pruning_leaves_out_the_look_no_play_shows() {
             assert!(reported.contains(&state.menu), "{:?}", menu.scene);
         }
     }
+}
+
+#[test]
+fn a_scene_over_a_titleset_even_pruned_is_an_error_of_the_limits() {
+    // Explored under larger titlesets, the program is pruned, and its scene of the most
+    // menus still does not fit: the error is the limits'.
+    let disc = stateful_disc();
+    let full = program(&disc, &Limits::DVDAUTHOR);
+    let mut menus: BTreeMap<SceneId, usize> = BTreeMap::new();
+    for (_, m) in full.menus() {
+        *menus.entry(m.scene).or_default() += 1;
+    }
+    let most = *menus.values().max().unwrap();
+    let compile_under = |menus_per_titleset| {
+        compile_pruned(
+            &disc,
+            &AdjacencyOverrides::default(),
+            VideoStandard::Pal,
+            &Limits {
+                menus_per_titleset,
+                ..Limits::DVDAUTHOR
+            },
+            &Options::default(),
+        )
+    };
+    let pruned = compile_under(most).unwrap();
+    assert!(pruned.report.passed(), "{:?}", pruned.report.findings);
+    assert_eq!(pruned.rounds, 2);
+    // Scene 20, pruned, still has more menus than a titleset has room for.
+    assert!(matches!(
+        compile_under(most - 1),
+        Err(CompileError::SceneTooLarge {
+            scene: SceneId(20),
+            ..
+        })
+    ));
 }
 
 #[test]
