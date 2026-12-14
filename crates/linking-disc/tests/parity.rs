@@ -11,16 +11,25 @@
 //! neighbours. libdvdread must not complain of anything in either image.
 //!
 //! Between the backends, each look of each scene (its still and the buttons shown, one
-//! menu each) must have the same highlight information,
-//! colours included, resolved through each program chain's palette (the backends order
-//! the palette differently). The colours of a pixel index the menu's overlay does not
-//! use are left out: they never show, and spumux, which reads the colours from the
-//! overlay's pictures, makes them black and transparent where the native muxer writes
-//! the same colours on every menu.
+//! menu each) must show the same: the same highlight information, and the same
+//! subpicture, colours included, resolved through each program chain's palette (the
+//! backends order the palette differently). spumux numbers the pixel indices of an
+//! overlay in its own way (not always as the overlay's pictures do), so each image's
+//! subpicture is read from its menu VOB and its indices are relabelled in the order
+//! they first appear; the bitmaps of labels must be the same, and each label must have
+//! the same colours. Only the pixels spumux keeps are compared: it clears the last
+//! column and line of every button, which the native muxer keeps (`docs/authoring.md`,
+//! the native subpicture encoder). An index no kept pixel has never shows, and its
+//! colours are left out.
 //!
-//! The synthetic disc is checked by default. Myst Island needs the real source disc in
-//! `source/`, so its test is ignored by default; run it with
-//! `cargo test -p linking-disc --test parity -- --ignored`.
+//! The synthetic disc is checked by default. The real game needs the real source disc
+//! in `source/`, so its test is ignored by default; run it with
+//! `cargo test -p linking-disc --release --test parity -- --ignored`. The whole real
+//! game is far over dvdauthor's limits (98 menus in each of 39 titlesets, and all of a
+//! scene's menus in one titleset), so that test builds one age alone, the largest that
+//! fits ([`CUT`]). Its states are far too many to visit each, so it plays the check's
+//! path to each menu (the shortest key sequence, as in `….paths.txt`) and then every
+//! key from where each path leads.
 //!
 //! The builds need the pinned external tools, and the replay a C compiler, `pkg-config`
 //! and libdvdnav's development files; the tests are skipped, with a message, where one
@@ -37,16 +46,32 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
 use ld_compile::enter_code::DELETE;
 use ld_compile::{AdjacencyOverrides, CompiledDisc, Limits, MenuRef};
-use ld_dvd::{DiscMedia, menu_overlay};
+use ld_dvd::ifo;
 use ld_ir::{ButtonId, MediaRef, SceneId, VideoStandard};
+use ld_media::{DecodedSpu, decode_spu};
 use ld_mohawk::Archive;
-use ld_myst::{Age, NavGraph, Stack, lower_game, start_card};
+use ld_myst::{Age, NavGraph, Stack, lower_game, lower_stack_with_state, start_card};
 use ld_testkit::ScratchDir;
-use ld_vm::{FindingKind, Key, Options, State, Vm, checkpoint_codes, compile_pruned};
+use ld_vm::{FindingKind, Key, MenuPath, Options, State, Vm, checkpoint_codes, compile_pruned};
 use serde_json::Value;
 
 /// The ages `build` builds the game from, in its order.
 const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
+
+/// The age of the real game its test builds alone (`build --stack`): the largest that
+/// fits dvdauthor's limits. Myst Island (6,255 menus, 20 scenes of more than 98) and
+/// Selenitic (scene 1191 has 334 menus) do not; Channelwood has 911 menus in 11
+/// titlesets, none of its scenes more than 33.
+const CUT: &str = "channel";
+
+/// What the test plays: from first play, each sequence of keys and then every key.
+#[derive(Clone, Copy)]
+enum Explore {
+    /// The sequence to every state `ld-vm` reaches ([`states`]).
+    EveryState,
+    /// The check's path to each menu it reaches.
+    CheckPaths,
+}
 
 /// The backends, as `build --backend` names them, and the limits each compiles under.
 const BACKENDS: [(&str, Limits); 2] =
@@ -108,14 +133,14 @@ fn compile_replay(dir: &Path) -> PathBuf {
     binary
 }
 
+/// What [`program`] gives: the program, the checkpoints' codes and the check's paths.
+type Program = (CompiledDisc, Vec<Vec<u8>>, Vec<MenuPath>);
+
 /// The program `build` compiled in the work cache under `dir` for `standard` under
-/// `limits`, and for each of its menus which pixel indices its highlight overlay uses.
-fn program(
-    dir: &Path,
-    standard: VideoStandard,
-    limits: &Limits,
-) -> (CompiledDisc, BTreeMap<MenuRef, [bool; 4]>, Vec<Vec<u8>>) {
-    // The ages as `build` lowers them: each whose archive was extracted, with cards.
+/// `limits`, of the age `alone` or of the whole game, and what goes with it.
+fn program(dir: &Path, standard: VideoStandard, limits: &Limits, alone: Option<&str>) -> Program {
+    // The ages as `build` lowers them: the one asked for, or each whose archive was
+    // extracted, with cards.
     let files = sorted_dir_entries(&dir.join("work/extract"))
         .unwrap()
         .iter()
@@ -124,14 +149,14 @@ fn program(
         .expect("the build extracted myst.dat");
     let mut archives = Vec::new();
     let mut stacks = Vec::new();
-    for name in AGES {
+    for name in alone.map_or(AGES.to_vec(), |name| vec![name]) {
         let path = files.join(format!("{name}.dat"));
-        if !path.is_file() {
+        if alone.is_none() && !path.is_file() {
             continue;
         }
         let mut archive = Archive::open(BufReader::new(File::open(&path).unwrap())).unwrap();
         let stack = Stack::read(name, &mut archive).unwrap();
-        if !stack.cards.is_empty() {
+        if alone.is_some() || !stack.cards.is_empty() {
             stacks.push(stack);
             archives.push(archive);
         }
@@ -150,33 +175,126 @@ fn program(
             archive,
         })
         .collect();
-    let game = lower_game(&mut ages).unwrap();
+    let game = match alone {
+        Some(_) => {
+            lower_stack_with_state(ages[0].stack, ages[0].graph, ages[0].archive)
+                .unwrap()
+                .disc
+        }
+        None => lower_game(&mut ages).unwrap().disc,
+    };
     let options = Options {
         allow: [FindingKind::StateBound].into(),
         ..Options::default()
     };
     let pruned = compile_pruned(
-        &game.disc,
+        &game,
         &AdjacencyOverrides::default(),
         standard,
         limits,
         &options,
     )
     .unwrap();
-    let program = pruned.program;
-    let media = DiscMedia::new(&pruned.disc, BTreeMap::new());
-    let inks = program
-        .menus()
-        .map(|(at, _)| {
-            let mut used = [false; 4];
-            for ink in menu_overlay(&program, &media, at).unwrap().pixels() {
-                used[usize::from(ink.index())] = true;
-            }
-            (at, used)
-        })
-        .collect();
     let codes = checkpoint_codes(&pruned.disc);
-    (program, inks, codes)
+    (pruned.program, codes, pruned.report.paths)
+}
+
+/// The subpicture unit of each menu of the `VIDEO_TS` in `video_ts`, read from the
+/// menu's cell in its titleset's menu VOB: the payloads of private stream 1's
+/// sub-stream `0x20` in order. Menu `m` of a titleset is its menu chain `m` with
+/// both backends.
+fn subpictures(video_ts: &Path) -> BTreeMap<MenuRef, DecodedSpu> {
+    let read = |name: &str| fs::read(video_ts.join(name)).unwrap();
+    let vmg = read("VIDEO_TS.IFO");
+    let mut titlesets = Vec::new();
+    while video_ts
+        .join(format!("VTS_{:02}_0.IFO", titlesets.len() + 1))
+        .is_file()
+    {
+        titlesets.push(read(&format!("VTS_{:02}_0.IFO", titlesets.len() + 1)));
+    }
+    let layout = ifo::read(&vmg, &titlesets).unwrap();
+    let mut units = BTreeMap::new();
+    for (t, titleset) in (1..).zip(&layout.titlesets) {
+        let vob = read(&format!("VTS_{t:02}_0.VOB"));
+        for (m, pgc) in (1..).zip(&titleset.menus.pgcs) {
+            let Some(cell) = pgc.cells.first() else {
+                continue;
+            };
+            let sectors = (cell.first_sector as usize)..=(cell.last_sector as usize);
+            let mut unit = Vec::new();
+            for sector in vob[sectors.start() * 2048..(sectors.end() + 1) * 2048].chunks(2048) {
+                assert_eq!(sector[..4], [0, 0, 1, 0xba], "a pack");
+                let mut at = 14 + usize::from(sector[13] & 7);
+                while at + 6 <= sector.len() && sector[at..at + 3] == [0, 0, 1] {
+                    let id = sector[at + 3];
+                    let length = usize::from(u16::from_be_bytes([sector[at + 4], sector[at + 5]]));
+                    let packet = &sector[at + 6..at + 6 + length];
+                    if id == 0xbd {
+                        let payload = &packet[3 + usize::from(packet[2])..];
+                        if payload[0] == 0x20 {
+                            unit.extend_from_slice(&payload[1..]);
+                        }
+                    }
+                    at += 6 + length;
+                }
+            }
+            if unit.len() >= 2 {
+                unit.truncate(usize::from(u16::from_be_bytes([unit[0], unit[1]])));
+                let at = MenuRef {
+                    titleset: t,
+                    menu: m,
+                };
+                units.insert(at, decode_spu(&unit).unwrap());
+            }
+        }
+    }
+    units
+}
+
+/// A menu's subpicture as it shows: the backend's index of each label, labels counted
+/// in the order the indices first appear over the pixels spumux keeps (inside some
+/// button's rectangle less its last column and line), and the digest of the bitmap of
+/// labels over those pixels.
+fn labels(program: &CompiledDisc, at: MenuRef, spu: Option<&DecodedSpu>) -> (Vec<u8>, Digest) {
+    let menu = program.menu(at).unwrap();
+    let frame = program.standard.frame_size();
+    let (width, height) = (frame.width as usize, frame.height as usize);
+    let mut kept = vec![false; width * height];
+    for b in &menu.buttons {
+        let r = b.rect;
+        for y in r.top..r.bottom - 1 {
+            for x in r.left..r.right - 1 {
+                kept[y as usize * width + x as usize] = true;
+            }
+        }
+    }
+    let index = |x: usize, y: usize| -> u8 {
+        let Some(spu) = spu else { return 0 };
+        let a = spu.area;
+        let (left, top) = (a.left as usize, a.top as usize);
+        let inside = (left..a.right as usize).contains(&x) && (top..a.bottom as usize).contains(&y);
+        if inside {
+            spu.pixels[(y - top) * a.width() as usize + x - left]
+        } else {
+            0
+        }
+    };
+    let mut order = Vec::new();
+    let mut bitmap = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            if kept[y * width + x] {
+                let i = index(x, y);
+                let label = order.iter().position(|&o| o == i).unwrap_or_else(|| {
+                    order.push(i);
+                    order.len() - 1
+                });
+                bitmap.push(u8::try_from(label).unwrap());
+            }
+        }
+    }
+    (order, Digest::of_bytes(&bitmap))
 }
 
 /// Every state `ld-vm` reaches from first play, with the shortest key sequence to it,
@@ -256,18 +374,15 @@ fn expected(program: &CompiledDisc, key: &str, state: State) -> String {
     lines.join("\n")
 }
 
-/// A button line of the replay with the colours of the pixel indices that `used` says
-/// are not used replaced by `-`. The replay gives the four colours of each state from
-/// pixel index 3 down to 0.
-fn mask(line: &str, used: [bool; 4]) -> String {
+/// A button line of the replay with the colours of each state given for the labels of
+/// [`labels`], in label order: the colours of the index `order` gives each. The replay
+/// gives the four colours of each state from pixel index 3 down to 0.
+fn relabel(line: &str, order: &[u8]) -> String {
     let (head, colours) = line.split_once(" highlight ").unwrap();
     let (highlight, select) = colours.split_once(" select ").unwrap();
     let keep = |states: &str| -> String {
-        let kept: Vec<&str> = states
-            .split(' ')
-            .zip([3, 2, 1, 0])
-            .map(|(c, index)| if used[index] { c } else { "-" })
-            .collect();
+        let by_index: Vec<&str> = states.split(' ').rev().collect();
+        let kept: Vec<&str> = order.iter().map(|&i| by_index[usize::from(i)]).collect();
         kept.join(" ")
     };
     format!(
@@ -305,44 +420,75 @@ fn look(program: &CompiledDisc, at: MenuRef) -> Look {
     (menu.scene, menu.still, buttons)
 }
 
-/// Builds `source` (a path relative to `dir`) for `standard` with `backend` under
-/// `limits`, plays it in libdvdnav with `replay` as `ld-vm` plays its program, and
-/// returns the highlight information of the menu of each look shown, its unused
-/// colours masked.
+/// Builds `source` (a path relative to `dir`), or its age `alone`, for `standard` with
+/// `backend` under `limits`, plays it in libdvdnav with `replay` as `ld-vm` plays its
+/// program, as `explore` says, and returns the highlight information of the menu of
+/// each look shown, with its subpicture's bitmap, as [`labels`] gives them.
 fn play(
     dir: &Path,
     replay: &Path,
-    source: &str,
+    (source, alone, explore): (&str, Option<&str>, Explore),
     standard: VideoStandard,
     (backend, limits): (&str, Limits),
 ) -> BTreeMap<Look, Vec<String>> {
     let out = format!("out-{standard}-{backend}");
-    let built = run(Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+    let mut build = Command::new(env!("CARGO_BIN_EXE_linking-disc"));
+    build
         .current_dir(dir)
         .args(["--source", source, "build", "--standard"])
         .arg(standard.name())
-        .args(["--backend", backend, "--out", &out]));
+        .args(["--backend", backend, "--out", &out]);
+    if let Some(name) = alone {
+        build.args(["--stack", name]);
+    }
+    let built = run(&mut build);
     let stdout = String::from_utf8(built.stdout).unwrap();
     let iso = dir.join(stdout.lines().next().unwrap());
-    let manifest = dir
-        .join(&out)
-        .join(format!("linking-disc-{standard}.manifest.json"));
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(manifest).unwrap()).unwrap();
+    let manifest = stdout.lines().nth(1).unwrap();
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(dir.join(manifest)).unwrap()).unwrap();
 
-    let (program, inks, codes) = program(dir, standard, &limits);
+    let (program, codes, paths) = program(dir, standard, &limits, alone);
+    // The subpictures of the menus, from the authoring stage's entry in the work cache.
+    let stage = manifest["stages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| ["author", "dvdauthor"].contains(&s["stage"].as_str().unwrap()))
+        .unwrap();
+    let video_ts = dir
+        .join("work")
+        .join(stage["stage"].as_str().unwrap())
+        .join(stage["cache_key"].as_str().unwrap())
+        .join("files/VIDEO_TS");
+    let units = subpictures(&video_ts);
+    for (at, menu) in program.menus() {
+        assert!(
+            menu.buttons.is_empty() || units.contains_key(&at),
+            "{standard} {backend}: menu {at} has a subpicture"
+        );
+    }
+    let shown: BTreeMap<MenuRef, (Vec<u8>, Digest)> = program
+        .menus()
+        .map(|(at, _)| (at, labels(&program, at, units.get(&at))))
+        .collect();
     assert_eq!(
         manifest["stages"][2]["output_sha256"],
         Digest::of_bytes(program.to_json().as_bytes()).to_string(),
         "{standard} {backend}: the build compiles the program the test plays"
     );
 
-    // From every state, every key; and the steps `ld-vm` takes along each sequence.
+    // From the end of each walk, every key; and the steps `ld-vm` takes along each
+    // sequence.
     let vm = Vm::new(&program);
-    let states = states(&vm, &codes);
-    assert!(states.len() > 1, "{standard}: the disc goes somewhere");
+    let walks: Vec<Vec<Key>> = match explore {
+        Explore::EveryState => states(&vm, &codes).into_iter().map(|(_, k)| k).collect(),
+        Explore::CheckPaths => paths.into_iter().map(|p| p.keys).collect(),
+    };
+    assert!(walks.len() > 1, "{standard}: the disc goes somewhere");
     let mut script = String::new();
     let mut steps = Vec::new();
-    for (_, keys) in &states {
+    for keys in &walks {
         for key in Key::ALL {
             let mut sequence = keys.clone();
             sequence.push(key);
@@ -403,7 +549,9 @@ fn play(
                 *w,
                 "{standard} {backend}: {sequence}"
             );
-            let buttons: Vec<String> = g.lines().skip(1).map(|l| mask(l, inks[menu])).collect();
+            let (order, bitmap) = &shown[menu];
+            let mut buttons = vec![format!("subpicture {bitmap}")];
+            buttons.extend(g.lines().skip(1).map(|l| relabel(l, order)));
             let look = look(&program, *menu);
             let scene = look.0;
             let seen = looks.entry(look).or_insert_with(|| buttons.clone());
@@ -416,12 +564,13 @@ fn play(
     looks
 }
 
-/// Builds `source` (a path relative to `dir`) with both backends in both standards and
-/// checks that both play as `ld-vm` does, with the same highlights.
-fn both_backends_play_alike(dir: &Path, source: &str) {
+/// Builds `source` (a path relative to `dir`), or its age `alone`, with both backends
+/// in both standards and checks that both play as `ld-vm` does, as `explore` says,
+/// with the same highlights.
+fn both_backends_play_alike(dir: &Path, disc: (&str, Option<&str>, Explore)) {
     let replay = compile_replay(dir);
     for standard in VideoStandard::ALL {
-        let [native, dvdauthor] = BACKENDS.map(|b| play(dir, &replay, source, standard, b));
+        let [native, dvdauthor] = BACKENDS.map(|b| play(dir, &replay, disc, standard, b));
         assert_eq!(
             native.keys().collect::<Vec<_>>(),
             dvdauthor.keys().collect::<Vec<_>>(),
@@ -448,12 +597,12 @@ fn both_backends_play_the_synthetic_disc_as_ld_vm_does() {
         ld_testkit::game::game_iso(),
     )
     .unwrap();
-    both_backends_play_alike(scratch.path(), "synthetic.iso");
+    both_backends_play_alike(scratch.path(), ("synthetic.iso", None, Explore::EveryState));
 }
 
 #[test]
 #[ignore = "needs the real source disc in source/"]
-fn both_backends_play_myst_island_as_ld_vm_does() {
+fn both_backends_play_an_age_of_the_real_game_as_ld_vm_does() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../source/Myst Masterpiece Edition.iso");
     if !source.is_file() {
@@ -464,5 +613,6 @@ fn both_backends_play_myst_island_as_ld_vm_does() {
         return;
     }
     let scratch = ScratchDir::new("linking-disc-parity-myst");
-    both_backends_play_alike(scratch.path(), source.to_str().unwrap());
+    let source = source.to_str().unwrap();
+    both_backends_play_alike(scratch.path(), (source, Some(CUT), Explore::CheckPaths));
 }
