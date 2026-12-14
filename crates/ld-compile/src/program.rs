@@ -290,6 +290,17 @@ pub enum CompileError {
         /// The most titlesets.
         titlesets: usize,
     },
+    /// A scene has more menus than a titleset holds, less the room kept in each for
+    /// the dispatchers; a scene's menus stay in one titleset.
+    #[error("scene {scene} has {menus} menus; a titleset has room for at most {max}")]
+    SceneTooLarge {
+        /// The scene (its first menu's).
+        scene: SceneId,
+        /// Its menus, those of commands only included.
+        menus: usize,
+        /// The most a titleset has room for.
+        max: usize,
+    },
     /// A program chain needs more navigation commands than one can hold.
     #[error("{pgc} needs {commands} navigation commands; a program chain can have at most {max}")]
     TooManyCommands {
@@ -625,6 +636,14 @@ pub fn compile_keeping(
     let mut reserve = 0;
     let (titlesets, entries) = loop {
         let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
+        let room = limits.menus_per_titleset.saturating_sub(reserve);
+        if let Some(s) = scenes.iter().find(|s| s.menus.len() > room) {
+            return Err(CompileError::SceneTooLarge {
+                scene: s.menus[0].scene,
+                menus: s.menus.len(),
+                max: room,
+            });
+        }
         let places = place(&weights, limits, reserve)?;
         let mut entries: BTreeMap<SceneId, MenuRef> = scenes
             .iter()
@@ -844,8 +863,8 @@ fn resolve(
 /// Where each scene's menus go, given how many each has (`weights`, in scene ID
 /// order): the titleset (from 1) and the number of its first menu there. The scenes
 /// are split over as few titlesets as the limits allow, keeping `reserve` menus of each
-/// free, each taking scenes in order up to an even share of the menus, the larger
-/// shares first, and the last the rest.
+/// free, each taking scenes in order up to an even share of the menus (or fewer, if
+/// the next scene does not fit), the larger shares first, and the last the rest.
 fn place(
     weights: &[usize],
     limits: &Limits,
@@ -868,8 +887,9 @@ fn place(
         share += base + usize::from(extra > 0);
         let mut fits = true;
         for &w in weights {
-            // Move on once this titleset has its share, unless it is the last.
-            if titleset < count && size > 0 && placed + w > share {
+            // Move on once this titleset has its share, or has no room for the scene,
+            // unless it is the last.
+            if titleset < count && size > 0 && (placed + w > share || size + w > cap) {
                 titleset += 1;
                 size = 0;
                 share += base + usize::from(titleset <= extra);
@@ -899,4 +919,27 @@ fn check_commands(pgc: Pgc, commands: usize, limits: &Limits) -> Result<(), Comp
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_titleset_without_room_for_the_next_scene_leaves_it_to_the_next() {
+        // The second titleset's share would take the second scene of 10 menus after
+        // the 3, 2 and 1 before it: it moves on instead.
+        let limits = Limits {
+            menus_per_titleset: 10,
+            titlesets: 6,
+            ..Limits::DVDAUTHOR
+        };
+        let places = place(&[1, 10, 3, 2, 1, 10, 3, 10], &limits, 0).unwrap();
+        let mut sizes = BTreeMap::<u32, usize>::new();
+        for (&(t, _), w) in places.iter().zip([1, 10, 3, 2, 1, 10, 3, 10]) {
+            *sizes.entry(t).or_default() += w;
+        }
+        assert!(sizes.values().all(|&n| n <= 10), "{sizes:?}");
+        assert!(sizes.len() <= 6);
+    }
 }
