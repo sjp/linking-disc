@@ -1029,6 +1029,21 @@ values met apart are paired within the game's own menus too. Taken together, the
 three take only the values play gives them together, and `ld-vm/tests/tree.rs` checks that the stack explored by components has
 a way out of every menu.
 
+Most of the whole game's 1,550 s was spent finding again what was known. The
+exploration passed each run's values on along flows it already had (526 million flows
+added, 499 million of them known) and passed the values at a node along a new flow one at a time, most
+of them already where it led; its tables are only looked up, so they now take a
+simple fast hash rather than the standard library's, a new flow passes on only the
+values its node has that the node it leads to lacks (a bitset test, all at once where
+it changes none), and the last few flows of a node are compared before the table is
+looked in. The witness search spent about 630 s looking for the same ways between a
+component's values again (up to 4,096 values each time, 172,589 times); it now looks
+for each once and spends the same steps of its budget again each time it is asked, so
+that it finds what it found before, and finds its routes through the nodes with marks
+rather than ordered sets. On the whole game it takes 675 s instead of 1,550 s: about
+485 s exploring and 190 s searching, with the same 27,781 states and the same paths
+(3.5 GB at the peak).
+
 The build (`compile_pruned`) checks the whole game this way. It compiles it twice: the
 first check leaves out 854 menus of looks no play shows (no scene is unreachable), and
 the second, on the 8,953 menus left in 10 titlesets, finds nothing more to leave out.
@@ -1040,8 +1055,10 @@ check looks for play (about 370 s exploring in each round and 800 s searching in
 second); when both looked for play it took about 2,700 s (2,692 s for PAL, 2,707 s for
 NTSC). The whole build peaks at 3.2 GB (release build). With the save code's screens
 explored by save point (27,781 states in each round), it leaves out the same 854
-menus and compiling and checking takes 2,265 s for PAL and 2,436 s for NTSC, at a peak
-of 3.8 GB:
+menus and compiling and checking took 2,265 s for PAL and 2,436 s for NTSC, at a peak
+of 3.8 GB; with the exploration and the witness search finding again less of what was
+known (above), the same check takes 1,078 s for PAL and 1,084 s for NTSC (whole builds
+1,200 s and 1,219 s), at a peak of 3.8 GB, and the disc is the same:
 
 | Age | Menus before | Menus after |
 |---|---:|---:|
