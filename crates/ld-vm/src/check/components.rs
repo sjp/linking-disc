@@ -1166,6 +1166,10 @@ pub(super) type Found = (Vec<Key>, State, bool);
 /// the key and the needs.
 type Step = (usize, u32, Key, Needs);
 
+/// A way between values the witness search looks for: the component, the value it
+/// is from, and the bits and value it leads to.
+type ValueWay = (usize, Bits, Bits, Bits);
+
 /// The most presses the witness search makes to give a component a value, finding
 /// the way again after each.
 const MOST_ROUTE_STEPS: usize = 64;
@@ -1327,6 +1331,16 @@ struct Witnesses<'g, 'a> {
     /// Whether the save code's screens explored by save point are searched: only
     /// once every other node has been, so that they spend none of its budgets.
     save_points: bool,
+    /// For looking for routes: the nodes seen, as those marked with `mark`, the move
+    /// into each by which it was seen, and the queue.
+    marks: Vec<u32>,
+    mark: u32,
+    back: Vec<(usize, usize)>,
+    route_queue: VecDeque<usize>,
+    /// The first press of the way between values of a component, by the component,
+    /// the value it is from, and the bits and value it leads to, with the steps that
+    /// looking for it took.
+    value_steps: FastMap<ValueWay, (Option<Step>, usize)>,
 }
 
 /// The most steps the witness search takes in all in looking for ways through the
@@ -1708,11 +1722,7 @@ impl Witnesses<'_, '_> {
                 break;
             }
             let current = and(&play.state.registers.gprms, &self.graph.bits[c]);
-            let Some(step) = self
-                .graph
-                .value_route(c, current, (&mask, &value), &self.work)
-                .and_then(|steps| steps.into_iter().next())
-            else {
+            let Some(step) = self.value_step(c, current, mask, value) else {
                 break;
             };
             let (p, button, key, needs) = step;
@@ -1738,6 +1748,38 @@ impl Witnesses<'_, '_> {
         }
         *play = before;
         self.search(play, stay.then_some(at), c, &mask, &value)
+    }
+
+    /// The first of the fewest key presses that lead component `c` from value `from`
+    /// to one whose bits `mask` are `value` ([`Graph::value_route`]), spending as many
+    /// steps as looking for them does. The way between two values is the same each
+    /// time it is looked for, and so is the number of steps it takes: it is looked for
+    /// once, and the steps spent again each time, as if looked for again.
+    fn value_step(&mut self, c: usize, from: Bits, mask: Bits, value: Bits) -> Option<Step> {
+        let (step, spent) = match self.value_steps.get(&(c, from, mask, value)) {
+            Some(known) => known.clone(),
+            None => {
+                let work = Cell::new(usize::MAX);
+                let step = self
+                    .graph
+                    .value_route(c, from, (&mask, &value), &work)
+                    .and_then(|steps| steps.into_iter().next());
+                let known = (step, usize::MAX - work.get());
+                self.value_steps
+                    .insert((c, from, mask, value), known.clone());
+                known
+            }
+        };
+        // Looked for with the steps left, it would have found the way only if they
+        // were enough, and spent them all otherwise.
+        let left = self.work.get();
+        if left >= spent {
+            self.work.set(left - spent);
+            step
+        } else {
+            self.work.set(0);
+            None
+        }
     }
 
     /// Makes play hold `value` in the bits `mask`, in node `at` if given, by the
@@ -1879,45 +1921,61 @@ impl Witnesses<'_, '_> {
     /// The fewest moves from node `from` to node `to`, but for those of `failed`, only
     /// by moves whose needs play holds if `met` is set.
     fn route(
-        &self,
+        &mut self,
         play: &Play,
         from: usize,
         to: usize,
         met: bool,
         failed: &BTreeSet<(usize, u32, Key, usize)>,
     ) -> Option<Vec<Edge>> {
-        let mut back: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-        let mut queue = VecDeque::from([from]);
-        let mut seen = BTreeSet::from([from]);
+        let graph = self.graph;
+        // The nodes seen are those marked with this round's mark.
+        self.mark = self.mark.wrapping_add(1);
+        if self.mark == 0 {
+            self.marks.fill(0);
+            self.mark = 1;
+        }
+        let mark = self.mark;
+        let mut queue = std::mem::take(&mut self.route_queue);
+        queue.clear();
+        queue.push_back(from);
+        self.marks[from] = mark;
+        let mut found = false;
         while let Some(n) = queue.pop_front() {
             if !spend(&self.work) {
-                return None;
+                break;
             }
             if n == to {
-                let mut route = Vec::new();
-                let mut m = to;
-                while m != from {
-                    let (p, e) = back[&m];
-                    route.push(self.graph.edges[p][e].clone());
-                    m = p;
-                }
-                route.reverse();
-                return Some(route);
+                found = true;
+                break;
             }
-            for (e, edge) in self.graph.edges[n].iter().enumerate() {
+            for (e, edge) in graph.edges[n].iter().enumerate() {
                 if (met && !Self::meets(play, &edge.needs))
                     || !self.searched(edge.to)
                     || failed.contains(&(n, edge.button, edge.key, edge.to))
                 {
                     continue;
                 }
-                if seen.insert(edge.to) {
-                    back.insert(edge.to, (n, e));
+                if self.marks[edge.to] != mark {
+                    self.marks[edge.to] = mark;
+                    self.back[edge.to] = (n, e);
                     queue.push_back(edge.to);
                 }
             }
         }
-        None
+        self.route_queue = queue;
+        if !found {
+            return None;
+        }
+        let mut route = Vec::new();
+        let mut m = to;
+        while m != from {
+            let (p, e) = self.back[m];
+            route.push(graph.edges[p][e].clone());
+            m = p;
+        }
+        route.reverse();
+        Some(route)
     }
 }
 
@@ -1959,6 +2017,11 @@ pub(super) fn paths(
         work: Cell::new(0),
         most_searched: 0,
         save_points: false,
+        marks: vec![0; nodes.len()],
+        mark: 0,
+        back: vec![(0, 0); nodes.len()],
+        route_queue: VecDeque::new(),
+        value_steps: FastMap::default(),
     };
     if let Ok(start) = vm.start() {
         search.reached(&Play {
