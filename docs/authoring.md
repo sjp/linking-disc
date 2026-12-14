@@ -270,10 +270,11 @@ the same four colours on every menu) are left out.
 The synthetic disc is checked in CI, in the devcontainer (which has libdvdnav's
 development files). The same test on the real game is ignored by default, since it
 needs the source disc (`cargo test -p linking-disc --release --test parity -- --ignored`).
-The whole real disc cannot be built with dvdauthor: its 8,953 menus are over the 3,822
-that 39 titlesets of 98 hold, and 20 of Myst Island's scenes (the clock's views, the
-rocket's sliders and others) and one of Selenitic's have more than 98 looks, which must
-stay in one titleset. So the real test builds one age alone (`build --stack channel`):
+The whole real disc cannot be built with dvdauthor: its 8,991 menus are over the 3,822
+that 39 titlesets of 98 hold, and 11 of Myst Island's scenes (the clock's views and
+three of the observatory's close-ups) have more than 98 menus, which must stay in one
+titleset. The other scenes that had more are split into hidden copies
+([dvd-limits.md](dvd-limits.md#scenes-split-into-copies)). So the real test builds one age alone (`build --stack channel`):
 Channelwood, the largest age that fits (under dvdauthor's limits 911 menus in 11
 titlesets of 78 to 88, 904 natively; no scene has more than 33 looks), with its
 state, puzzles and save code. Its

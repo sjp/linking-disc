@@ -1166,8 +1166,65 @@ NTSC:
 Most of the states were Myst Island's and its screens', and about 281,000 the other
 ages', each explored once for every state of the island. With every puzzle lowered,
 the game has 9,807 menus, and the build checks it by components
-([above](#taking-the-state-apart-by-components)), which leaves 8,953 menus in 10
-titlesets.
+([above](#taking-the-state-apart-by-components)), which left 8,953 menus in 10
+titlesets, and leaves 8,991 since six scenes are split into copies
+([below](#scenes-split-into-copies)).
+
+### Scenes split into copies
+
+A scene's menus stay in one titleset, and dvdauthor's titlesets hold 98, so no scene
+may have more than 98 menus, its chains of commands included. Six scenes of the real
+disc had more without any change to what they show, their looks multiplied by one
+variable (the clock tower's views and the observatory's close-ups are redesigned
+instead). Each is split, unseen by the player, into copies by ranges of that variable
+(`Disc::split_scene`, in `ld-ir/src/split.rs`; the scenes and ranges are in
+`ld-myst/src/copies.rs`, applied at the end of the lowering):
+
+- each copy is a scene of its own, with only the stills and buttons the scene shows
+  while the variable is in the copy's range. Its conditions read the variable as if it
+  were held to the range (a value below it as the first, one above it as the last), so
+  every look the compiler can make for a copy is one the scene shows in that range;
+- every button that went to the scene is cut into one part per copy the variable can
+  arrive in after the button's effects (and the reset of a variable local to the
+  scene, which the move may make), each shown only for the values that arrive there;
+- a button of the scene that went nowhere and changes the variable is cut into a part
+  that stays and parts that go to the copy of the new value. The scene's `on_enter`
+  effects move onto the buttons that went to it, so going from one copy to another
+  does not run them; an effect on a variable that the way in resets is left out,
+  which is the same only when it gives the variable its initial value back, and a
+  scene for which it does not, or that play starts in or a save code loads, is not
+  split. Variables local to the scene are local to every copy, and save code regions
+  list every copy;
+- the first copy keeps the scene's ID; the others have the card's ID in the lower 16
+  bits and the copy's number, with the top bit set, above it (`ld_myst::original_scene`
+  gives the scene a copy is of).
+
+| Scene | Split by | Copies (first value of each) | Menus before | Menus after |
+|---|---|---|---:|---:|
+| Selenitic 1191, the maze runner's cockpit | the car's position (9 places each) | 0, 72, 144, 216 | 334 | 88, 89, 87, 87 |
+| 4297, the generator room | the voltage | 0, 40 | 166 | 83, 83 |
+| 4059, the combination book | the spread | 0, 75 | 154 | 77, 77 |
+| 4709, the dock imager's panel | the selection | 0, 34, 67 | 230 | 73, 68, 71 |
+| 4378, the tower map | the tower's position | 0, 2, 4 | 183 | 73, 73, 36 |
+| 45300–45304, the rocket's slider close-ups | the book on the panel (put away; shown or open) | 0, 1 | 109 to 115 each | 38, 74 each |
+
+The ways in that read the variable to choose a copy gain a look for each copy they can
+lead to: the cockpit's two ways in (1187, 1189), the generator room's (4299, 4319 and
+the close-ups of its ten buttons, from 8 looks each to 10), the imager panel's (4705, 4710)
+and the tower map's (4367). The book and the rocket's close-ups need no choice: the
+book's spread is the card's own and every way in opens it at the first spread, and
+every way into a slider's close-up puts the book away.
+
+Measured on a native PAL build of the whole real disc, with a scene's menus being its
+looks' menus and the chains of commands that follow them, as the build's paths file
+lists them: the six scenes' 1,642 menus became 1,625 in 20 scenes, and the ways in
+gained 51 (21 on the five cards that lead in, 30 on the generator's close-ups, 8 or 9
+menus each before and 12 after). The disc has 8,991 menus in 10 titlesets, 38 more
+than before (4 from pruning that differs elsewhere), with 832 left out by pruning (854
+before) and 29,238 states checked. The tree chamber, 4642, is the largest scene not
+redesigned, at 94 menus as before; the largest copy has 89. Every scene over 98 is one
+of the clock tower's eight views or the observatory's close-ups 45002, 45003 and
+45005, which are to be redesigned instead.
 
 ## Myst Island
 

@@ -227,6 +227,12 @@ everything DVD-specific stays below it. That allows the authoring backend to be
 swapped (external tool → native Rust) without touching game logic, and lets `ld-vm`
 verify game completability without a physical player.
 
+A scene with more looks than one titleset holds is split, unseen by the player, into
+copies that each hold a range of one variable's values: a transformation of the IR
+(`Disc::split_scene`) that knows nothing of the game, applied by the lowering to the
+scenes it names, so that the compiler sees ordinary scenes
+([dvd-limits.md › Scenes split into copies](dvd-limits.md#scenes-split-into-copies)).
+
 ## Determinism
 
 Determinism is a design requirement, not a hope. Rules:

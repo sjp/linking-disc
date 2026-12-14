@@ -218,6 +218,13 @@ every spread is reached from the first and nothing else is. The spread shown is 
 card's own value, so the book opens at its first spread each time the card is entered,
 as the `INIT` handler opens it.
 
+With a still for each spread the card has 150 looks, more than one titleset of a disc
+built with dvdauthor holds, so it is split, unseen, into two copies of the card, the
+first 75 spreads and the last 75 ([dvd-limits.md › Scenes split into
+copies](dvd-limits.md#scenes-split-into-copies)). A turn across the middle, or to the
+first or the last spread, goes to the other copy. Because the book always opens at its
+first spread, the way in from the shelf always goes to the first copy.
+
 The card shows a still for each spread: the spread's image drawn over the card's
 picture where the game draws it. The page-turn sounds are left for later.
 
