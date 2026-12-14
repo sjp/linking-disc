@@ -79,6 +79,33 @@ fn every_state_the_machine_reaches_plays_as_the_ir_says() {
     assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
 }
 
+/// The disc with the hall's other still shown only with the lever up and the dial at
+/// 3 or more: a test of two conditions, which goes on to the hall's own still when
+/// either fails.
+fn two_conditions_disc() -> Disc {
+    let mut disc = stateful_disc();
+    let hall = disc
+        .scenes
+        .iter_mut()
+        .find(|s| s.id == SceneId(10))
+        .unwrap();
+    hall.variants[0].when = Condition::And(vec![
+        Condition::equals(LEVER, 1),
+        Condition::Compare {
+            variable: DIAL,
+            op: ld_ir::Comparison::Ge,
+            value: 3,
+        },
+    ]);
+    disc
+}
+
+#[test]
+fn a_test_of_two_conditions_plays_as_the_ir_says_in_chains_of_every_length() {
+    let counts = plays_as_the_ir_says(&two_conditions_disc(), &all_limits());
+    assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
+}
+
 /// The disc with its dial room split, unseen, into two copies by the dial: 0 to 2 and
 /// 3 to 5. The room's `on_enter` step moves onto the ways in, and the button that turns
 /// the dial back by two goes to the other copy when it crosses.
@@ -97,13 +124,9 @@ fn split_disc() -> Disc {
 
 #[test]
 fn a_scene_split_into_copies_plays_as_the_ir_says_and_as_before() {
-    // Program chains of a few commands are left out: the hall's choice of the way in
-    // tests the lever and the dial together, and the compiler cannot yet move a test
-    // of two conditions into a chain of its own when it falls through to what follows.
-    let limits: Vec<Limits> = all_limits()
-        .into_iter()
-        .filter(|l| l.commands_per_pgc == Limits::NATIVE.commands_per_pgc)
-        .collect();
+    // The hall's choice of the way in tests the lever and the dial together, which
+    // program chains of a few commands split.
+    let limits = all_limits();
     let whole = plays_as_the_ir_says(&stateful_disc(), &limits);
     let split = plays_as_the_ir_says(&split_disc(), &limits);
     // The same states of the variables are reached, each copy standing for the room

@@ -135,7 +135,9 @@ The dvdauthor references are to its 0.7.2 source, the version pinned in
 - **Chains.** When a list of commands does not fit in one program chain, it goes on in
   another chain of commands only, linked from the last command of the one before; a
   block too big for a chain of its own has its commands moved to one more chain, which
-  it jumps to. When a menu does not fit in its program chain (dvdauthor moves button
+  it jumps to. If those commands can go on after their end (the later tests of an
+  `and`, when one fails), the moved chain ends in a jump to a new chain that holds
+  what follows the block, which the block's own chain also jumps to. When a menu does not fit in its program chain (dvdauthor moves button
   commands of more than one instruction there), the commands of its longest button
   move to a chain of their own, which the button jumps to, until it fits; the menus
   are then placed again.

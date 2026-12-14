@@ -392,7 +392,9 @@ impl<'a> SceneMenus<'a> {
     /// Puts `code` in chains of commands only, each linking to the next, and returns
     /// the first, counted from 1 among the scene's menus. Each chain holds as much as
     /// fits; a block that does not fit in a chain of its own has its commands moved to
-    /// one more chain, which it jumps to.
+    /// one more chain, which it jumps to. If those commands can go on after their end
+    /// (the later tests of an `and`, when one fails), the moved chain ends in a jump to
+    /// a new chain holding what follows the block, as the block's own chain does.
     pub fn chain(&mut self, code: Vec<Command>) -> Result<usize, CompileError> {
         let max = self.limits.commands_per_pgc;
         let items = items(&code);
@@ -404,6 +406,8 @@ impl<'a> SceneMenus<'a> {
         for (n, item) in items.into_iter().enumerate() {
             let last = n + 1 == count;
             let mut item = item;
+            // The chain the moved commands go on to, if they go on.
+            let mut then_next = None;
             loop {
                 let mut candidate = current.clone();
                 candidate.extend(item.iter().copied());
@@ -413,13 +417,25 @@ impl<'a> SceneMenus<'a> {
                 let cost = self.chain_cost(&candidate);
                 if cost <= max {
                     current.extend(item);
+                    if let Some(next) = then_next {
+                        current.push(local(next));
+                        self.menus[at - 1].pre = std::mem::take(&mut current);
+                        at = next;
+                    }
                     break;
                 }
                 if current.is_empty() {
                     match item.as_slice() {
                         [Command::If { test, .. }, body @ ..] if body.len() > 1 => {
                             let test = *test;
-                            let moved = self.chain(body.to_vec())?;
+                            let mut body = body.to_vec();
+                            if !last && goes_on(&body) {
+                                self.menus.push(commands_only(self.scene, Vec::new()));
+                                let next = self.menus.len();
+                                body.push(local(next));
+                                then_next = Some(next);
+                            }
+                            let moved = self.chain(body)?;
                             item = vec![Command::If { test, then: 1 }, local(moved)];
                             continue;
                         }
@@ -470,6 +486,15 @@ pub fn provisional_commands(menu: &Menu, limits: &Limits) -> usize {
             menu: 0,
         },
         limits.authoring,
+    )
+}
+
+/// Whether running `code` can go on after its end: whether it does not end in a jump
+/// that is always taken.
+fn goes_on(code: &[Command]) -> bool {
+    !matches!(
+        items(code).last().map(Vec::as_slice),
+        Some([Command::JumpMenu(_)])
     )
 }
 
