@@ -32,22 +32,36 @@ rebuilt unless its inputs change.
    exclusive ends and does not apply. The entry keeps `still.mpg`, the three PNGs,
    `spumux.xml` and `menu.mpg`. Button commands are not part of the run, so a change
    of target rebuilds nothing here.
-2. **Control file.** `dvdauthor_xml` writes the whole disc, with jumppad on:
-   - the video manager: the first-play commands, and the title menu (`entry="title"`)
-     with the Title key's command;
+2. **Control file.** `dvdauthor_xml` writes the whole disc, with dvdauthor's jumppad
+   off; jumps between titlesets go through dispatchers of the backend's own, laid out
+   as the [native writer's](#the-native-ifo-writer):
+   - the video manager: the first-play commands; the title menu (`entry="title"`)
+     with the Title key's command; then the chains of the video manager's dispatcher,
+     which compare `g1` with the last menu of each titleset that a jump leads to and
+     jump to that titleset's chapter menu (`jump titleset t menu entry ptt`);
    - each titleset's menu domain: one program chain per menu in menu order, so
-     menu `m` of the program is dvdauthor's `menu m`, then the root menu
-     (`entry="root"`) with the Menu key's command;
+     menu `m` of the program is dvdauthor's `menu m`; then, if the titleset jumps to
+     another, its way out (`jump vmgm menu 2`); then the root menu (`entry="root"`)
+     with the Menu key's command; then, if a jump from elsewhere leads to one of its
+     menus, its dispatcher, the chapter menu (`entry="ptt"`), which links to the menu
+     whose number `g1` holds. The way out comes first so that its number, menus + 1,
+     is at most 99, the last `jump menu N` dvdauthor accepts;
    - each titleset's one title, which dvdauthor requires: the still of the titleset's
      first menu, without overlay, followed by a call of the root menu. Nothing jumps to
      it.
 
    A still menu selects its default button (`button = n × 1024`), runs its pre
    commands, shows its VOB with `pause="inf"`, and gives each button its commands; a
-   menu of commands only is a program chain of its pre commands without a VOB. A jump within the titleset is
-   `jump menu m`; any other is `jump titleset t menu m`, which dvdauthor routes through
-   its jumppad. dvdauthor also makes the first menu of each titleset the entry of the
-   chapter menu, which only a key pressed during a title could show.
+   menu of commands only is a program chain of its pre commands without a VOB. A jump
+   within the titleset is `jump menu m`. A jump to another titleset's menu is `g1 = n;
+   jump menu w;` from a titleset, with `w` its way out, which dvdauthor merges into one
+   set-and-link as the native writer writes it; and `g1 = n; jump titleset t menu
+   entry ptt;` from first play or the title menu. dvdauthor was confirmed, on a small
+   disc read back with `dvdunauthor`, to accept each of these forms without jumppad,
+   a way out at `jump menu 99` after 98 menus, and the video manager's dispatcher
+   linking on to its next chain (`jump vmgm menu N`). It still keeps `g14` and `g15`
+   for buttons whose commands take more than one instruction, which it moves into the
+   menu's chain behind a jump table on them.
 3. **dvdauthor** (stage `dvdauthor`, one run per disc). dvdauthor runs in the entry
    being built, on the control file and the VOBs hard-linked (or copied) into it, with
    `SOURCE_DATE_EPOCH` set. The run is keyed on the bytes of the control file and of

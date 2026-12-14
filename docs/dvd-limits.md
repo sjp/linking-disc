@@ -13,9 +13,9 @@ reachability.
 | Buttons per menu | 36 | 36 | 36 | 36 |
 | Navigation commands per program chain (pre + post + cell) | 128 | 128 | 128 | 128 |
 | Menus addressable in one menu domain | 32,767 (`LinkPGCN`) | 99 (`jump menu 1`–`99`) | 98 menus | 1,024 menus |
-| Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 39 | 99 |
+| Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 99 | 99 |
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
-| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`) | `g13`–`g15` reserved | none reserved |
+| General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 14 (`g0`–`g13`) without jumppad | `g14`–`g15` reserved | none reserved |
 
 `Limits::DVDAUTHOR` is the type's default; `build` compiles under `Limits::NATIVE`,
 or `Limits::DVDAUTHOR` with `--backend dvdauthor`. `Limits::NATIVE` is for the native
@@ -37,22 +37,28 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 - **Menus per domain:** the spec numbers a domain's program chains with 15 bits, but
   dvdauthor's command language only accepts `jump menu 1` to `99` (`dvdvmy.y`, "menu
   number out of range") and encodes the number in 7 bits. One program chain per
-  titleset is kept for the root menu (below), which leaves 98 for the program's menus,
-  those of commands only included.
+  titleset that jumps to another is kept for its way out to the video manager's
+  dispatcher, which follows the menus and is reached by `jump menu N` (below); that
+  leaves 98 for the program's menus, those of commands only included. The root menu
+  and the titleset's dispatcher come after the way out: they are reached through their
+  entries, not by number.
 - **Titlesets:** 99 in the spec and in dvdauthor's `jump titleset N` (`dvdvmy.y`).
-  With jumppad, dvdauthor puts a dispatcher in the video manager's title menu with
-  `3 × titlesets + 5` commands for one title per titleset (`genjumppad`, `dvdpgc.c`).
-  With the title menu's own jump to the entry scene (3) and its exit (1), the 128-command
-  limit allows 39 titlesets.
+  dvdauthor runs without its jumppad, whose dispatcher in the video manager's title
+  menu took `3 × titlesets + 5` commands (`genjumppad`, `dvdpgc.c`) and so allowed
+  only 39 titlesets; the backend's own dispatcher is split over as many chains as it
+  needs. 99 titlesets of 98 hold 9,702 menus.
 - **Titles:** dvdauthor refuses a titleset with no title ("no titles defined",
   `dvdauthor.c`), so the backend gives each titleset a short dummy title.
-- **GPRMs:** the spec has 16 general registers ([VM instructions][vmi]). dvdauthor
-  reserves `g13`–`g15` for itself unless run with `--allgprm` (dvdauthor(1), *DVD
-  virtual machine*): its jumppad passes the jump target in `g15` and `g14` and compares
-  with `g13`, and button commands that do not fit in one instruction pass the button
-  number in `g15`. `--allgprm` turns jumppad off, and the program needs jumppad
-  (below), so `g0`–`g12` are what is left for game state. The native writer's
-  dispatcher uses the program's own scratch register `g1`, so it reserves none.
+- **GPRMs:** the spec has 16 general registers ([VM instructions][vmi]). dvdauthor's
+  jumppad passes the jump target in `g15` and `g14` and compares with `g13`; it is
+  not used. Without it, dvdauthor still uses `g15` and `g14` for button commands that
+  do not fit in one instruction: the button sets `g15` to its number and links to the
+  chain's post commands, which copy it to `g14`, clear `g15` and jump on `g14` (seen
+  with `dvdunauthor` on a disc it wrote). `--allgprm` would free them too, but then
+  dvdauthor refuses such buttons ("Button command is too complex to fit in one
+  instruction, and allgprm==true"), which the program has. So `g0`–`g13` are the
+  program's and the game state's. Both backends' dispatchers use the program's own
+  scratch register `g1`.
 - **Native menus per titleset:** the spec allows 32,767 program chains per domain, and
   libdvdnav played 12,000 menus in one, but libdvdread warns of a table of 10,000
   chains or more, and a player may hold a whole IFO in memory. `Limits::NATIVE` keeps
@@ -384,10 +390,10 @@ The VM cannot jump from one titleset's menus straight to another's, and from out
 titleset it can only reach the titleset's entry menus, not a menu by number
 ([jumps and calls][jmp]). A jump to another titleset's menu therefore goes through the
 video manager and an entry menu of the target titleset, which dispatch on registers.
-dvdauthor's jumppad does this with `g13`–`g15` and the root menu. The native writer
-does it with the program's scratch register `g1`, set to the number of the target
-menu, and the
-titleset's chapter menu ([authoring.md](authoring.md#the-native-ifo-writer)).
+Both backends do it alike, with the program's scratch register `g1`, set to the number
+of the target menu, a dispatcher in the video manager, and the titleset's chapter menu
+([authoring.md](authoring.md#the-native-ifo-writer)); dvdauthor runs without its own
+jumppad, which did it with `g13`–`g15` and the root menu.
 
 ### Navigation commands
 
@@ -429,25 +435,19 @@ How many commands a program chain holds depends on the backend (`Limits::authori
 against the IFOs both backends write. A list of commands counts as `lower` makes it,
 with each jump as the backend makes it:
 
-- with `Limits::DVDAUTHOR`, a jump to a menu of the same titleset is one instruction
-  (`LinkPGCN`); any other jump is three (set `g15`, set `g14`, `JumpSS` to the video
-  manager's title menu);
-- with `Limits::NATIVE`, a jump to a menu of the same titleset is one `LinkPGCN`; a jump
-  to another titleset's menu is one set-and-link (`g1` set to the target and a link to
-  the titleset's dispatcher) from a titleset, and two instructions (set `g1`, `JumpSS`
-  to the target titleset's dispatcher) from first play or the video manager.
+- a jump to a menu of the same titleset is one `LinkPGCN`; a jump to another titleset's
+  menu is one set-and-link (`g1` set to the target and a link to the titleset's way
+  out) from a titleset, and two instructions (set `g1`, `JumpSS` to the target
+  titleset's dispatcher) from first play or the video manager. This is the same with
+  both backends: dvdauthor merges `g1 = n; jump menu w;` into one set-and-link.
 
 As dvdauthor writes them, a menu's program chain holds one instruction to select the
 default button (if it has buttons), its pre commands, and its post commands or one
 exit. A button whose commands take more than one instruction has them moved into the
 chain: then a jump table comes before the post commands, two instructions and one per
-such button, and the buttons' instructions after them. With jumppad, the first menu of
-each titleset also holds dvdauthor's dispatcher, before its pre commands: two
-instructions, one for each program chain of the menu domain (the menus and the root
-menu), two more, and four for the titleset's one title. The smallest menu needs 2
-commands, or 2 + 9 + `m` as the first of `m` menus; a menu of 36 buttons that all
-jump to another titleset would need 148 besides. A chain of commands only holds its
-pre commands and the exit.
+such button, and the buttons' instructions after them. The smallest menu needs 2
+commands; a menu of 36 buttons that each take three instructions would need 148. A
+chain of commands only holds its pre commands and the exit.
 
 The native writer's menu chain holds one instruction to select the default button,
 its pre commands and its post commands. A button whose commands are one instruction
@@ -468,8 +468,8 @@ chains, split so that none holds more than 128.
 | `g1` | The program's: scratch for reading fields, compare chains and arithmetic, and the target of the native writer's jumps between titlesets (`Scratch`). |
 | `g2` | The program's: the first word of the save code being entered, or the symbol being shown (`SaveCode`). |
 | `g3` | The program's: the rest of the save code being entered, its second word (`SaveCodeRest`). |
-| `g4`–`g12` | Game state: 9 registers, 144 bits. |
-| `g13`–`g15` | dvdauthor's jumppad (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (12 registers, 192 bits). |
+| `g4`–`g13` | Game state: 10 registers, 160 bits. |
+| `g14`–`g15` | dvdauthor's, for button commands of more than one instruction (`Limits::DVDAUTHOR`); game state with `Limits::NATIVE`, which reserves none (12 registers, 192 bits). |
 
 The program's registers come first and stay where they are whatever the backend
 reserves.
@@ -516,15 +516,15 @@ register and the fields in it, and the bits used, before sharing and available i
 `local`) needing 80 bits; with the local ones sharing they take 67 bits in 5 of the 9
 registers. This is printed by the ignored test `ld-compile/tests/real_registers.rs`.
 For the whole game, with the planned redesigns and the decided resets, the estimate is
-136 to 145 bits ([variables.md › Bits](variables.md#bits)): 9 or 10 registers, so
-dvdauthor's 9 may fall short and the native backend's 12 leave room.
+136 to 145 bits ([variables.md › Bits](variables.md#bits)): 9 or 10 registers, which
+dvdauthor's 10 and the native backend's 12 hold.
 
 ## Reachability checks
 
 `ld-vm` runs the menu program as a player would, one remote key at a time, before any
 backend sees it. It runs the backend-neutral program, so its checks are the same under
-`Limits::DVDAUTHOR` and `Limits::NATIVE`: how a backend realises a jump (jumppad or the
-native dispatchers) is checked by the backend's own tests.
+`Limits::DVDAUTHOR` and `Limits::NATIVE`: how a backend realises a jump (through the
+dispatchers both write) is checked by the backend's own tests.
 
 The machine's state is the menu shown, the selected button and the 16 general
 parameter registers. Every register is 0 when the disc is inserted, as the DVD-Video
@@ -1140,13 +1140,13 @@ answers derived from its data, so, as decided, they stay in the ignored `work/`
 directory and are never committed; CI plays the synthetic disc's own walkthrough
 instead (`ld-vm/tests/walkthrough.rs`).
 
-`ld-vm/tests/check.rs` checks a synthetic disc of 5,000 menus, more than dvdauthor's
-3,822, compiled under `Limits::NATIVE` into 5 titlesets.
+`ld-vm/tests/check.rs` checks a synthetic disc of 10,000 menus, more than dvdauthor's
+9,702, compiled under `Limits::NATIVE` into 10 titlesets.
 
 Before the island's puzzles and the ages' were lowered, the whole game
 ([lowering.md › The whole game](lowering.md#the-whole-game)) compiled
-into 3,850 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling of
-3,822 and its 98 menus per titleset: four Myst Island scenes have 309 menus each.
+into 3,850 menus in 5 titlesets under `Limits::NATIVE`, past dvdauthor's ceiling then
+(3,822) and its 98 menus per titleset: four Myst Island scenes have 309 menus each.
 Explored state by state it did not finish (Myst Island alone passed 30 million
 states). Taken apart, its check explored 3,260,680 states and reached every scene that
 play could reach, and pruning left 1,524 menus in 2 titlesets, the same for PAL and
