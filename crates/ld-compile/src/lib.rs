@@ -39,7 +39,7 @@ pub use adjacency::{
     Adjacency, AdjacencyOverrides, Direction, LayoutError, Links, SceneOverrides, layout,
     layout_disc, layout_with,
 };
-pub use limits::{Authoring, Limits};
+pub use limits::{Authoring, Limits, SPILL, dvdauthor_pre};
 pub use nav::NavCommand;
 pub use program::{
     Command, CompileError, CompiledDisc, KeptLooks, Menu, MenuButton, MenuRef, Pgc, RemoteKeys,

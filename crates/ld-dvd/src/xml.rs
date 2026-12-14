@@ -1,7 +1,7 @@
 //! The dvdauthor control file of a compiled disc.
 //!
 //! [`dvdauthor_xml`] writes the whole disc as one control file. dvdauthor runs without
-//! its jumppad: a jump to a menu of another titleset goes through dispatchers of the
+//! its jumppad and with all 16 registers (`allgprm`): a jump to a menu of another titleset goes through dispatchers of the
 //! backend's own, laid out as the native writer's ([`native_layout`](crate::native_layout)),
 //! on `g1`, which holds the number of the target menu ([`menu_number`](crate::menu_number)):
 //!
@@ -30,8 +30,9 @@
 //! of the same titleset is `jump menu N;`, one `LinkPGCN`. A jump to another titleset's
 //! menu from a titleset is `g1 = n; jump menu W;` to its way out, which dvdauthor merges
 //! into one set-and-link; from first play or the title menu it is `g1 = n; jump
-//! titleset N menu entry ptt;`. dvdauthor still keeps `g14` and `g15` for the buttons
-//! whose commands take more than one instruction.
+//! titleset N menu entry ptt;`. With all 16 registers dvdauthor takes only buttons of
+//! one instruction: any other sets `g15` to its number and links to its own menu,
+//! whose pre commands run its commands ([`dvdauthor_pre`]).
 //!
 //! The VOBs are named by [`menu_vob_file`] and [`title_vob_file`], relative to the directory
 //! dvdauthor runs in. Elements and attributes are always written in the same order and
@@ -40,7 +41,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use ld_compile::{Command, CompiledDisc, MenuRef, Operand, Set, SetOp};
+use ld_compile::{Command, CompiledDisc, MenuRef, Operand, SPILL, Set, SetOp, dvdauthor_pre};
 use ld_ir::Comparison;
 use thiserror::Error;
 
@@ -122,7 +123,7 @@ pub fn dvdauthor_xml(program: &CompiledDisc) -> Result<String, Unsupported> {
     let mut line = |indent: usize, text: &str| {
         let _ = writeln!(xml, "{:indent$}{text}", "", indent = indent * 2);
     };
-    line(0, "<dvdauthor>");
+    line(0, "<dvdauthor allgprm=\"yes\">");
     line(1, "<vmgm>");
     line(
         2,
@@ -182,8 +183,9 @@ pub fn dvdauthor_xml(program: &CompiledDisc) -> Result<String, Unsupported> {
                     u64::from(menu.default_button) * 1024
                 ));
             }
-            if !menu.pre.is_empty() {
-                pre.push(writer.commands(&menu.pre, here)?);
+            let (spilled, menu_pre) = dvdauthor_pre(menu, at);
+            if !menu_pre.is_empty() {
+                pre.push(writer.commands(&menu_pre, here)?);
             }
             if !pre.is_empty() {
                 line(4, &format!("<pre>{}</pre>", pre.join(" ")));
@@ -195,13 +197,14 @@ pub fn dvdauthor_xml(program: &CompiledDisc) -> Result<String, Unsupported> {
                 );
             }
             for b in &menu.buttons {
+                let commands = if spilled.contains(&b.number) {
+                    format!("g{SPILL} = {}; jump menu {m};", b.number)
+                } else {
+                    writer.commands(&b.commands(), here)?
+                };
                 line(
                     4,
-                    &format!(
-                        "<button name=\"{}\">{}</button>",
-                        b.number,
-                        writer.commands(&b.commands(), here)?
-                    ),
+                    &format!("<button name=\"{}\">{commands}</button>", b.number),
                 );
             }
             if !menu.post.is_empty() {

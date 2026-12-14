@@ -1,4 +1,4 @@
-<dvdauthor>
+<dvdauthor allgprm="yes">
   <vmgm>
     <fpc>g1 = 2; jump titleset 1 menu entry ptt;</fpc>
     <menus>

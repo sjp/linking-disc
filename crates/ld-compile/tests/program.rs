@@ -286,9 +286,9 @@ fn a_menu_with_37_buttons_is_an_error() {
 #[test]
 fn buttons_that_overfill_a_menu_move_to_chains_of_their_own() {
     // Each button toggles two variables and jumps to another titleset: three
-    // instructions, which dvdauthor puts in the menu's program chain behind a jump
-    // table, so 36 of them would need 148 commands. Buttons move their commands into a
-    // chain of their own, longest first, until the menu fits.
+    // instructions, which dvdauthor runs from the menu's pre commands under a test of
+    // its own, so 36 of them would need 182 commands. Buttons move their commands into
+    // a chain of their own, longest first, until the menu fits.
     let mut disc = ring(60);
     disc.scenes[0] = row(1, 36, 60);
     for id in [1, 2] {
@@ -342,9 +342,8 @@ fn buttons_that_overfill_a_menu_move_to_chains_of_their_own() {
             .command_counts(limits.authoring)
             .all(|(_, n)| n <= 128)
     );
-    // With every chain in the same titleset (the disc's screens with them), nothing
-    // moves.
-    let program = compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
+    // The native writer's jump table is shorter: nothing moves.
+    let program = compile_with(&disc, &Limits::NATIVE).unwrap();
     assert_eq!(sizes(&program).len(), 1);
     let scenes: Vec<SceneId> = program.titlesets[0].menus.iter().map(|m| m.scene).collect();
     assert_eq!(scenes.iter().filter(|&&s| s == SceneId(1)).count(), 1);

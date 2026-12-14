@@ -809,9 +809,9 @@ mod tests {
     #[test]
     fn the_program_and_the_backend_keep_their_registers() {
         let a = allocate(&disc(1, Vec::new()), &Limits::DVDAUTHOR).unwrap();
-        assert_eq!(a.game, Gprms::range(4, 13));
-        assert_eq!(a.reserved, Gprms::range(14, 15));
-        assert_eq!(a.bits_available(), 160);
+        assert_eq!(a.game, Gprms::range(4, 14));
+        assert_eq!(a.reserved, Gprms::range(15, 15));
+        assert_eq!(a.bits_available(), 176);
         let a = allocate(&disc(1, Vec::new()), &Limits::NATIVE).unwrap();
         assert_eq!(a.game, Gprms::range(4, 15));
         assert_eq!(a.bits_available(), 192);
@@ -908,10 +908,10 @@ mod tests {
             matches!(
                 err,
                 CompileError::TooManyStateBits {
-                    variable: VariableId(10),
+                    variable: VariableId(11),
                     width: 16,
-                    gprms: 10,
-                    bits_used: 160,
+                    gprms: 11,
+                    bits_used: 176,
                 }
             ),
             "{err}"

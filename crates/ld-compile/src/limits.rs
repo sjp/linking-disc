@@ -5,7 +5,9 @@
 
 use crate::lower::{lower, native_menu};
 use crate::nav::{Instruction, Link, NavCommand, Target};
-use crate::program::{Command, Menu, MenuRef};
+use ld_ir::Comparison;
+
+use crate::program::{Command, Menu, MenuRef, Test};
 use crate::registers::{Gprms, Operand, ProgramRegister, Set, SetOp};
 
 /// The authoring backend a disc is compiled for, which decides how its navigation
@@ -42,14 +44,13 @@ impl Limits {
     /// The limits of a disc authored with dvdauthor, which are tighter than the
     /// DVD-Video ones in menus per titleset: dvdauthor's `jump menu N` stops at 99, and
     /// a titleset's way out to the video manager's dispatcher follows its menus. They
-    /// keep `g14` and `g15`, which dvdauthor uses for buttons of more than one
-    /// instruction.
+    /// keep `g15` ([`SPILL`]) for the buttons of more than one instruction.
     pub const DVDAUTHOR: Limits = Limits {
         buttons_per_menu: 36,
         commands_per_pgc: 128,
         menus_per_titleset: 98,
         titlesets: 99,
-        reserved_gprms: Gprms::range(14, 15),
+        reserved_gprms: Gprms::range(SPILL, SPILL),
         authoring: Authoring::Dvdauthor,
     };
 
@@ -72,6 +73,48 @@ impl Default for Limits {
     fn default() -> Self {
         Limits::DVDAUTHOR
     }
+}
+
+/// The register a dvdauthor button of more than one instruction sets to its number
+/// before it links to its own menu, whose pre commands then run its commands
+/// ([`dvdauthor_pre`]).
+pub const SPILL: u8 = 15;
+
+/// The pre commands of `menu`, menu `at`, as the dvdauthor backend writes them, and the
+/// numbers of the buttons whose commands they hold. dvdauthor runs with all 16
+/// registers, and then takes only buttons of one instruction. Each button whose
+/// commands take more sets [`SPILL`] to its number and links to its own menu (one
+/// set-and-link); the menu's pre commands start, for each such button, with a test of
+/// `SPILL` for its number, under which `SPILL` is set back to 0 and the button's
+/// commands run (they end with a jump). The menu's own pre commands follow.
+pub fn dvdauthor_pre(menu: &Menu, at: MenuRef) -> (Vec<u32>, Vec<Command>) {
+    let here = Some(at.titleset);
+    let mut numbers = Vec::new();
+    let mut pre = Vec::new();
+    for b in &menu.buttons {
+        let commands = b.commands();
+        if instructions(&commands, here) <= 1 {
+            continue;
+        }
+        numbers.push(b.number);
+        let then = u16::try_from(commands.len() + 1).expect("a button has few commands");
+        pre.push(Command::If {
+            test: Test {
+                gprm: SPILL,
+                compare: Comparison::Eq,
+                value: u16::try_from(b.number).expect("at most 36 buttons"),
+            },
+            then,
+        });
+        pre.push(Command::Set(Set {
+            gprm: SPILL,
+            op: SetOp::Mov,
+            operand: Operand::Constant(0),
+        }));
+        pre.extend(commands);
+    }
+    pre.extend(menu.pre.iter().copied());
+    (numbers, pre)
 }
 
 /// Stands for the instructions a jump to `to` takes, as `authoring` lays it out, in
@@ -118,30 +161,16 @@ pub(crate) fn instructions(commands: &[Command], titleset: Option<u32>) -> usize
 /// by `authoring`, when it is menu `at`.
 ///
 /// dvdauthor writes the selection of the default button (for a menu with buttons),
-/// the pre commands and the post commands, or an exit if there are none. A button
-/// command of more than one instruction goes into the chain: before the post commands
-/// a jump table of two instructions and one per such button, and after them the
-/// commands themselves. The native writer's layout is [`native_menu`]'s.
+/// the pre commands of [`dvdauthor_pre`], which hold the commands of each button of
+/// more than one instruction, and the post commands, or an exit if there are none.
+/// The native writer's layout is [`native_menu`]'s.
 pub(crate) fn menu_commands(menu: &Menu, at: MenuRef, authoring: Authoring) -> usize {
     let here = Some(at.titleset);
     match authoring {
         Authoring::Dvdauthor => {
             let count = |commands: &[Command]| instructions(commands, here);
-            let spilled: Vec<usize> = menu
-                .buttons
-                .iter()
-                .map(|b| count(&b.commands()))
-                .filter(|&n| n > 1)
-                .collect();
-            let table = if spilled.is_empty() {
-                0
-            } else {
-                2 + spilled.len() + spilled.iter().sum::<usize>()
-            };
-            usize::from(!menu.buttons.is_empty())
-                + count(&menu.pre)
-                + table
-                + count(&menu.post).max(1)
+            let (_, pre) = dvdauthor_pre(menu, at);
+            usize::from(!menu.buttons.is_empty()) + count(&pre) + count(&menu.post).max(1)
         }
         Authoring::Native => native_menu(menu, &mut |to| jump(to, here)).len(),
     }
