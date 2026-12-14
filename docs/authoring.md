@@ -253,16 +253,34 @@ the registers) every key of the remote is pressed, replaying the key sequence fr
 first play each time. At every step both images show the menu and the button `ld-vm`
 shows, the NAV pack's highlight information gives every button the program's rectangle
 and neighbours, and libdvdread prints no `CHECK_VALUE` warning. Between the backends,
-each look of a scene (its still and the buttons shown, one menu each) has the same
-highlight and select colours, resolved through each program
-chain's palette (the two order their palettes differently). Only the colours of a
-pixel index the overlay uses are compared: spumux makes an unused one black and
-transparent, where the native muxer writes the same four colours on every menu; it
-never shows.
+each look of a scene (its still and the buttons shown, one menu each) shows the same
+subpicture with the same highlight and select colours, resolved through each program
+chain's palette (the two order their palettes differently). The subpicture of each menu
+is read back from its cell in the titleset's menu VOB, because spumux numbers an
+overlay's pixel indices its own way: on some menus not as the overlay's pictures do
+(on Channelwood's scene 3026, whose buttons overlap, it gives the bright band index 2
+and the dark bands index 1, with the colours to match). So each image's indices are
+relabelled in the order they first appear, and the bitmaps of labels and each label's
+colours are compared. Only the pixels spumux keeps are compared, not the last column
+and line of each button that it clears ([the native subpicture
+encoder](#the-native-subpicture-encoder)); an index no kept pixel has never shows, and
+its colours (which spumux makes black and transparent, where the native muxer writes
+the same four colours on every menu) are left out.
 
 The synthetic disc is checked in CI, in the devcontainer (which has libdvdnav's
-development files). The same test on Myst Island is ignored by default, since it needs
-the source disc (`cargo test -p linking-disc --test parity -- --ignored`).
+development files). The same test on the real game is ignored by default, since it
+needs the source disc (`cargo test -p linking-disc --release --test parity -- --ignored`).
+The whole real disc cannot be built with dvdauthor: its 8,953 menus are over the 3,822
+that 39 titlesets of 98 hold, and 20 of Myst Island's scenes (the clock's views, the
+rocket's sliders and others) and one of Selenitic's have more than 98 looks, which must
+stay in one titleset. So the real test builds one age alone (`build --stack channel`):
+Channelwood, the largest age that fits (under dvdauthor's limits 911 menus in 11
+titlesets of 78 to 88, 904 natively; no scene has more than 33 looks), with its
+state, puzzles and save code. Its
+states are far too many to visit each (more than two million), so instead of every
+state it plays, from first play, the check's path to each menu (the shortest key
+sequence, as in `….paths.txt`), then every key from where each leads; every look the
+check reaches is shown, and compared between the backends.
 
 ## The build command
 
