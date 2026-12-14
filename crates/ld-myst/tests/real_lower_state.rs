@@ -63,10 +63,14 @@ fn myst_island_lowers_with_its_state() {
     for half in [45320, 45321] {
         counted.insert(half, counted[&4532]);
     }
-    // The close-ups of the observatory's parts draw a part's two digits by the lights:
-    // at most a hundred values and ten more with the tens blank, twice.
-    for close_up in 45000..45006 {
-        counted.insert(close_up, 220);
+    // The close-ups of the observatory's parts draw a part's digits, lit: at most the
+    // minute's sixty values.
+    for close_up in 45000..45008 {
+        counted.insert(close_up, 60);
+    }
+    // The close-ups of the clock's hands, copies of the shore's card.
+    for close_up in [40030, 40031] {
+        counted.insert(close_up, counted[&4003]);
     }
     // The close-ups of the fireplace grid's buttons and its two halves, by the grid's.
     for copy in (41620..41668).chain([41680, 41681]) {
