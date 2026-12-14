@@ -402,11 +402,12 @@ Not catalogued: Atrus's away time (the redesign plays it as movies; until then, 
 
 ## Bits
 
-The DVD has 13 registers of 16 bits for the program, `g0`–`g12`: 208 bits
+The DVD has 16 registers of 16 bits for the program, `g0`–`g15`: 256 bits
 ([dvd-limits.md](dvd-limits.md#limits)). The program needs some for itself: the current
 scene for the dispatcher (one register), scratch for compare chains and arithmetic
 (one), and, if an entered save code is not unpacked straight into the game's registers,
-accumulators for it (one or two). That leaves 9 to 11 registers, 144 to 176 bits.
+accumulators for it (one or two). The dvdauthor backend also keeps `g15` for buttons of
+more than one instruction. That leaves 11 or 12 registers, 176 or 192 bits.
 
 Stored bits per table, as the original keeps them (`Bits::of`; card bits are summed
 over every card):
@@ -468,9 +469,11 @@ Ways to gain more, if needed:
   moved, a drawer open) can be carried by which scene variant is showing instead of a
   register. The variant count allows it: such cards have a handful of variants each
   ([lowering.md › State variants](lowering.md#state-variants)).
-- The native authoring backend, brought forward because of the variant count, needs no
-  jumppad and so leaves `g13`–`g15` to the game as well
-  ([decision 0003](decisions/0003-reachable-variants.md)).
+- Neither backend uses dvdauthor's jumppad: the native authoring backend, brought
+  forward because of the variant count
+  ([decision 0003](decisions/0003-reachable-variants.md)), and the dvdauthor backend,
+  which makes its own jumps between titlesets, so `g13`–`g15` go to the game as well
+  (`g13`–`g14` with dvdauthor).
 - The fireplace grid's 48 bits can be cut only by changing the puzzle (each button shows
   its state, so the grid needs one bit per button), and it is not the largest part of
   the pool: Selenitic is.
@@ -479,6 +482,6 @@ Ways to gain more, if needed:
 
 Items 2 and 3 are decided: the game keeps them. Item 1 follows the planned redesigns. The register allocation
 ([dvd-limits.md › Registers](dvd-limits.md#registers)) keeps `g0`–`g3` for the program
-(the scene, scratch, and two accumulators for an entered save code), which leaves nine
-registers (144 bits) with dvdauthor and twelve (192) with the native backend; it packs the IR's variables, whose ranges and lives come from
+(the scene, scratch, and two accumulators for an entered save code), which leaves eleven
+registers (176 bits, `g4`–`g14`) with dvdauthor and twelve (192) with the native backend; it packs the IR's variables, whose ranges and lives come from
 `ld_myst::catalogue`.
