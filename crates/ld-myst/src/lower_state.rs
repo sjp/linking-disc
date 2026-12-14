@@ -169,12 +169,14 @@ fn slider_panel(stack: &str) -> Option<&'static SliderPanel> {
 /// The state a card of a panel keeps for the panel's other cards, though it does not
 /// read it, so that going from one of the panel's cards to another keeps it, by archive
 /// and card: Myst Island's fireplace grid, whose halves each read only their own rows,
-/// the observatory, of whose cards only the years' close-up reads whether the year's
-/// centuries are 0, and Selenitic's receiver, each of whose cards reads only its own
-/// source's angle.
+/// the observatory, of whose cards only the panel's reads the flags that the parts'
+/// close-ups keep, each its own, and Selenitic's receiver, each of whose cards reads
+/// only its own source's angle.
 fn kept_on(stack: &str, card: u16) -> &'static [u16] {
     match stack {
-        "myst" if observatory::is_panel(card) => &[observatory::NO_CENTURIES],
+        "myst" if observatory::is_panel(card) => {
+            &[observatory::AT_CLUES, observatory::YEAR_AT_CLUES]
+        }
         "myst" => fireplace::kept_on(card),
         "selen" => receiver::kept_on(card),
         _ => &[],
@@ -1631,8 +1633,10 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             fixed.push(0);
         }
         // Reads that share stored state are tried together, over that state, when it is
-        // small enough and each of them can be worked out from it; otherwise each read
-        // is tried on its own, as if they were independent.
+        // small enough and each of them can be worked out from it, and so is a read on
+        // its own whose state has fewer values than it (a digit drawn from a part of
+        // ten values, of eleven images); otherwise each read is tried on its own, as if
+        // they were independent.
         let sources: Vec<BTreeSet<VariableId>> = dims
             .iter()
             .map(|(_, r)| self.model.sources_of(r).into_iter().collect())
@@ -1662,7 +1666,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let evaluable = members
                 .iter()
                 .all(|&i| self.model.eval(&dims[i].1, &|_| 0).is_some());
-            if members.len() > 1 && evaluable && joint <= MAX_JOINT {
+            let fewer = match members.as_slice() {
+                &[i] => joint < dims[i].1.domain().len(),
+                _ => true,
+            };
+            if fewer && evaluable && joint <= MAX_JOINT {
                 factor_dims.extend(vars.into_iter().map(FactorDim::Var));
             } else {
                 for i in members {

@@ -2,10 +2,11 @@
 //! lowered with state, compiled and played by `ld-vm` key by key, each sequence then
 //! replayed as a script from first play: a button over each part of the setting shows
 //! the part's close-up, where its column's buttons step it by one and the halves of
-//! its column's slider by ten, stopping at the ends, with a look for each value; the
-//! panel's card draws the digits at rest, and the setting is forgotten once play
-//! leaves the panel; and the go button shows the sky of each date the clues name, and
-//! the start date's sky at any other date, by the lights.
+//! its column's slider by ten, or a digit of the year to 0 and 9, stopping at the ends,
+//! with a look for each value, lit whatever the lights; the panel's card draws the
+//! digits at rest, and the setting is forgotten once play leaves the panel; and the go
+//! button shows the sky of each date the clues name, and the start date's sky at any
+//! other date, by the lights.
 
 mod common;
 
@@ -50,12 +51,13 @@ const SLIDERS: [[u16; 3]; 4] = [
 
 // Catalogue numbers of Myst Island: the lights; the card's scratch value; the digits,
 // month, day, year, time and afternoon; the sliders' image switches; the parts of the
-// setting the disc keeps (month, day, centuries, years, hour, minute) and the sky shown.
+// setting the disc keeps (month, day, the year's four digits, hour, minute) and the sky
+// shown.
 const LIGHTS: u16 = 71;
 const SCRATCH: u16 = 105;
 const DIGITS: [u16; 12] = [73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 88];
 const SLIDER_IMAGES: [u16; 4] = [89, 89, 91, 92];
-const PARTS: [u32; 6] = [1126, 1127, 1134, 1135, 1136, 1137];
+const PARTS: [u32; 8] = [1126, 1127, 1134, 1135, 1193, 1194, 1136, 1137];
 const VIEW: u32 = 1138;
 
 /// The cards, numbered as on Myst Island: the two places the panel is zoomed into
@@ -63,7 +65,7 @@ const VIEW: u32 = 1138;
 const LEFT: u16 = 4497;
 const RIGHT: u16 = 4498;
 const PANEL: u16 = 4500;
-const CLOSE_UPS: [u32; 6] = [45000, 45001, 45002, 45003, 45004, 45005];
+const CLOSE_UPS: [u32; 8] = [45000, 45001, 45002, 45003, 45004, 45005, 45006, 45007];
 
 /// The panel's hotspots: the sliders 0 to 3, the go button 4, the buttons above the
 /// columns 5 to 8 (time, year, day, month) and below 9 to 12, the digits 13 to 24, the
@@ -90,11 +92,13 @@ const ENABLED: u16 = 2;
 const DRAWS_IMAGES: u16 = 1;
 
 /// The dates the clues name, as the parts the disc keeps.
-const CLUES: [[u16; 6]; 3] = [
-    [9, 11, 19, 84, 10, 4],
-    [0, 17, 12, 7, 5, 46],
-    [10, 23, 97, 91, 18, 57],
+const CLUES: [[u16; 8]; 3] = [
+    [9, 11, 1, 9, 8, 4, 10, 4],
+    [0, 17, 1, 2, 0, 7, 5, 46],
+    [10, 23, 9, 7, 9, 1, 18, 57],
 ];
+/// The places of the year's digits among the parts.
+const YEAR_DIGITS: std::ops::RangeInclusive<usize> = 2..=5;
 
 /// A slider: a control (kind 10) drawn by its knob, moving down from 94 to 188.
 fn slider(column: usize) -> Vec<u16> {
@@ -293,7 +297,7 @@ fn panel(from: u16) -> SceneId {
 }
 
 /// The column that steps each part, and the slider's hotspot is the column's.
-const COLUMN: [usize; 6] = [0, 1, 2, 2, 3, 3];
+const COLUMN: [usize; 8] = [0, 1, 2, 2, 2, 2, 3, 3];
 
 impl Player {
     /// Shows the close-up of the part at `place`, from any card of the panel.
@@ -306,8 +310,8 @@ impl Player {
     }
 
     /// Steps the part at `place` by `step`, on its close-up: by one with a button, by
-    /// ten with a half of the slider. `false` if the part is at the end it would step
-    /// past and stays.
+    /// ten with a half of the slider, or for a digit of the year to its ends (`step`
+    /// -10 and 10). `false` if the part is at the end it would step past and stays.
     fn step(&mut self, place: usize, step: i32) -> bool {
         self.show(place);
         let column = COLUMN[place];
@@ -331,7 +335,7 @@ impl Player {
     }
 
     /// Sets each part to `parts`, by tens then ones.
-    fn set(&mut self, parts: [u16; 6]) {
+    fn set(&mut self, parts: [u16; 8]) {
         for (place, &want) in parts.iter().enumerate() {
             loop {
                 let at = i32::from(self.value(PARTS[place]));
@@ -392,8 +396,8 @@ fn a_part_steps_on_its_close_up_and_is_forgotten_off_the_panel() {
         assert!(p.step(1, 1));
     }
     // Another part's close-up keeps the day, and so does the panel's card.
-    assert!(p.step(4, 1));
-    assert_eq!((p.value(PARTS[1]), p.value(PARTS[4])), (21, 1));
+    assert!(p.step(6, 1));
+    assert_eq!((p.value(PARTS[1]), p.value(PARTS[6])), (21, 1));
     // On a close-up the other columns' controls and the go button do nothing.
     assert!(!p.try_use(BELOW[2]));
     assert!(!p.try_use(GO_BUTTON));
@@ -402,15 +406,14 @@ fn a_part_steps_on_its_close_up_and_is_forgotten_off_the_panel() {
     assert_eq!(p.value(PARTS[1]), 21);
     // The panel's controls show their column's first close-up.
     p.use_hotspot(BELOW[3]);
-    assert_eq!(p.scene(), SceneId(CLOSE_UPS[4]));
+    assert_eq!(p.scene(), SceneId(CLOSE_UPS[6]));
     p.use_hotspot(OUT);
     // The panel draws the digits at rest: a look for each sky by the lights. Each
-    // close-up has a look for each value of its part by the lights; the years' tens
-    // are blank in the first century.
+    // close-up, drawn lit, has a look for each value of its part.
     let looks = |p: &Player, id: SceneId| p.disc.scene(id).unwrap().variants.len() + 1;
     assert_eq!(looks(&p, panel(LEFT)), 8);
-    for (close_up, values) in CLOSE_UPS.into_iter().zip([12, 32, 100, 110, 24, 60]) {
-        assert_eq!(looks(&p, SceneId(close_up)), 2 * values, "{close_up}");
+    for (close_up, values) in CLOSE_UPS.into_iter().zip([12, 32, 10, 10, 10, 10, 24, 60]) {
+        assert_eq!(looks(&p, SceneId(close_up)), values, "{close_up}");
     }
     // The parts are the panel's own: leaving it forgets them.
     for part in PARTS {
@@ -418,13 +421,58 @@ fn a_part_steps_on_its_close_up_and_is_forgotten_off_the_panel() {
         let Life::Local(scenes) = life else {
             panic!("{life:?}")
         };
-        assert_eq!(scenes.len(), 8);
+        assert_eq!(scenes.len(), 10);
     }
     p.use_hotspot(OUT);
     assert_eq!(p.scene(), SceneId(LEFT.into()));
     p.walk_to(panel(RIGHT));
     assert_eq!(p.value(PARTS[1]), 1);
-    assert_eq!(p.value(PARTS[4]), 0);
+    assert_eq!(p.value(PARTS[6]), 0);
+    p.replays();
+}
+
+#[test]
+fn the_year_is_set_a_digit_at_a_time_on_close_ups_drawn_lit() {
+    let mut p = player();
+    p.walk_to(panel(LEFT));
+    // The year's controls on the panel's card show the thousands' close-up.
+    p.use_hotspot(ABOVE[2]);
+    assert_eq!(p.scene(), SceneId(CLOSE_UPS[2]));
+    for place in YEAR_DIGITS {
+        // Each digit starts at 0, steps by one, and its slider's halves go to 9 and
+        // back to 0, stopping at the ends.
+        assert_eq!(p.value(PARTS[place]), 0);
+        assert!(!p.step(place, -1));
+        assert!(!p.step(place, -10));
+        assert!(p.step(place, 1));
+        assert!(p.step(place, 10));
+        assert_eq!(p.value(PARTS[place]), 9);
+        assert!(!p.step(place, 1));
+        assert!(!p.step(place, 10));
+        assert!(p.step(place, -1));
+        assert!(p.step(place, -10));
+        assert_eq!(p.value(PARTS[place]), 0);
+        let digit = u16::try_from(place + 1).unwrap();
+        for _ in 0..digit {
+            assert!(p.step(place, 1));
+        }
+    }
+    // Each digit is kept by itself: the year is 3456.
+    let year: Vec<u16> = YEAR_DIGITS.map(|place| p.value(PARTS[place])).collect();
+    assert_eq!(year, [3, 4, 5, 6]);
+    // A close-up looks the same whatever the lights; the panel's card does not.
+    let close_up = p.shown();
+    let on_panel = {
+        p.use_hotspot(OUT);
+        p.shown()
+    };
+    p.use_hotspot(OUT);
+    p.use_hotspot(1);
+    p.walk_to(panel(LEFT));
+    assert_ne!(p.shown(), on_panel);
+    p.set([0, 1, 3, 4, 5, 6, 0, 0]);
+    assert_eq!(p.scene(), SceneId(CLOSE_UPS[5]));
+    assert_eq!(p.shown(), close_up);
     p.replays();
 }
 
@@ -440,7 +488,7 @@ fn the_go_button_shows_the_sky_of_each_date_the_clues_name() {
     for (k, clue) in CLUES.into_iter().enumerate() {
         // A minute off shows the start's sky; the date itself its own.
         let mut off = clue;
-        off[5] += 1;
+        off[7] += 1;
         p.set(off);
         assert_eq!(p.go(), 0, "{clue:?}");
         assert_eq!(p.shown(), start);

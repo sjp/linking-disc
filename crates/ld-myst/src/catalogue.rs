@@ -338,12 +338,12 @@ const MYST: &[Variable] = &[
     stored(1131, "generator voltage", Age, 100, 0),
     stored(1132, "rocket powered", Progress, 2, 0),
     stored(1133, "rocket sliders at their notes", Card, 32, 0),
-    stored(1134, "observatory year's centuries", Card, 100, 0),
-    stored(1135, "observatory years within the century", Card, 100, 0),
+    stored(1134, "observatory year's thousands", Card, 10, 0),
+    stored(1135, "observatory year's hundreds", Card, 10, 0),
     stored(1136, "observatory hour", Card, 24, 0),
     stored(1137, "observatory minute", Card, 60, 0),
     stored(1138, "observatory sky shown", Card, 4, 0),
-    stored(1139, "observatory parts at the clues' dates", Card, 4096, 2),
+    stored(1139, "observatory parts at the clues' dates", Card, 256, 2),
     computed(1142, "observatory viewer picture", 8, 4),
     computed(1143, "fireplace row 1 button 1 down", 2, 0),
     computed(1144, "fireplace row 1 button 2 down", 2, 0),
@@ -394,7 +394,15 @@ const MYST: &[Variable] = &[
     computed(1189, "fireplace row 6 button 7 down", 2, 0),
     computed(1190, "fireplace row 6 button 8 down", 2, 0),
     stored(1191, "fireplace rows at the pattern", Card, 64, 0),
-    stored(1192, "observatory year's centuries at 0", Card, 2, 1),
+    stored(1193, "observatory year's tens", Card, 10, 0),
+    stored(1194, "observatory year's units", Card, 10, 0),
+    stored(
+        1195,
+        "observatory year's digits at the clues' dates",
+        Card,
+        256,
+        32,
+    ),
 ];
 
 /// Channelwood (`channel`).

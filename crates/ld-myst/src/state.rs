@@ -17,7 +17,9 @@ use crate::fortress::{self, DIRECTION};
 use crate::generator::{self, DOWN, TRIPPED, VOLTAGE};
 use crate::imager::{self, ERASED, ON, SELECTION};
 use crate::maze::{self, POSITION};
-use crate::observatory::{self, CENTURY, DAY, HOUR, LIGHTS, MINUTE, MONTH, VIEW, YEARS};
+use crate::observatory::{
+    self, DAY, HOUR, HUNDREDS, LIGHTS, MINUTE, MONTH, TENS, THOUSANDS, UNITS, VIEW,
+};
 use crate::power;
 use crate::pump;
 use crate::receiver;
@@ -212,10 +214,10 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         ("myst", 73) => table(&[MONTH], observatory::month),
         ("myst", 74) => table(&[DAY], observatory::day_tens),
         ("myst", 75) => table(&[DAY], observatory::day_units),
-        ("myst", 76) => table(&[CENTURY], observatory::year_thousands),
-        ("myst", 77) => table(&[CENTURY], observatory::year_hundreds),
-        ("myst", 78) => table(&[observatory::NO_CENTURIES, YEARS], observatory::year_tens),
-        ("myst", 79) => table(&[YEARS], observatory::year_units),
+        ("myst", 76) => table(&[THOUSANDS], observatory::year_digit),
+        ("myst", 77) => table(&[HUNDREDS], observatory::year_digit),
+        ("myst", 78) => table(&[TENS], observatory::year_digit),
+        ("myst", 79) => table(&[UNITS], observatory::year_digit),
         ("myst", 80) => table(&[HOUR], observatory::hour_tens),
         ("myst", 81) => table(&[HOUR], observatory::hour_units),
         ("myst", 82) => table(&[MINUTE], observatory::minute_tens),
