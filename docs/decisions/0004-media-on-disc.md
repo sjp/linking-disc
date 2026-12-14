@@ -1,6 +1,6 @@
 # 0004: Movies and sound on the disc
 
-- **Status:** proposed, awaiting the user's choice (questions at the end)
+- **Status:** accepted
 - **Date:** 2026-12-14
 - **Affects:** `ld-media` (movie and sound encoding), `ld-ir` and `ld-compile` (scenes
   that play clips), `ld-dvd` (motion VOBs, menu audio), `ld-myst` (lowering of movie
@@ -86,22 +86,22 @@ Leaving movies out is not an option worth having: they are the story, and they f
 6. **Positions of handler movies** are found by matching each movie's frames against
    its card's still and committed as a small table of facts, as the maze's table is.
 
-## Questions for the user
+## Decision
 
-1. Background sound: none, music cues only (C), sound in every menu if the player
-   trial passes (D), or a DVD-9 with looping picture (F)?
-2. Quantiser for movies: 3 (best, up to 1.4 GB of movies), 6 (0.6 GB, Cinepak's own
-   blocks dominate either way) or 4?
-3. Effects on clicks (B): wanted? They add 430 to 850 menu chains and can push the
-   dvdauthor backend past 99 titlesets.
-4. Should the dvdauthor backend keep parity for movies and sound, or stop at the
-   stills (the native writer being the build's)?
-5. Loops (windmills, water, gulls, Atrus at his desk): motion menus, or stills as now?
-6. The fly-bys: the original's trigger is not in the archives. Play each on linking
-   into its age, or leave them out?
-7. The scrubbed and simulated movies (fortress simulator, Achenar's hologram, the
-   elevator's cog, the orbs, the generator's handle, the bird crank): a short clip per
-   step of the remote's redesign, or stills?
+The user chose:
+
+1. **Background sound:** music cues now (option C), and a player trial of sound-only
+   VOBUs; if it passes on the test players, every menu gets its background sound that
+   way (option D).
+2. **Quantiser for movies:** 4.
+3. **Effects on clicks:** yes, as short chains.
+4. **dvdauthor:** media are native only. The dvdauthor backend keeps building the
+   stills-only disc for the parity tests, and is not held to the movies, sound or
+   click chains.
+5. **Loops** play as motion menus on their scenes.
+6. **The fly-bys** play when the player links into their age, skippable with Enter.
+7. **The scrubbed and simulated movies** play a short clip per step of the remote's
+   redesign.
 
 ## Consequences
 
