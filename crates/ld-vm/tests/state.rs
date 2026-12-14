@@ -11,9 +11,9 @@ use ld_compile::{
 };
 use ld_ir::{
     Action, Button, ButtonHint, ButtonId, Condition, Disc, Effect, Life, Scene, SceneId,
-    SourceRect, SourceSize, Variable, Variant, VideoStandard,
+    SourceRect, SourceSize, Split, Variable, Variant, VideoStandard,
 };
-use ld_testkit::state::{LEVER, Model, stateful_disc, still};
+use ld_testkit::state::{DIAL, LEVER, Model, stateful_disc, still};
 use ld_vm::{Finding, FindingKind, Key, Options, Registers, State, Vm, check, compile_pruned};
 
 fn program(disc: &Disc, limits: &Limits) -> CompiledDisc {
@@ -73,9 +73,68 @@ fn shows(disc: &Disc, program: &CompiledDisc, limits: &Limits, state: &State, mo
 
 #[test]
 fn every_state_the_machine_reaches_plays_as_the_ir_says() {
-    let disc = stateful_disc();
+    let counts = plays_as_the_ir_says(&stateful_disc(), &all_limits());
+    assert!(counts[0] > 50, "{counts:?}");
+    assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
+}
+
+/// The disc with its dial room split, unseen, into two copies by the dial: 0 to 2 and
+/// 3 to 5. The room's `on_enter` step moves onto the ways in, and the button that turns
+/// the dial back by two goes to the other copy when it crosses.
+fn split_disc() -> Disc {
+    let mut disc = stateful_disc();
+    disc.sort_by_id();
+    disc.split_scene(&Split {
+        scene: SceneId(20),
+        variable: DIAL,
+        starts: vec![3],
+        copies: vec![SceneId(21)],
+    })
+    .unwrap();
+    disc
+}
+
+#[test]
+fn a_scene_split_into_copies_plays_as_the_ir_says_and_as_before() {
+    // Program chains of a few commands are left out: the hall's choice of the way in
+    // tests the lever and the dial together, and the compiler cannot yet move a test
+    // of two conditions into a chain of its own when it falls through to what follows.
+    let limits: Vec<Limits> = all_limits()
+        .into_iter()
+        .filter(|l| l.commands_per_pgc == Limits::NATIVE.commands_per_pgc)
+        .collect();
+    let whole = plays_as_the_ir_says(&stateful_disc(), &limits);
+    let split = plays_as_the_ir_says(&split_disc(), &limits);
+    // The same states of the variables are reached, each copy standing for the room
+    // with the dial in its range.
+    assert_eq!(split, whole);
+    // Each copy has menus only for its range's looks: the room's still for the low
+    // dial and its two others, which the flags and the high dial show.
+    let disc = split_disc();
+    let program = program(&disc, &Limits::NATIVE);
+    let stills = |scene: u32| -> BTreeSet<ld_ir::MediaRef> {
+        program
+            .titlesets
+            .iter()
+            .flat_map(|t| &t.menus)
+            .filter(|m| m.scene == SceneId(scene))
+            .filter_map(|m| m.still)
+            .collect()
+    };
+    assert_eq!(stills(20), BTreeSet::from([still(20), still(22)]));
+    assert_eq!(
+        stills(21),
+        BTreeSet::from([still(20), still(21), still(22)])
+    );
+}
+
+/// Plays `disc` compiled under each of `all` from every state the machine reaches,
+/// checking that each shows what the IR's semantics say; gives the number of states
+/// of the IR reached under each.
+fn plays_as_the_ir_says(disc: &Disc, all: &[Limits]) -> Vec<usize> {
+    let disc = disc.clone();
     let mut counts = Vec::new();
-    for limits in all_limits() {
+    for &limits in all {
         let program = program(&disc, &limits);
         let vm = Vm::new(&program);
         let start = vm.start().unwrap();
@@ -125,8 +184,7 @@ fn every_state_the_machine_reaches_plays_as_the_ir_says() {
         }
         counts.push(seen.len());
     }
-    assert!(counts[0] > 50, "{counts:?}");
-    assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
+    counts
 }
 
 #[test]

@@ -33,11 +33,16 @@
 //! initial value. It may also have [`Pages`]: the variables that hold the page the
 //! player carries and the pages put in each book, which the pause menu's pages
 //! screens show.
+//!
+//! A scene whose looks multiply with one variable can be split, unseen by the player,
+//! into copies that each hold a range of the variable's values ([`Disc::split_scene`],
+//! the [`split`] module).
 
 pub mod checkpoint;
 mod ir;
 mod json;
 pub mod pages;
+pub mod split;
 mod standard;
 mod state;
 mod validate;
@@ -48,6 +53,7 @@ pub use ir::{
     SourceRect, SourceSize,
 };
 pub use pages::{Book, BookPage, Page, Pages};
+pub use split::{COPY_BUTTON_STEP, Split, SplitError};
 pub use standard::{FrameSize, ParseStandardError, Rational, VideoStandard};
 pub use state::{AtEnd, Comparison, Condition, Effect, Life, Variable, VariableId, Variant};
 pub use validate::{Invalid, MAX_STATES_CHECKED, Place, Problem, Values};
