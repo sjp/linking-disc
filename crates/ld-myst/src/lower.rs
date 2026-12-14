@@ -379,6 +379,7 @@ impl StateReport {
             .with("variants", count(self.variants))
             .with("composited", count(self.composited))
             .with("zoom_copies", count(self.zoom_copies))
+            .with("copies", count(self.copies))
             .with("zip_hotspots", count(self.zip_hotspots))
             .with(
                 "actions",

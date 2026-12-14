@@ -22,7 +22,7 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_compile::Limits;
 use ld_ir::{MediaRef, SceneId};
 use ld_mohawk::Archive;
-use ld_myst::{NavGraph, Stack, lower_stack_with_state, start_card};
+use ld_myst::{NavGraph, Stack, lower_stack_with_state, original_scene, start_card};
 use ld_vm::Key;
 
 /// `myst.dat` from the first extract stage output under `work/` that has one.
@@ -116,13 +116,15 @@ fn the_imager_plays_and_erases_its_recordings() {
         return;
     };
     // The panel has a look for each selection, lit or not; the imager one for nothing
-    // shown, the mountain and the water.
-    assert_eq!(p.disc.scene(PANEL).unwrap().variants.len() + 1, 200);
+    // shown, the mountain and the water. The panel is split, unseen, into three copies
+    // by the selection.
+    assert_eq!(p.stills_of(PANEL).len(), 200);
+    assert_eq!(p.copies_of(PANEL).len(), 3);
     assert_eq!(p.disc.scene(IMAGER).unwrap().variants.len() + 1, 3);
     let menus = p
         .program
         .menus()
-        .filter(|(_, m)| m.scene == PANEL || m.scene == IMAGER)
+        .filter(|(_, m)| [PANEL, IMAGER].contains(&original_scene(m.scene)))
         .count();
     println!("{menus} menus for the panel and the imager");
     // The water is on from the start.

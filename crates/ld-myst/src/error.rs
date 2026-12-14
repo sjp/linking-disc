@@ -109,4 +109,8 @@ pub enum Error {
     /// The stills of a card's states differ in size.
     #[error("the stills of card {0} differ in size")]
     StillSizes(u16),
+
+    /// A scene cannot be split into copies.
+    #[error(transparent)]
+    Split(#[from] ld_ir::SplitError),
 }

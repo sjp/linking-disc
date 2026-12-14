@@ -316,8 +316,11 @@ fn the_digits_step_and_stop_at_their_ends() {
     p.use_hotspot(RIGHT_DOWN);
     assert_eq!(p.value(SELECTION), 0);
     // Each selection has a look of its own, lit or not.
-    let panel = p.disc.scene(scene(PANEL)).unwrap();
-    assert_eq!(panel.variants.len() + 1, 200);
+    // The panel is split, unseen, into three copies by the selection.
+    assert_eq!(p.stills_of(scene(PANEL)).len(), 200);
+    let copies = p.copies_of(scene(PANEL));
+    assert_eq!(copies.len(), 3);
+    assert!(copies.iter().all(|c| c.variants.len() + 1 < 98));
     p.replays();
 }
 

@@ -18,6 +18,7 @@
       "unknown": 0
     },
     "composited": 2,
+    "copies": 0,
     "dead_states": 0,
     "guarded_buttons": 3,
     "never_enabled": 0,

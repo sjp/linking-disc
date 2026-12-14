@@ -319,8 +319,12 @@ fn the_buttons_add_their_weights_on_their_close_ups() {
     // The generator's card shows the dials, not the buttons: a look for each voltage,
     // and for each from 1 to the limit with a breaker tripped, the rocket's dial at 0.
     // Each close-up shows its button, up or down.
-    let generator = p.disc.scene(scene(GENERATOR)).unwrap();
-    assert_eq!(generator.variants.len() + 1, 159);
+    // The card is split, unseen, into two copies by the voltage, each with fewer
+    // looks than a titleset of a disc built with dvdauthor holds.
+    assert_eq!(p.stills_of(scene(GENERATOR)).len(), 159);
+    let copies = p.copies_of(scene(GENERATOR));
+    assert_eq!(copies.len(), 2);
+    assert!(copies.iter().all(|c| c.variants.len() + 1 < 98));
     for id in CLOSE_UPS {
         assert_eq!(p.disc.scene(SceneId(id)).unwrap().variants.len(), 1);
     }

@@ -431,16 +431,19 @@ fn a_slider_steps_on_its_close_up_and_is_forgotten_off_the_panel() {
     // The panel draws the sliders at rest; each close-up has a look per note of its
     // own slider.
     assert_eq!(p.disc.scene(scene(PANEL)).unwrap().variants.len(), 0);
+    // Each close-up is split, unseen, into two copies by the book on the panel.
     for id in CLOSE_UPS {
-        assert_eq!(p.disc.scene(SceneId(id)).unwrap().variants.len() + 1, 36);
+        assert_eq!(p.stills_of(SceneId(id)).len(), 36);
+        assert_eq!(p.copies_of(SceneId(id)).len(), 2);
     }
-    // The sliders are the panel's own: leaving it forgets them.
+    // The sliders are the panel's own, and its close-ups' and their copies': leaving
+    // them forgets the sliders.
     for slider in SLIDERS {
         let life = &p.disc.variable(VariableId(slider)).unwrap().life;
         let Life::Local(scenes) = life else {
             panic!("{life:?}")
         };
-        assert_eq!(scenes.len(), 6);
+        assert_eq!(scenes.len(), 11);
     }
     p.walk_to(scene(ROCKET));
     p.walk_to(scene(PANEL));

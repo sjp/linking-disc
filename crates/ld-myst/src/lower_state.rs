@@ -22,6 +22,7 @@ use crate::actions::{
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
 use crate::code_lock;
+use crate::copies;
 use crate::drawers;
 use crate::fireplace;
 use crate::generator;
@@ -295,6 +296,9 @@ pub struct StateReport {
     /// The scenes added for cards zoomed into from several cards: one per card beyond
     /// the first.
     pub zoom_copies: usize,
+    /// The scenes added by splitting scenes into hidden copies by a range of their
+    /// state: one per copy beyond the first.
+    pub copies: usize,
     /// The zip-mode hotspots of the lowered cards, which become no button.
     pub zip_hotspots: usize,
     /// The hotspots of the lowered cards that change state, or are controls, and whose
@@ -2375,7 +2379,6 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let mut lowered_cards = BTreeSet::new();
     let mut report_state = StateReport::default();
     let mut max_buttons = 0;
-    let mut button_count = 0;
     let mut lowered_buttons: BTreeSet<(u16, u16)> = BTreeSet::new();
     for &scene in &kept {
         let (card_id, origin) = keys[scene];
@@ -2451,7 +2454,6 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             report_state.waiting.push(scene_id(keys[scene]));
         }
         max_buttons = max_buttons.max(used_ids.len());
-        button_count += list.len();
         if origin.is_some() && origins[&card_id].first() != origin.as_ref() {
             report_state.zoom_copies += 1;
         }
@@ -2537,31 +2539,32 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         .into_iter()
         .filter(|(h, _)| used_stills.contains(h))
         .collect();
-    report_state.variables = variables.len();
+    let mut disc = Disc {
+        scenes,
+        entry: scene_id(keys[start]),
+        variables,
+        checkpoints: None,
+        pages: None,
+    };
+    disc.sort_by_id();
+    report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;
+    report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();
     report_state.composited = stills.values().filter(|s| s.is_composited()).count();
     report_state.unlowered = lowerer.model.unlowered;
     let report = Report {
         stack: graph.stack.clone(),
         start: graph.start,
-        scenes: scenes.len(),
-        buttons: button_count,
+        scenes: disc.scenes.len(),
+        buttons: disc.scenes.iter().map(|s| s.buttons.len()).sum(),
         max_buttons,
         dropped,
         dead_ends,
         state: Some(report_state),
     };
-    let ids: BTreeSet<SceneId> = scenes.iter().map(|s| s.id).collect();
-    let checkpoints = checkpoints(&[(stack.name.as_str(), ids)], &variables);
-    let pages = pages(&scenes, &variables);
-    let mut disc = Disc {
-        scenes,
-        entry: scene_id(keys[start]),
-        variables,
-        checkpoints,
-        pages,
-    };
-    disc.sort_by_id();
+    let ids: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
+    disc.checkpoints = checkpoints(&[(stack.name.as_str(), ids)], &disc.variables);
+    disc.pages = pages(&disc.scenes, &disc.variables);
     Ok(Lowering {
         disc,
         stills,

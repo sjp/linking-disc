@@ -22,7 +22,9 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_compile::Limits;
 use ld_ir::{Button, SceneId};
 use ld_mohawk::Archive;
-use ld_myst::{BUTTON_ID_STEP, NavGraph, Stack, lower_stack_with_state, start_card};
+use ld_myst::{
+    BUTTON_ID_STEP, NavGraph, Stack, lower_stack_with_state, original_scene, start_card,
+};
 use ld_vm::State;
 
 /// `selen.dat` from the first extract stage output under `work/` that has one.
@@ -195,10 +197,12 @@ fn the_cockpit_s_buttons_reach_every_position() {
     let menus = p
         .program
         .menus()
-        .filter(|(_, m)| m.scene == COCKPIT && m.still.is_some())
+        .filter(|(_, m)| original_scene(m.scene) == COCKPIT && m.still.is_some())
         .count();
     println!("{menus} menus for the cockpit");
     assert_eq!(menus, POSITIONS);
+    // Split, unseen, into four copies by the position.
+    assert_eq!(p.copies_of(COCKPIT).len(), 4);
     p.open_lock();
     p.go(COCKPIT);
     assert_eq!(p.position(), ENTRY);

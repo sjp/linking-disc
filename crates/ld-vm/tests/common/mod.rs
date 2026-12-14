@@ -13,8 +13,8 @@ use ld_compile::remote::{ENTER_CODE, GET_SAVE_CODE};
 use ld_compile::savecode::SaveCodes;
 use ld_compile::show_code::{NEXT, symbol_screen};
 use ld_compile::{AdjacencyOverrides, Allocation, CompiledDisc, Limits, allocate, compile};
-use ld_ir::{Button, ButtonId, Disc, Life, MediaRef, SceneId, VariableId, VideoStandard};
-use ld_myst::BUTTON_ID_STEP;
+use ld_ir::{Button, ButtonId, Disc, Life, MediaRef, Scene, SceneId, VariableId, VideoStandard};
+use ld_myst::{BUTTON_ID_STEP, original_scene};
 use ld_vm::{Key, State, Vm};
 
 /// A lowered stack, compiled, with the keys played so far.
@@ -58,9 +58,27 @@ impl Player {
         self.scene_in(&self.state)
     }
 
-    /// The scene of `state`.
+    /// The scene of `state`, or for a hidden copy of a scene, the scene it is a copy
+    /// of.
     pub fn scene_in(&self, state: &State) -> SceneId {
-        self.program.menu(state.menu).unwrap().scene
+        original_scene(self.program.menu(state.menu).unwrap().scene)
+    }
+
+    /// The scene `scene` and its hidden copies, if it was split.
+    pub fn copies_of(&self, scene: SceneId) -> Vec<&Scene> {
+        self.disc
+            .scenes
+            .iter()
+            .filter(|s| original_scene(s.id) == scene)
+            .collect()
+    }
+
+    /// The stills that `scene` and its hidden copies can show.
+    pub fn stills_of(&self, scene: SceneId) -> BTreeSet<MediaRef> {
+        self.copies_of(scene)
+            .iter()
+            .flat_map(|s| std::iter::once(s.still).chain(s.variants.iter().map(|v| v.still)))
+            .collect()
     }
 
     /// The value of a variable now.

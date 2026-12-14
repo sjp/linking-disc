@@ -403,20 +403,26 @@ fn the_door_opens_only_at_the_entry_and_the_exit() {
 #[test]
 fn the_cockpit_has_a_look_for_each_position() {
     let p = player();
-    let cockpit = p.disc.scene(scene(COCKPIT)).unwrap();
-    let menus = p
-        .program
-        .menus()
-        .filter(|(_, m)| m.scene == scene(COCKPIT) && m.still.is_some())
-        .count();
-    assert_eq!(menus, POSITIONS);
+    // The cockpit is split, unseen, into four copies by the position, each with a
+    // quarter of the looks.
+    let menus = |of: SceneId| {
+        p.program
+            .menus()
+            .filter(|(_, m)| m.scene == of && m.still.is_some())
+            .count()
+    };
+    let copies = p.copies_of(scene(COCKPIT));
+    assert_eq!(copies.len(), 4);
+    assert_eq!(copies.iter().map(|c| menus(c.id)).sum::<usize>(), POSITIONS);
+    assert!(copies.iter().all(|c| menus(c.id) < 98));
     // The forward, back and turning buttons of every position, the most a look shows
     // being a few.
-    assert!(cockpit.buttons.len() > 36);
+    let buttons: usize = copies.iter().map(|c| c.buttons.len()).sum();
+    assert!(buttons > 36);
     let most = p
         .program
         .menus()
-        .filter(|(_, m)| m.scene == scene(COCKPIT))
+        .filter(|(_, m)| copies.iter().any(|c| c.id == m.scene))
         .map(|(_, m)| m.buttons.len())
         .max()
         .unwrap();

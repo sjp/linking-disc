@@ -72,11 +72,16 @@ fn myst_island_lowers_with_its_state() {
     for copy in (41620..41668).chain([41680, 41681]) {
         counted.insert(copy, counted[&4162]);
     }
-    let mut by_card: BTreeMap<u16, usize> = BTreeMap::new();
+    // The stills of each card, over its scenes: those of the cards zoomed into from
+    // several cards, and the hidden copies of a scene split by its state.
+    let mut stills_of: BTreeMap<u16, BTreeSet<ld_ir::MediaRef>> = BTreeMap::new();
     for scene in &lowering.disc.scenes {
         let card = (scene.id.0 & 0xFFFF) as u16;
-        by_card.insert(card, 1 + scene.variants.len());
+        let stills = stills_of.entry(card).or_default();
+        stills.insert(scene.still);
+        stills.extend(scene.variants.iter().map(|v| v.still));
     }
+    let by_card: BTreeMap<u16, usize> = stills_of.iter().map(|(&c, s)| (c, s.len())).collect();
     let (mut total, mut bound) = (0usize, 0u128);
     for (&card, &stills) in &by_card {
         total += stills;
