@@ -136,6 +136,8 @@ const WHEELS: SceneId = SceneId(4006);
 const CLOCK_BUTTON: u32 = 0;
 const MINUTE_WHEEL: u32 = 1;
 const HOUR_WHEEL: u32 = 2;
+/// On a hand's close-up, the button over the face that steps the hand.
+const FACE_BUTTON: u32 = 10;
 const GEARS_OPEN: u32 = 40;
 const MIDDLE_GEAR: u32 = 1114;
 const GEARS_CARD: SceneId = SceneId(4113);
@@ -637,18 +639,23 @@ impl Player {
 
     /// Raises the clock tower's bridge by setting the clock to the engine's time.
     fn raise_bridge(&mut self) {
-        self.walk_to(WHEELS);
         for (wheel, variable, value) in [
             (HOUR_WHEEL, HOUR, BRIDGE_TIME.0),
             (MINUTE_WHEEL, MINUTE, BRIDGE_TIME.1),
         ] {
+            // A wheel steps its hand and shows the hand's close-up, where the button
+            // over the face steps it again.
+            self.walk_to(WHEELS);
+            let mut hotspot = wheel;
             for _ in 0..12 {
                 if self.value(variable) == value {
                     break;
                 }
-                self.use_hotspot(wheel);
+                self.use_hotspot(hotspot);
+                hotspot = FACE_BUTTON;
             }
         }
+        self.walk_to(WHEELS);
         self.use_hotspot(CLOCK_BUTTON);
         assert_eq!(self.value(BRIDGE), 1);
     }

@@ -3,12 +3,19 @@
 //! their weight and levers. In the game the wheels turn while the mouse is held on them
 //! and a lever turns the middle gear once more while it is held; on the disc each wheel
 //! steps the clock once per press, and each lever has a button to pull it and one to
-//! pull and hold it. The answers the engine holds are here as plain facts.
-//! `docs/puzzles.md` (Myst Island: the clock tower) describes the design.
+//! pull and hold it. The tower's face is drawn at twelve o'clock from every card that
+//! shows it, and the time is read on a close-up of each hand, a copy of the shore's
+//! card that draws only that hand's time, which a press of its wheel shows. The
+//! answers the engine holds are here as plain facts. `docs/puzzles.md` (Myst Island:
+//! the clock tower) describes the design.
 
 use std::collections::BTreeSet;
 
+use ld_mohawk::{Action, Opcode};
+
 use crate::actions::{Band, Case, ControlButton, When, Write};
+use crate::handlers::control_handlers;
+use crate::{Hotspot, Stack};
 
 /// The clock's hour (0 for twelve o'clock, then 1 to 11) and its minute in steps of
 /// five minutes (0 to 11), catalogue numbers 1111 and 1112.
@@ -27,6 +34,23 @@ pub(crate) const MINUTE_WHEEL: [u16; 3] = [186, 187, 188];
 pub(crate) const HOUR_WHEEL: [u16; 3] = [189, 187, 188];
 /// The button under the clock.
 pub(crate) const CLOCK_BUTTON: u16 = 116;
+
+/// The shore facing the clock tower, which shows its face, and the card of the wheels
+/// and the button.
+pub(crate) const SHORE: u16 = 4003;
+pub(crate) const WHEELS: u16 = 4006;
+/// The clock's time as the face's image list reads it, var 43: hour times 12 plus the
+/// minute's step.
+pub(crate) const TIME: u16 = 43;
+/// The wheels' picture, var 37.
+const WHEELS_PICTURE: u16 = 37;
+/// The face as the hands' close-ups draw it, catalogue numbers 1196 and 1197: the hour
+/// on the hour, and twelve o'clock and the minute. Not the engine's.
+pub(crate) const HOUR_FACE: u16 = 1196;
+pub(crate) const MINUTE_FACE: u16 = 1197;
+/// The close-ups of the hour hand and the minute hand: copies of the shore's card,
+/// numbered as the card followed by the hand's place.
+pub(crate) const CLOSE_UPS: [u16; 2] = [40030, 40031];
 
 /// The gears, from the top, each in one of three positions; and the weight, 0 at the
 /// top to [`WEIGHT_BOTTOM`] on the floor. Catalogue numbers 1113 to 1116, the card's
@@ -78,17 +102,120 @@ pub(crate) fn not_all(parts: &[(u16, u16, u16)]) -> Vec<When> {
         .collect()
 }
 
-/// A wheel: one press steps the clock's hour or minute, going round from the last to
-/// the first.
-pub(crate) fn wheel_buttons(number: u16) -> Vec<ControlButton> {
+/// A wheel on `card`: one press steps the clock's hour or minute, going round from the
+/// last to the first, and on the wheels' card then shows the hand's close-up.
+pub(crate) fn wheel_buttons(card: u16, number: u16) -> Vec<ControlButton> {
+    let to = (card == WHEELS).then(|| close_up(number)).flatten();
     vec![ControlButton {
         band: Band::WHOLE,
         cases: vec![Case {
             when: Vec::new(),
             writes: vec![Write::Turn(number, 1)],
-            to: None,
+            to,
         }],
     }]
+}
+
+/// The close-up of the hand `number` (the hour or the minute) steps.
+fn close_up(number: u16) -> Option<u16> {
+    match number {
+        HOUR => Some(CLOSE_UPS[0]),
+        MINUTE => Some(CLOSE_UPS[1]),
+        _ => None,
+    }
+}
+
+/// The face's image as the hour's close-up draws it: the hour, the minute hand at
+/// twelve.
+pub(crate) fn hour_face(s: &[u16]) -> u16 {
+    s[0] * CLOCK_VALUES
+}
+
+/// The face's image as the minute's close-up draws it: twelve o'clock and the minute.
+pub(crate) fn minute_face(s: &[u16]) -> u16 {
+    s[0]
+}
+
+/// What a card draws at rest: a hand's close-up the bridge and the wheels' picture,
+/// every other card of Myst Island the face, which so shows twelve o'clock.
+pub(crate) fn at_rest(card: u16) -> Option<Vec<u16>> {
+    if CLOSE_UPS.contains(&card) {
+        Some(vec![BRIDGE, WHEELS_PICTURE])
+    } else {
+        Some(vec![TIME])
+    }
+}
+
+/// An image switch, by its kind; enabled, in a hotspot's flags.
+const IMAGE_SWITCH: u16 = 8;
+const ENABLED: u16 = 2;
+
+/// The control handlers of a hotspot, if it is a control.
+fn handlers_of(hotspot: &Hotspot) -> Option<[u16; 3]> {
+    match &hotspot.action {
+        Ok(Action::Switch { rest, .. }) => control_handlers(rest),
+        _ => None,
+    }
+}
+
+/// Whether every card a hotspot's scripts change to is the wheels' card, and they do
+/// nothing else.
+fn only_to_wheels(hotspot: &Hotspot) -> bool {
+    hotspot.action.as_ref().is_ok_and(|a| {
+        let entries: Vec<_> = a.scripts().iter().flat_map(|s| s.entries.iter()).collect();
+        !entries.is_empty()
+            && entries
+                .iter()
+                .all(|e| e.opcode == Opcode::ChangeCard && e.args.first() == Some(&WHEELS))
+    })
+}
+
+/// `stack` with the close-ups of the clock's hands, if it has the shore and the
+/// wheels: each a copy of the shore's card whose face draws only that hand's time,
+/// the hour on the hour or twelve o'clock and the minute, with a button over the face
+/// that steps the hand as its wheel does; every way out of it shows the wheels' card,
+/// and its other hotspots (the way onto the bridge) are left out. `None` if the stack
+/// has no such cards.
+pub(crate) fn with_close_ups(stack: &Stack) -> Option<Stack> {
+    if stack.name != "myst" {
+        return None;
+    }
+    let shore = stack.cards.get(&SHORE)?;
+    let wheels = stack.cards.get(&WHEELS)?;
+    let next = shore.hotspots.iter().map(Hotspot::index).max().unwrap_or(0) + 1;
+    let mut out = stack.clone();
+    for ((handlers, face), &id) in [(HOUR_WHEEL, HOUR_FACE), (MINUTE_WHEEL, MINUTE_FACE)]
+        .into_iter()
+        .zip(&CLOSE_UPS)
+    {
+        let wheel = wheels
+            .hotspots
+            .iter()
+            .find(|h| handlers_of(h) == Some(handlers))?;
+        let mut card = shore.clone();
+        card.id = id;
+        let mut over = None;
+        for hotspot in &mut card.hotspots {
+            let record = &mut hotspot.record;
+            if record.kind == IMAGE_SWITCH
+                && let Ok(Action::Switch { rest, .. }) = &mut hotspot.action
+                && rest.first() == Some(&TIME)
+            {
+                rest[0] = face;
+                over = Some(record.rect);
+            } else if record.go_to_card().is_some() {
+                record.destination = WHEELS;
+            } else if !only_to_wheels(hotspot) {
+                hotspot.record.flags &= !ENABLED;
+            }
+        }
+        let mut button = wheel.clone();
+        button.record.index = next;
+        button.record.rect = over?;
+        card.hotspots.push(button);
+        out.cards.insert(id, card);
+    }
+    Some(out)
 }
 
 /// The button under the clock: with the bridge down and the clock at the engine's time
@@ -282,7 +409,7 @@ mod tests {
                 assert_eq!(lowered, (!right).then_some(0), "{hour} {minute}");
             }
         }
-        let [wheel] = wheel_buttons(HOUR).try_into().unwrap();
+        let [wheel] = wheel_buttons(WHEELS, HOUR).try_into().unwrap();
         assert_eq!(
             apply(&wheel.cases, &clock(0, 11, 0)).unwrap()[&HOUR],
             0,

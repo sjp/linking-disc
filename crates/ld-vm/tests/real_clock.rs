@@ -1,6 +1,8 @@
 //! The clock tower of Myst Island, from the archive extracted from the real source
-//! disc, lowered with state, compiled and played by `ld-vm`: the wheels set the clock
-//! and the button raises the bridge only at the engine's time; across it, the levers
+//! disc, lowered with state, compiled and played by `ld-vm`: the wheels set the clock,
+//! each showing its hand's close-up, which alone shows the time, the tower's views
+//! showing the face at twelve; the button raises the bridge only at the engine's time;
+//! across it, the levers
 //! open the gears only at the engine's positions, opening the way to the stairs inside
 //! them, and the reset lever puts the gears and the weight back where they start; and
 //! every press of a lever in every state reachable on the gears' card opens them
@@ -57,6 +59,14 @@ const WHEELS: SceneId = SceneId(4006);
 const SWITCH_CARD: SceneId = SceneId(4018);
 const GEARS_CARD: SceneId = SceneId(4113);
 const STAIRS: SceneId = SceneId(4286);
+/// The cards that show the clock tower's face, the shore before it first; and the
+/// hands' close-ups the lowering adds, the hour's and the minute's.
+const VIEWS: [u32; 8] = [4003, 4010, 4014, 4172, 4176, 4193, 4197, 4206];
+const HOUR_CLOSE_UP: SceneId = SceneId(40030);
+const MINUTE_CLOSE_UP: SceneId = SceneId(40031);
+/// On a hand's close-up, the button the lowering adds over the face, after the
+/// shore's own hotspots.
+const FACE_BUTTON: u32 = 10;
 
 /// The wheels' and the button's hotspots, and the gears' levers.
 const BUTTON: u32 = 0;
@@ -109,13 +119,30 @@ impl Player {
         (GEARS.map(|n| self.value(n)), self.value(WEIGHT))
     }
 
+    /// Steps the hand of the wheel `hotspot` once: on its close-up by the button over
+    /// the face, else by the wheel, which shows the close-up.
+    fn press_wheel(&mut self, hotspot: u32) {
+        let close_up = if hotspot == HOUR_WHEEL {
+            HOUR_CLOSE_UP
+        } else {
+            MINUTE_CLOSE_UP
+        };
+        if self.scene() == close_up {
+            self.use_hotspot(FACE_BUTTON);
+        } else {
+            self.walk_to(WHEELS);
+            self.use_hotspot(hotspot);
+        }
+        assert_eq!(self.scene(), close_up);
+    }
+
     /// Steps the wheel of `hotspot` until `number` shows `value`.
     fn set_wheel(&mut self, hotspot: u32, number: u32, value: u16) {
         for _ in 0..12 {
             if self.value(number) == value {
                 return;
             }
-            self.use_hotspot(hotspot);
+            self.press_wheel(hotspot);
         }
         panic!("the wheel never shows {value}");
     }
@@ -123,9 +150,9 @@ impl Player {
     /// Raises the bridge from the wheels: sets the clock to the engine's time and
     /// presses the button.
     fn raise_bridge(&mut self) {
-        self.walk_to(WHEELS);
         self.set_wheel(HOUR_WHEEL, HOUR, ANSWER_TIME.0);
         self.set_wheel(MINUTE_WHEEL, MINUTE, ANSWER_TIME.1);
+        self.walk_to(WHEELS);
         self.use_hotspot(BUTTON);
         assert_eq!(self.value(BRIDGE), 1);
     }
@@ -150,12 +177,14 @@ fn the_clock_raises_the_bridge_and_the_gears_open_the_way_to_the_stairs() {
     assert!(!p.try_use(BUTTON), "nothing to do at twelve o'clock");
     p.raise_bridge();
     // A step off the time and the button lowers it again; back, it raises it.
-    p.use_hotspot(MINUTE_WHEEL);
+    p.press_wheel(MINUTE_WHEEL);
+    p.walk_to(WHEELS);
     p.use_hotspot(BUTTON);
     assert_eq!(p.value(BRIDGE), 0);
     for _ in 0..11 {
-        p.use_hotspot(MINUTE_WHEEL);
+        p.press_wheel(MINUTE_WHEEL);
     }
+    p.walk_to(WHEELS);
     p.use_hotspot(BUTTON);
     assert_eq!(p.value(BRIDGE), 1);
 
@@ -182,6 +211,51 @@ fn the_clock_raises_the_bridge_and_the_gears_open_the_way_to_the_stairs() {
     p.use_hotspot(RESET_LEVER);
     assert_eq!((p.value(GEARS_OPEN), p.gears()), (0, ([0; 3], 0)));
     p.replays();
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn the_face_shows_the_time_only_on_the_hands_close_ups() {
+    let Some(p) = player() else {
+        return;
+    };
+    // The still each scene shows at a time, the rest of the state as it starts.
+    let still = |scene: SceneId, hour: u16, minute: u16| {
+        let scene = p.disc.scene(scene).unwrap();
+        scene.still_in(&|id: VariableId| match id.0 {
+            HOUR => hour,
+            MINUTE => minute,
+            _ => p.disc.variable(id).map_or(0, |v| v.initial),
+        })
+    };
+    let times = || (0..12).flat_map(|h| (0..12).map(move |m| (h, m)));
+    // Every view of the tower shows the face at twelve, whatever the time: the shore
+    // shows only the wheels' picture by it, each wheel's step modulo 3.
+    for view in VIEWS {
+        for (h, m) in times() {
+            assert_eq!(
+                still(SceneId(view), h, m),
+                still(SceneId(view), h % 3, m % 3),
+                "{view} at {h} {m}"
+            );
+        }
+    }
+    // The hour's close-up shows the hour alone, the minute's the minute alone, each
+    // with a still for each of the hand's twelve places.
+    for (close_up, hand) in [(HOUR_CLOSE_UP, 0), (MINUTE_CLOSE_UP, 1)] {
+        let mut stills = BTreeSet::new();
+        for (h, m) in times() {
+            let shown = still(close_up, h, m);
+            let only = if hand == 0 { (h, 0) } else { (0, m) };
+            assert_eq!(
+                shown,
+                still(close_up, only.0, only.1),
+                "{close_up} at {h} {m}"
+            );
+            stills.insert(shown);
+        }
+        assert_eq!(stills.len(), 12, "{close_up}");
+    }
 }
 
 #[test]

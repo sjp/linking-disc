@@ -403,6 +403,8 @@ const MYST: &[Variable] = &[
         256,
         32,
     ),
+    computed(1196, "clock face at the hour", 144, 0),
+    computed(1197, "clock face at the minute", 144, 0),
 ];
 
 /// Channelwood (`channel`).

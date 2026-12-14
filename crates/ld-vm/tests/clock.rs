@@ -1,7 +1,9 @@
 //! The clock tower on a synthetic stack shaped like Myst Island's, lowered with state,
 //! compiled and played by `ld-vm` key by key, each sequence then replayed as a script
-//! from first play: the wheels step the clock's hour and minute, and the button under
-//! the clock raises the bridge only at the engine's time and lowers it at any other;
+//! from first play: the wheels step the clock's hour and minute, each then showing its
+//! hand's close-up, where the face shows that hand alone and a button steps it again,
+//! while the shore shows the face at twelve; the button under the clock raises the
+//! bridge only at the engine's time and lowers it at any other;
 //! the gears' levers turn the gears, pulled or pulled and held, and the gears open only
 //! at the engine's positions, opening the way to the stairs; the weight stops the levers
 //! once it is down; and the reset lever puts everything back where it starts.
@@ -57,13 +59,16 @@ const ANSWER_GEARS: [u16; 3] = [2, 2, 1];
 const WEIGHT_BOTTOM: u16 = 9;
 
 /// The cards, numbered as on Myst Island: the shore before the clock, the wheels, the
-/// bridge, the gears, the door to the stairs inside the gears and the stairs.
+/// bridge, the gears, the door to the stairs inside the gears and the stairs. And the
+/// hands' close-ups the lowering adds, the hour's and the minute's.
 const SHORE: u16 = 4003;
 const WHEELS: u16 = 4006;
 const BRIDGE_CARD: u16 = 4009;
 const GEARS: u16 = 4113;
 const DOOR: u16 = 4292;
 const STAIRS: u16 = 4286;
+const HOUR_CLOSE_UP: u16 = 40030;
+const MINUTE_CLOSE_UP: u16 = 40031;
 
 /// The hotspots: the clock's button and wheels, and the gears' levers.
 const BUTTON_HOTSPOT: u32 = 0;
@@ -72,6 +77,11 @@ const HOUR_HOTSPOT: u32 = 2;
 const RESET_HOTSPOT: u32 = 1;
 const RIGHT_HOTSPOT: u32 = 2;
 const LEFT_HOTSPOT: u32 = 3;
+/// On a hand's close-up: the way to the wheels, the way to the door made one to the
+/// wheels, and the button the lowering adds over the face, which steps the hand.
+const TO_WHEELS: u32 = 2;
+const OUT: u32 = 3;
+const FACE_BUTTON: u32 = 4;
 
 /// The images of the clock's face, one per time, and of the wheels, one per picture.
 const FACE_IMAGES: u16 = 1000;
@@ -304,6 +314,23 @@ impl Player {
         (self.gears_in(&self.state), self.value(WEIGHT))
     }
 
+    /// Steps the hand of the wheel `hotspot` once: on its close-up by the button over
+    /// the face, else by the wheel, which shows the close-up.
+    fn press_wheel(&mut self, hotspot: u32) {
+        let close_up = scene(if hotspot == HOUR_HOTSPOT {
+            HOUR_CLOSE_UP
+        } else {
+            MINUTE_CLOSE_UP
+        });
+        if self.scene() == close_up {
+            self.use_hotspot(FACE_BUTTON);
+        } else {
+            self.walk_to(scene(WHEELS));
+            self.use_hotspot(hotspot);
+        }
+        assert_eq!(self.scene(), close_up);
+    }
+
     /// Steps the wheel of `hotspot` until the clock shows `value` on it.
     fn set_wheel(&mut self, hotspot: u32, value: u16) {
         let number = if hotspot == HOUR_HOTSPOT {
@@ -315,7 +342,7 @@ impl Player {
             if self.value(number) == value {
                 return;
             }
-            self.use_hotspot(hotspot);
+            self.press_wheel(hotspot);
         }
         panic!("the wheel never shows {value}");
     }
@@ -344,9 +371,9 @@ impl Player {
     /// Raises the bridge from the wheels: sets the clock to the engine's time and
     /// presses the button.
     fn raise_bridge(&mut self) {
-        self.walk_to(scene(WHEELS));
         self.set_wheel(HOUR_HOTSPOT, ANSWER_TIME.0);
         self.set_wheel(MINUTE_HOTSPOT, ANSWER_TIME.1);
+        self.walk_to(scene(WHEELS));
         self.use_hotspot(BUTTON_HOTSPOT);
         assert_eq!(self.value(BRIDGE), 1);
     }
@@ -356,22 +383,39 @@ impl Player {
 fn the_wheels_step_the_clock_and_the_button_raises_the_bridge_at_the_engine_s_time() {
     let (mut p, stills) = player();
     assert_eq!(p.time(), (0, 0));
-    assert_ne!(p.face(&stills), Some(2 * 12 + 8));
+    // The shore shows the face at twelve, whatever the time.
+    assert_eq!(p.face(&stills), Some(0));
     p.walk_to(scene(WHEELS));
     // At any other time, with the bridge down, the button does nothing.
     assert!(!p.try_use(BUTTON_HOTSPOT));
+    // A wheel steps its hand and shows the hand's close-up, where the face shows the
+    // hour on the hour, and the button over the face steps it again.
     p.use_hotspot(HOUR_HOTSPOT);
+    assert_eq!((p.scene(), p.time()), (scene(HOUR_CLOSE_UP), (1, 0)));
+    assert_eq!(p.face(&stills), Some(12));
+    p.use_hotspot(FACE_BUTTON);
+    assert_eq!((p.time(), p.face(&stills)), ((2, 0), Some(24)));
+    // No way onto the bridge from a close-up; every way out leads to the wheels.
+    assert!(!p.try_use(1));
+    p.use_hotspot(OUT);
+    assert_eq!(p.scene(), scene(WHEELS));
+    // The minute's close-up shows twelve o'clock and the minute.
     p.use_hotspot(MINUTE_HOTSPOT);
-    assert_eq!(p.time(), (1, 1));
+    assert_eq!((p.scene(), p.time()), (scene(MINUTE_CLOSE_UP), (2, 1)));
+    assert_eq!(p.face(&stills), Some(1));
+    p.use_hotspot(TO_WHEELS);
+    assert_eq!(p.scene(), scene(WHEELS));
     assert!(!p.try_use(BUTTON_HOTSPOT));
     // Each wheel goes round.
     p.set_wheel(HOUR_HOTSPOT, 11);
-    p.use_hotspot(HOUR_HOTSPOT);
+    p.press_wheel(HOUR_HOTSPOT);
     assert_eq!(p.time(), (0, 1));
+    assert_eq!(p.face(&stills), Some(0));
     p.set_wheel(HOUR_HOTSPOT, ANSWER_TIME.0);
     p.set_wheel(MINUTE_HOTSPOT, ANSWER_TIME.1);
+    assert_eq!(p.face(&stills), Some(ANSWER_TIME.1));
     p.walk_to(scene(SHORE));
-    assert_eq!(p.face(&stills), Some(2 * 12 + 8));
+    assert_eq!(p.face(&stills), Some(0));
     assert!(!p.try_use(1), "no way onto the bridge yet");
     p.walk_to(scene(WHEELS));
     p.use_hotspot(BUTTON_HOTSPOT);
@@ -380,9 +424,15 @@ fn the_wheels_step_the_clock_and_the_button_raises_the_bridge_at_the_engine_s_ti
     // any other.
     assert!(!p.try_use(BUTTON_HOTSPOT));
     p.use_hotspot(MINUTE_HOTSPOT);
+    p.use_hotspot(OUT);
     p.use_hotspot(BUTTON_HOTSPOT);
     assert_eq!(p.value(BRIDGE), 0);
     p.raise_bridge();
+    // The shore draws one look for the face; each close-up one for each of its hand's
+    // twelve places.
+    let looks = |id: u16| p.disc.scene(scene(id)).unwrap().variants.len() + 1;
+    assert_eq!(looks(SHORE), 1);
+    assert_eq!((looks(HOUR_CLOSE_UP), looks(MINUTE_CLOSE_UP)), (12, 12));
     p.walk_to(scene(BRIDGE_CARD));
     p.replays();
 }

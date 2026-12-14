@@ -466,9 +466,10 @@ pub(crate) fn control_buttons(
         // by five, and to the first or the last.
         ("myst", LEFT_PAGE) => Some(combination_back()),
         ("myst", RIGHT_PAGE) => Some(combination_forward()),
-        // The clock's wheels: a step of the hour or the minute.
-        ("myst", HOUR_WHEEL) => Some(wheel_buttons(HOUR)),
-        ("myst", MINUTE_WHEEL) => Some(wheel_buttons(MINUTE)),
+        // The clock's wheels: a step of the hour or the minute, and the hand's close-up
+        // from the wheels' card.
+        ("myst", HOUR_WHEEL) => Some(wheel_buttons(card, HOUR)),
+        ("myst", MINUTE_WHEEL) => Some(wheel_buttons(card, MINUTE)),
         // The clock tower's gear levers: pull, and pull and hold; and the reset lever.
         ("myst", LEFT_LEVER) => Some(lever_buttons(TOP_GEAR)),
         ("myst", RIGHT_LEVER) => Some(lever_buttons(BOTTOM_GEAR)),

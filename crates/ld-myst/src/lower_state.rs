@@ -21,6 +21,7 @@ use crate::actions::{
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
+use crate::clock;
 use crate::code_lock;
 use crate::copies;
 use crate::drawers;
@@ -145,6 +146,7 @@ type BookCard = (u16, (i32, i32));
 fn at_rest(stack: &str, card: u16) -> Vec<Option<Vec<u16>>> {
     match stack {
         "myst" => vec![
+            clock::at_rest(card),
             safe::at_rest(card),
             generator::at_rest(card),
             rocket::at_rest(card),
@@ -1962,6 +1964,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     ages: &[&str],
 ) -> Result<Lowering, Error> {
     let original = stack;
+    let with_hands = clock::with_close_ups(stack);
+    let stack = with_hands.as_ref().unwrap_or(stack);
     let with_close_ups = safe::with_close_ups(stack);
     let stack = with_close_ups.as_ref().unwrap_or(stack);
     let with_wheels = code_lock::with_close_ups(stack);

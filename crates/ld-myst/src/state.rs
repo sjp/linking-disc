@@ -10,6 +10,7 @@ use crate::age_pages::{self, Cover};
 use crate::atrus;
 use crate::catalogue::GLOBAL;
 use crate::checkpoints::ARRIVAL_CARDS;
+use crate::clock;
 use crate::courtyard::{self, OPEN as COURTYARD_BOXES};
 use crate::elevator::{self, ROTATION};
 use crate::fireplace;
@@ -154,8 +155,11 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         }),
         // The clock tower's control wheels: the hour and the minute step, each modulo 3.
         ("myst", 37) => table(&[1111, 1112], |s| 3 * (s[1] % 3) + s[0] % 3),
-        // The clock tower's time: hour and five-minute step.
+        // The clock tower's time: hour and five-minute step; and the face as each
+        // hand's close-up draws it.
         ("myst", 43) => table(&[1111, 1112], |s| s[0] * 12 + s[1]),
+        ("myst", clock::HOUR_FACE) => table(&[clock::HOUR], clock::hour_face),
+        ("myst", clock::MINUTE_FACE) => table(&[clock::MINUTE], clock::minute_face),
         // The dock switch against the ship: on with the ship sunk, off with it afloat.
         ("myst", 48) => table(&[4, 10], |s| match (s[0] != 0, s[1] != 0) {
             (true, false) => 1,
