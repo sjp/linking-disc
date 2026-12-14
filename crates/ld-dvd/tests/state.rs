@@ -13,14 +13,14 @@ use std::path::Path;
 use common::{encode_stills, picture, scratch, three_scene_program, three_scenes, tool};
 use ld_cache::Cache;
 use ld_compile::lower::lower;
-use ld_compile::nav::{Link, NavCommand};
+use ld_compile::nav::{Instruction, Link, NavCommand};
 use ld_compile::remote::{pause_screen, title_screen};
 use ld_compile::{
     AdjacencyOverrides, Authoring, Command, CompiledDisc, Limits, MenuRef, Operand, Set, SetOp,
     Test, compile,
 };
 use ld_dvd::ifo::{VideoTsLayout, read};
-use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
+use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend, menu_number};
 use ld_ir::{Comparison, Disc, MediaRef, VideoStandard};
 use ld_testkit::state::stateful_disc;
 use ld_udf::{GenisoimageWriter, ImageWriter};
@@ -114,6 +114,13 @@ fn dvdauthor_accepts_every_kind_of_command_and_writes_what_the_compiler_lowers()
         pre.push(when(1, compare, 300 + n, 1));
         pre.push(Command::JumpMenu(home));
     }
+    // A jump to another titleset under a test: a set-and-link to the way out, which
+    // has no room for the test.
+    let away = MenuRef {
+        titleset: 2,
+        menu: 1,
+    };
+    pre.extend([when(5, Comparison::Eq, 9, 1), Command::JumpMenu(away)]);
     pre.extend([
         when(7, Comparison::Lt, 3, 4),
         when(8, Comparison::Ge, 40_000, 1),
@@ -154,7 +161,25 @@ fn dvdauthor_accepts_every_kind_of_command_and_writes_what_the_compiler_lowers()
         ))
         .into(),
     ];
-    expected.extend(lower(&pre, 2, &mut link));
+    // The way out of titleset 1 follows its two menus.
+    let number = menu_number(&program, away).unwrap();
+    expected.extend(lower(&pre, 2, &mut |to| {
+        if to.titleset == 1 {
+            return link(to);
+        }
+        assert_eq!(to, away);
+        vec![
+            Instruction::SetLink {
+                set: Set {
+                    gprm: 1,
+                    op: SetOp::Mov,
+                    operand: Operand::Constant(number),
+                },
+                link: Link::Pgc(3),
+            }
+            .into(),
+        ]
+    }));
     assert_eq!(pgc.pre, expected);
     let counts: BTreeMap<MenuRef, usize> = program.command_counts(Authoring::Dvdauthor).collect();
     for (t, titleset) in ifos.titlesets.iter().enumerate() {

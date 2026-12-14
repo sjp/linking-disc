@@ -469,7 +469,6 @@ pub fn provisional_commands(menu: &Menu, limits: &Limits) -> usize {
             titleset: LOCAL,
             menu: 0,
         },
-        0,
         limits.authoring,
     )
 }

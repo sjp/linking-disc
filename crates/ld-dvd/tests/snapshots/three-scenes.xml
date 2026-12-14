@@ -1,10 +1,13 @@
-<dvdauthor jumppad="yes">
+<dvdauthor>
   <vmgm>
-    <fpc>jump titleset 1 menu 2;</fpc>
+    <fpc>g1 = 2; jump titleset 1 menu entry ptt;</fpc>
     <menus>
       <video format="pal" aspect="4:3" />
       <pgc entry="title">
-        <pre>jump titleset 1 menu 2;</pre>
+        <pre>g1 = 2; jump titleset 1 menu entry ptt;</pre>
+      </pgc>
+      <pgc>
+        <pre>if (g1 le 2) { jump titleset 1 menu entry ptt; } jump titleset 2 menu entry ptt;</pre>
       </pgc>
     </menus>
   </vmgm>
@@ -14,17 +17,23 @@
       <pgc>
         <pre>button = 2048;</pre>
         <vob file="vob/ts01-menu001.mpg" pause="inf" />
-        <button name="1">jump titleset 2 menu 1;</button>
+        <button name="1">g1 = 3; jump menu 3;</button>
         <button name="2">jump menu 2;</button>
         <button name="3">jump menu 2;</button>
       </pgc>
       <pgc>
         <pre>button = 1024;</pre>
         <vob file="vob/ts01-menu002.mpg" pause="inf" />
-        <button name="1">jump titleset 2 menu 1;</button>
+        <button name="1">g1 = 3; jump menu 3;</button>
+      </pgc>
+      <pgc>
+        <pre>jump vmgm menu 2;</pre>
       </pgc>
       <pgc entry="root">
         <pre>jump menu 2;</pre>
+      </pgc>
+      <pgc entry="ptt">
+        <pre>if (g1 eq 1) { jump menu 1; } jump menu 2;</pre>
       </pgc>
     </menus>
     <titles>
@@ -41,11 +50,17 @@
       <pgc>
         <pre>button = 1024;</pre>
         <vob file="vob/ts02-menu001.mpg" pause="inf" />
-        <button name="1">jump titleset 1 menu 1;</button>
-        <button name="2">jump titleset 1 menu 2;</button>
+        <button name="1">g1 = 1; jump menu 2;</button>
+        <button name="2">g1 = 2; jump menu 2;</button>
+      </pgc>
+      <pgc>
+        <pre>jump vmgm menu 2;</pre>
       </pgc>
       <pgc entry="root">
-        <pre>jump titleset 1 menu 2;</pre>
+        <pre>g1 = 2; jump menu 2;</pre>
+      </pgc>
+      <pgc entry="ptt">
+        <pre>jump menu 1;</pre>
       </pgc>
     </menus>
     <titles>

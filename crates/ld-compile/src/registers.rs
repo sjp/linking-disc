@@ -809,9 +809,9 @@ mod tests {
     #[test]
     fn the_program_and_the_backend_keep_their_registers() {
         let a = allocate(&disc(1, Vec::new()), &Limits::DVDAUTHOR).unwrap();
-        assert_eq!(a.game, Gprms::range(4, 12));
-        assert_eq!(a.reserved, Gprms::range(13, 15));
-        assert_eq!(a.bits_available(), 144);
+        assert_eq!(a.game, Gprms::range(4, 13));
+        assert_eq!(a.reserved, Gprms::range(14, 15));
+        assert_eq!(a.bits_available(), 160);
         let a = allocate(&disc(1, Vec::new()), &Limits::NATIVE).unwrap();
         assert_eq!(a.game, Gprms::range(4, 15));
         assert_eq!(a.bits_available(), 192);
@@ -901,17 +901,17 @@ mod tests {
     fn too_many_bits_is_an_error() {
         let d = disc(
             1,
-            (0..11).map(|i| variable(i, 40_000, Life::Game)).collect(),
+            (0..12).map(|i| variable(i, 40_000, Life::Game)).collect(),
         );
         let err = allocate(&d, &Limits::DVDAUTHOR).unwrap_err();
         assert!(
             matches!(
                 err,
                 CompileError::TooManyStateBits {
-                    variable: VariableId(9),
+                    variable: VariableId(10),
                     width: 16,
-                    gprms: 9,
-                    bits_used: 144,
+                    gprms: 10,
+                    bits_used: 160,
                 }
             ),
             "{err}"

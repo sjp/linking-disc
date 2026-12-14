@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use ld_cache::fs::sorted_dir_entries;
 use ld_compile::savecode::SaveCodes;
-use ld_compile::{AdjacencyOverrides, Authoring, Command, Limits, compile};
+use ld_compile::{AdjacencyOverrides, Command, Limits, compile};
 use ld_ir::{SceneId, VideoStandard};
 use ld_mohawk::Archive;
 use ld_myst::{NavGraph, Stack, lower_stack_with_state, start_card};
@@ -75,10 +75,8 @@ fn myst_island_dispatcher_command_counts() {
         let total: usize = chains.values().flatten().sum();
         // One central dispatcher in the pause menu's titleset: one instruction per scene
         // there, and per scene elsewhere a jump to another titleset under a test.
-        let across = match limits.authoring {
-            Authoring::Native => 2,
-            Authoring::Dvdauthor => 4,
-        };
+        // Both backends make that jump in one set-and-link, skipped by a `goto`.
+        let across = 2;
         let scenes_in = |t: u32| {
             program
                 .menus()

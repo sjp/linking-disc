@@ -411,23 +411,25 @@ fn check_vob(vob: &NativeVob, name: impl Fn() -> String) -> Result<(), NativeErr
     }
 }
 
-struct Lowering<'a> {
+/// The jumps between domains of a compiled disc, which both backends make through the
+/// same dispatchers on `g1`.
+pub(crate) struct Lowering<'a> {
     program: &'a CompiledDisc,
     /// The number of the first menu of each titleset, by titleset counted from 1, and
     /// after the last, one more than the number of the last menu.
     first: Vec<u32>,
     /// The menus of each titleset that a jump from another domain leads to.
-    targets: BTreeMap<u32, BTreeSet<u32>>,
+    pub(crate) targets: BTreeMap<u32, BTreeSet<u32>>,
     /// The titlesets that jump to another titleset's menus, each with the titlesets it
     /// jumps to.
-    ways_out: BTreeMap<u32, BTreeSet<u32>>,
+    pub(crate) ways_out: BTreeMap<u32, BTreeSet<u32>>,
     /// The first chain of the video manager's dispatcher.
-    manager_dispatcher: u16,
+    pub(crate) manager_dispatcher: u16,
 }
 
 impl<'a> Lowering<'a> {
     /// Finds the jumps between domains of `program`, which has at most 65,535 menus.
-    fn new(program: &'a CompiledDisc) -> Result<Self, NativeError> {
+    pub(crate) fn new(program: &'a CompiledDisc) -> Result<Self, NativeError> {
         let mut first = vec![0, 1];
         for titleset in &program.titlesets {
             let last = *first.last().expect("never empty");
@@ -479,13 +481,13 @@ impl<'a> Lowering<'a> {
     }
 
     /// The number `g1` holds for the menu `at`, which exists.
-    fn number(&self, at: MenuRef) -> u16 {
+    pub(crate) fn number(&self, at: MenuRef) -> u16 {
         let number = self.first[at.titleset as usize] + at.menu - 1;
         u16::try_from(number).expect("at most 65,535 menus")
     }
 
     /// The number of the last menu of titleset `t`, which has menus.
-    fn last(&self, t: u32) -> u16 {
+    pub(crate) fn last(&self, t: u32) -> u16 {
         let number = self.first[t as usize + 1] - 1;
         u16::try_from(number).expect("at most 65,535 menus")
     }

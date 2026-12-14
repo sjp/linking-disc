@@ -219,16 +219,15 @@ impl CompiledDisc {
         &self,
         authoring: Authoring,
     ) -> impl Iterator<Item = (MenuRef, usize)> + '_ {
-        self.menus().map(move |(at, menu)| {
-            let menus = self.titlesets[at.titleset as usize - 1].menus.len();
-            (at, menu_commands(menu, at, menus, authoring))
-        })
+        self.menus()
+            .map(move |(at, menu)| (at, menu_commands(menu, at, authoring)))
     }
 
     /// The number of navigation commands of the first-play program chain once
-    /// authored by `authoring`.
+    /// authored by `authoring`: both backends lay it out alike.
     pub fn first_play_commands(&self, authoring: Authoring) -> usize {
-        instructions(&self.first_play, None, authoring)
+        let _ = authoring;
+        instructions(&self.first_play, None)
     }
 
     /// The program as pretty-printed JSON with object keys in sorted order and a
@@ -701,14 +700,13 @@ pub fn compile_keeping(
         }
         let mut spilled = false;
         for (s, &(titleset, first)) in scenes.iter_mut().zip(&places) {
-            let count = titlesets[titleset as usize - 1].menus.len();
             for (i, local) in (0..s.menus.len()).zip(first..) {
                 let at = MenuRef {
                     titleset,
                     menu: local,
                 };
                 let menu = &titlesets[titleset as usize - 1].menus[local as usize - 1];
-                let commands = menu_commands(menu, at, count, limits.authoring);
+                let commands = menu_commands(menu, at, limits.authoring);
                 if commands <= limits.commands_per_pgc {
                     continue;
                 }
@@ -716,12 +714,7 @@ pub fn compile_keeping(
                 let longest = menu
                     .buttons
                     .iter()
-                    .map(|b| {
-                        (
-                            instructions(&b.commands(), here, limits.authoring),
-                            b.number,
-                        )
-                    })
+                    .map(|b| (instructions(&b.commands(), here), b.number))
                     .filter(|&(n, _)| n > 1)
                     .max_by_key(|&(n, number)| (n, std::cmp::Reverse(number)));
                 let Some((_, number)) = longest else {
@@ -753,11 +746,7 @@ pub fn compile_keeping(
         }
     }
     first_play.push(Command::JumpMenu(entry));
-    check_commands(
-        Pgc::FirstPlay,
-        instructions(&first_play, None, limits.authoring),
-        limits,
-    )?;
+    check_commands(Pgc::FirstPlay, instructions(&first_play, None), limits)?;
     let gprms_used = match &allocation {
         None => Vec::new(),
         Some(a) => ProgramRegister::all()

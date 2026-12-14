@@ -116,11 +116,16 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
             "{standard}"
         );
 
-        // The video manager: two titlesets and one menu, the title menu.
+        // The video manager: two titlesets and two menus, the title menu and the
+        // dispatcher.
         let vmg = &files["VIDEO_TS.IFO"];
         assert_eq!(&vmg[..12], b"DVDVIDEO-VMG");
         assert_eq!(be16(vmg, 0x3e), 2, "{standard}: titlesets");
-        assert_eq!(menu_pgcs(vmg, be32(vmg, 0xc8)), [(true, 2)], "{standard}");
+        assert_eq!(
+            menu_pgcs(vmg, be32(vmg, 0xc8)),
+            [(true, 2), (false, 0)],
+            "{standard}"
+        );
 
         // The native writer, given what its reader finds in dvdauthor's IFOs, writes
         // the titlesets' IFOs byte for byte. In the video manager's, dvdauthor declares
@@ -144,19 +149,16 @@ fn three_scenes_author_to_a_video_ts_that_lsdvd_reads_and_that_builds_the_same_t
             );
         }
 
-        // Each titleset: its scene menus, then the root menu.
+        // Each titleset: its scene menus, then its way out to the video manager's
+        // dispatcher, the root menu (type 3) and its own dispatcher, the chapter
+        // menu (type 7). Both titlesets jump to the other.
         for (titleset, buttons) in [("01", vec![3, 1]), ("02", vec![2])] {
             let vts = &files[&format!("VTS_{titleset}_0.IFO")];
             assert_eq!(&vts[..12], b"DVDVIDEO-VTS");
-            // dvdauthor also makes the first menu the chapter menu's entry (type 7),
-            // which only a key pressed during a title would show.
             let pgcs = menu_pgcs(vts, be32(vts, 0xd0));
-            assert_eq!(
-                pgcs.len(),
-                buttons.len() + 1,
-                "{standard}: menus of titleset {titleset}: {pgcs:?}"
-            );
-            assert_eq!(pgcs.last(), Some(&(true, 3)), "{standard}: root last");
+            let mut expected = vec![(false, 0); buttons.len() + 1];
+            expected.extend([(true, 3), (true, 7)]);
+            assert_eq!(pgcs, expected, "{standard}: menus of titleset {titleset}");
             let nav = nav_buttons(&files[&format!("VTS_{titleset}_0.VOB")]);
             assert_eq!(
                 nav.iter().map(Vec::len).collect::<Vec<_>>(),

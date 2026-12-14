@@ -539,8 +539,9 @@ fn shortest_paths_match_the_snapshots() {
 
 #[test]
 fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
-    // 5,000 scenes in a ring, each also with a button far round it.
-    let scenes = 5000;
+    // 10,000 scenes in a ring, each also with a button far round it: more than the
+    // 9,702 that 99 titlesets of 98 hold.
+    let scenes = 10_000;
     let disc = Disc {
         variables: Vec::new(),
         scenes: (1..=scenes)
@@ -572,8 +573,8 @@ fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
     };
     assert!(compile_with(&Limits::DVDAUTHOR).is_err());
     let program = compile_with(&Limits::NATIVE).unwrap();
-    assert_eq!(program.titlesets.len(), 5);
+    assert_eq!(program.titlesets.len(), 10);
     let report = check(&program, &Options::default());
     assert!(report.passed(), "{:?}", report.findings);
-    assert_eq!(report.paths.len(), 5000);
+    assert_eq!(report.paths.len(), 10_000);
 }

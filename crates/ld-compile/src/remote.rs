@@ -218,7 +218,7 @@ fn pack(
         menu: first.menu + u32::try_from(n).expect("few chains"),
     };
     let cost =
-        |n: usize, pre: &[Command]| menu_commands(&chain(pre.to_vec()), at(n), 0, limits.authoring);
+        |n: usize, pre: &[Command]| menu_commands(&chain(pre.to_vec()), at(n), limits.authoring);
     let mut current: Vec<Command> = Vec::new();
     let count = items.len();
     for (i, item) in items.into_iter().enumerate() {
