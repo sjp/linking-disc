@@ -76,10 +76,10 @@ const RAW_FILE: &str = "still.yuv";
 pub const SCALE_FILTER: FilterType = FilterType::CatmullRom;
 
 /// [`SCALE_FILTER`]'s name in cache keys.
-const SCALE_FILTER_NAME: &str = "catmull-rom";
+pub(crate) const SCALE_FILTER_NAME: &str = "catmull-rom";
 
 /// The colour conversion's name in cache keys: see [`Yuv420`].
-const CONVERSION_NAME: &str = "bt601-limited-420-box";
+pub(crate) const CONVERSION_NAME: &str = "bt601-limited-420-box";
 
 /// The MPEG-2 quantiser scale (`-q:v`) every still is encoded at: 1 is the finest, 31
 /// the coarsest. 2 keeps card stills free of visible artefacts at about 50–70 KB each.
@@ -150,7 +150,7 @@ pub fn encoder_args(standard: VideoStandard) -> Vec<String> {
 }
 
 /// The hash of a picture's size and pixels.
-fn pixels_digest(image: &RgbImage) -> Digest {
+pub(crate) fn pixels_digest(image: &RgbImage) -> Digest {
     let (width, height) = image.dimensions();
     let mut bytes = Vec::with_capacity(8 + image.as_raw().len());
     bytes.extend(width.to_be_bytes());
@@ -217,7 +217,7 @@ fn encoded(path: PathBuf, key: Digest) -> Result<EncodedStill> {
 const SEQUENCE_END_CODE: [u8; 4] = [0, 0, 1, 0xB7];
 
 /// Appends [`SEQUENCE_END_CODE`] to the stream at `path` unless it already ends with it.
-fn end_sequence(path: &Path) -> Result<()> {
+pub(crate) fn end_sequence(path: &Path) -> Result<()> {
     let io = |source| Error::Io {
         path: path.to_owned(),
         source,
@@ -230,7 +230,7 @@ fn end_sequence(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn file_size(path: &Path) -> Result<u64> {
+pub(crate) fn file_size(path: &Path) -> Result<u64> {
     fs::metadata(path)
         .map(|m| m.len())
         .map_err(|source| Error::Io {
@@ -241,7 +241,7 @@ fn file_size(path: &Path) -> Result<u64> {
 
 /// `file:` followed by `path`, so that a path that looks like a URL or an option is
 /// not read as one.
-fn file_url(path: &Path) -> std::ffi::OsString {
+pub(crate) fn file_url(path: &Path) -> std::ffi::OsString {
     let mut url = std::ffi::OsString::from("file:");
     url.push(path.as_os_str());
     url

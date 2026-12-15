@@ -4,7 +4,9 @@
 //! per-stream codec, picture size, frame rate and audio format) by running `ffprobe`,
 //! and [`MovieInfo::to_json`], which writes that description as deterministic JSON.
 //! [`decode_frames`] decodes a movie's pictures with `ffmpeg`, and
-//! [`locate`] finds where a picture sits on a card's still.
+//! [`locate`] finds where a picture sits on a card's still. [`encode_clip`] makes a
+//! movie, composited over the look of the card it plays on and brought to the frame
+//! rate of a standard by repeating and dropping pictures, an MPEG-2 clip.
 //!
 //! [`FrameGeometry`] maps source pictures and rectangles into the output frame of a
 //! video standard, the same way for stills and for buttons.
@@ -26,6 +28,7 @@
 //! lines, such as the pages the player has. All use the one bundled font, Terminus Bold
 //! (SIL Open Font License 1.1, `fonts/OFL.TXT`).
 
+mod clip;
 mod composite;
 mod error;
 mod font;
@@ -41,6 +44,11 @@ mod spu;
 mod still;
 mod yuv;
 
+pub use clip::{
+    Backdrop, CLIP_FILE, Clip, EncodedClip, FrameTimes, MOVIE_MAX_BITRATE, MOVIE_QUANTISER,
+    STAGE as CLIP_STAGE, clip_encoder_args, clip_frame, clip_run, encode_clip, frame_plan,
+    frame_times,
+};
 pub use composite::{Layer, Line, composite, draw_lines};
 pub use error::{Error, ParseError, Result};
 pub use frames::decode_frames;

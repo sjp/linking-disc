@@ -11,8 +11,8 @@ use ld_cache::ExternalTool;
 use crate::{Error, Result};
 
 /// Decodes the movie at `path`, whose pictures are `width` by `height`, with the pinned
-/// `ffmpeg` and hands each picture, as RGB, to `each` in order. Returns the number of
-/// pictures.
+/// `ffmpeg` and hands each picture, as RGB, to `each` in order, each as it was coded:
+/// none is repeated or dropped to make a constant rate. Returns the number of pictures.
 pub fn decode_frames(
     ffmpeg: &ExternalTool,
     path: &Path,
@@ -41,7 +41,8 @@ pub fn decode_frames(
             "-i",
         ])
         .arg(input)
-        .args(["-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

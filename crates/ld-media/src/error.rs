@@ -65,6 +65,17 @@ pub enum Error {
         limit: u64,
     },
 
+    /// A movie decoded to a different number of pictures than `ffprobe` timed.
+    #[error("{path}: {decoded} pictures decoded but {timed} timed")]
+    FrameCount {
+        /// The movie.
+        path: PathBuf,
+        /// How many pictures `ffmpeg` decoded.
+        decoded: usize,
+        /// How many pictures `ffprobe` gave timestamps for.
+        timed: usize,
+    },
+
     /// ffmpeg's silence is not one AC-3 frame of the expected size.
     #[error(
         "{path}: {bytes} bytes, not one AC-3 frame of {} bytes",
