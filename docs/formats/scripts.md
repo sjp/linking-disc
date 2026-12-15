@@ -70,6 +70,35 @@ script or a script with a movie; branches are never switches themselves. Switche
 `0xFFFF` (*guess*: no variable) have no branch (490) or one (80). No opcode holds a nested script:
 the arguments of every entry are plain words.
 
+### A movie's seven words
+
+104 movie records (62 hotspots of kind 6 and 42 branches) name 102 movies. Their seven
+words, from matching each movie's first and last pictures against its card's pictures
+(`linking-disc debug movie-positions`, [media.md](../media.md#movie-positions)):
+
+| Word | Values | Meaning | Confidence |
+|---|---|---|---|
+| 0 | 0 to 444; 10,216 to 10,312 | The movie's left edge in the card picture's pixels, signed. Values of 10,000 and more are the left edge plus 10,000 | observed |
+| 1 | 0 to 309; 65,535; 10,036 to 10,070 | The movie's top edge, signed (65,535 is −1), less one: the movie's first line covers the picture's line *word* + 1. Plus 10,000 as for word 0 | observed |
+| 2 | 0 or 1 | 1 on 77 records: the loops that play by themselves, the brothers' messages and Atrus; 0 on the rides and doors | guess: the movie loops |
+| 3 | always 1 | | unknown |
+| 4 | 0 or 1 | 1 on the 13 rides, doors and the key that the script waits for | guess: the script waits for the movie |
+| 5 | 0 or 1 | 1 on 66, among them every windmill, pipe and book panel loop | guess: the movie starts when the card is shown |
+| 6 | 0; 1 (Atrus at his desk, three records); 125 (`templalt`) | | unknown |
+
+Of the 102 movies, the pictures put 83 exactly where words 0 and 1 say, with the top
+one line lower than word 1, and 9 more at word 1 itself, not a line lower (four of the
+windmills, `v44ewmil`, `holoon` and the three of the key in Stoneship's chest); 5 lie
+within two pixels of it (`wmill20n`, `ph1nup`, `ph1nupax`, `hcgears` one to the left,
+Stoneship's `mystlib` a line lower still). The other 5 do not settle it: the two
+endings' movies (`alose`, `slose`) are black where they play, the Stoneship book panel
+(`flystone`) and the opening book's panel (`intro2`) show what the card's pictures do
+not, and the Mechanical simulator's `holo` plays over a picture the engine draws. The two
+movies with values of 10,000 and more that match (the cloud orbs) are at the place
+plus 10,000, read as above; what the 10,000 marks is not known (*guess*: movies that a
+handler plays, as the orbs', the simulator's and the opening book's are). The hotspot's rectangle, where it has
+one, is most often the movie's place in the picture, one line below word 1.
+
 ## Opcodes
 
 Opcodes from 100 up call code that the engine has for each age (`Opcode::Handler`):

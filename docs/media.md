@@ -18,21 +18,22 @@ the handler descriptions in [handlers.md](handlers.md).
 **Movies** are started in two ways:
 
 - **Movie hotspots** (kind 6, also as branches of switches): the record names the
-  movie's path and seven words. 104 records name 102 of the 202 movies. *Guess* from
-  the data: the first two words are the movie's position on the card (left, top, in
-  card pixels), the third is 1 for a movie that loops, the fifth 1 for one that the
-  script waits for, and the sixth 1 for one that starts when the card is shown. Every
-  loop that starts by itself has 1, 1, 0, 1 there (the windmills, the water, the
+  movie's path and seven words. 104 records name 102 of the 202 movies. The first two
+  words are the movie's place on the card, which matching settles
+  ([formats/scripts.md › A movie's seven words](formats/scripts.md#a-movies-seven-words));
+  *guess* from the data: the third is 1 for a movie that loops, the fifth 1 for one that
+  the script waits for, and the sixth 1 for one that starts when the card is shown.
+  Every loop that starts by itself has 1, 1, 0, 1 there (the windmills, the water, the
   linking-book panels); the rides and doors that the script waits for have 0, 1, 1, 0.
-  A few positions are not plain coordinates (values of 10,000 and more, and 65,535 for
-  the top): their meaning is not known. Paths use `/` or `\`, in any case.
+  Paths use `/` or `\`, in any case.
 - **Age handlers**: the other 100 are named by no script; the engine's handler for
   a hotspot or a card plays them (the library elevator, the fireplace, the
   Channelwood elevators and holograms, the maze runner's moves, Atrus's scene, the
   brothers' recordings in the imager and so on, as [handlers.md](handlers.md)
   describes each). The five fly-bys at the top of `QTW/` are named by no script and no
   handler description: the Masterpiece Edition's engine plays them itself (*guess*: on
-  linking into an age). Their trigger is not known and is counted on its own below.
+  linking into an age). Their trigger is not known and is counted on its own below;
+  [decision 0004](decisions/0004-media-on-disc.md) plays each on linking into its age.
 
 **Sounds** are started in five ways:
 
@@ -99,9 +100,66 @@ Observations:
   from other places).
 - The maze's 36 movies cover all 290 positions: a move plays the movie of its kind of
   passage, so each movie is used by many moves.
-- *Unclear:* the fly-bys' trigger (above); whether `calnorth`/`calsouth` (Selenitic)
+- *Unclear:* the fly-bys' trigger (above; the disc plays them on linking); whether `calnorth`/`calsouth` (Selenitic)
   and `templalt` (Channelwood) loop or play once (counted as one-shot); `sirsdsk`
   (Stoneship) is a one-shot of unknown purpose. Together under 2 % of the seconds.
+
+### Movie positions
+
+Every movie's place, as `ld-myst` holds it (`MOVIE_POSITIONS`, with the movie
+hotspots' own words): the card it plays on and the movie's top left corner in that
+card's picture, or full screen.
+
+**Method.** `linking-disc debug movie-positions` decodes each movie with the pinned
+ffmpeg, keeps its first and last pictures that are not plain (a black fade fits
+anywhere dark), and tries every place each fits on each picture the card names (its
+own, its variants and the parts its image lists draw), keeping the place of least mean
+absolute difference per channel; with `--correlation` it keeps the place of highest
+correlation instead, for movies whose light differs from the still's (the library
+elevator, the rocket's porthole). It writes a report with each match's score and the
+score of the best place more than 8 pixels away, and pictures of each match, with a
+close-up, to `work/debug/movie-positions/` for checking by eye. With no movie named it
+checks every movie hotspot against its words and every place of the table. Cards were
+found from the handlers ([handlers.md](handlers.md)) and the scripts around their
+calls, or by searching every card of the archive; where a movie matches only a part
+that an image list draws (the maze's window, the boiler's fire, the cog, the spigot),
+the list's rectangle gives the place on the card.
+
+**Result.** Of the 100 movies no hotspot names:
+
+| | Movies | Places |
+|---|---:|---:|
+| On a card, at a matched place | 89 | 93 (`libup`, `libdown` on two cards each, `ewindow` on three) |
+| Full screen on the intro's first card (the opening) | 3 | 3 |
+| Full screen on linking into the age (the fly-bys) | 5 | 5 |
+| Not settled: the gulls | 3 | 3 |
+
+Matches are clear: on most the best place scores 1.5 to 7 and the next best place 10 to
+60. Those that needed more:
+
+- The **library elevator**'s window movies are darker than the stills; by correlation
+  they fit the window at 216, 78, where the scripts around handler 119 draw the
+  window's parts. `libelev` is played by no handler we know of; its first picture is
+  the window at the bottom, so it is given that card.
+- **Atrus at his desk without the page** (`atr1nopg`) scores 12 by correlation at
+  219, 78 against 1 to 5 for his other three movies at 215, 77 or 78; it looks right
+  by eye.
+- The **holograms** (Channelwood), the **ride down from the fortress** (`hcelev`) and
+  the **staircase opening** (`sstairs`) play over a picture that the script draws
+  first (3334, 6339 and 6264), not the card's own; the place is in that picture.
+- The **elevator rotation's cog** (`lwrgears`, `lwrgear2`) is 48 lines high where the
+  image list draws 46: its top is two lines above the card's picture.
+- The **rocket's porthole** (`selenbok`, the Selenitic fly-by) matches nothing well,
+  as the still shows the porthole's glass; by correlation and by eye it fills the
+  porthole at 222, 49.
+- The **gulls** (`birds1` to `birds3`) are not settled: the engine flies them at random
+  places (handlers 213 and 222) or at a place on the right that only it holds (215),
+  and their pictures are flat sky with a few birds, which fits any sky. The table
+  names their cards and no place.
+
+The movie hotspots' words put their movies within two pixels of the matched place for
+97 of the 102, as [formats/scripts.md](formats/scripts.md#a-movies-seven-words)
+describes; the other 5 cannot be matched.
 
 ## Sounds
 
@@ -215,9 +273,7 @@ What this shows:
 - **Where a handler's movie goes is not in the archives.** The 102 movies of movie
   hotspots carry their position; the 100 that handlers play do not, as the engine
   holds it. The trial centred them, and Atrus's scene then shows its rectangle's edge
-  against the card. Each position has to be found, for example by matching a
-  movie's first or last frame against the card's still, and kept as a small table of
-  facts, as the maze's table is.
+  against the card. [Movie positions](#movie-positions) finds each.
 
 Per kind, the rates used for the budget (Mbit/s, video only, PAL q3 / q6; NTSC about
 6 % less), from the samples of the kind weighted by their seconds: sequence 0.73 /
