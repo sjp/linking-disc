@@ -42,6 +42,7 @@ mod links;
 mod lower;
 mod lower_state;
 mod maze;
+mod movies;
 mod nav;
 mod observatory;
 mod output;
@@ -71,6 +72,7 @@ pub use lower::{
     ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, lower_stack,
 };
 pub use lower_state::{BUTTON_ID_STEP, MAX_STATES, StateReport, lower_stack_with_state};
+pub use movies::{MOVIE_POSITIONS, MoviePlace, MoviePosition, movie_name};
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
 pub use variables::{Access, Place, ScriptPlace, Summary, Use, VariableIndex};

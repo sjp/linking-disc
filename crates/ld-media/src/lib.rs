@@ -3,6 +3,8 @@
 //! For now this is [`probe`], which describes a QuickTime movie (container, duration and
 //! per-stream codec, picture size, frame rate and audio format) by running `ffprobe`,
 //! and [`MovieInfo::to_json`], which writes that description as deterministic JSON.
+//! [`decode_frames`] decodes a movie's pictures with `ffmpeg`, and
+//! [`locate`] finds where a picture sits on a card's still.
 //!
 //! [`FrameGeometry`] maps source pictures and rectangles into the output frame of a
 //! video standard, the same way for stills and for buttons.
@@ -27,8 +29,10 @@
 mod composite;
 mod error;
 mod font;
+mod frames;
 mod geometry;
 mod json;
+mod locate;
 mod overlay;
 mod probe;
 mod screen;
@@ -39,7 +43,9 @@ mod yuv;
 
 pub use composite::{Layer, Line, composite, draw_lines};
 pub use error::{Error, ParseError, Result};
+pub use frames::decode_frames;
 pub use geometry::{EmptySource, FrameGeometry, MIN_BUTTON_SIDE, OutputRect, action_safe};
+pub use locate::{Located, Metric, NEAR, Placement, locate, score_at};
 pub use overlay::{
     BAND, COMPRESSION, FILTER, GLYPH_HALO, GLYPH_SCALE, GLYPH_SIZE, HIGHLIGHT_PALETTE,
     IMAGE_PALETTE, Ink, OUTLINE, Overlay, OverlayButton, OverlayError, OverlayFiles, OverlayPngs,

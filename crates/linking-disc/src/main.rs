@@ -141,6 +141,23 @@ enum DebugCommand {
         #[arg(long)]
         stack: String,
     },
+    /// Find where movies sit on their cards by matching their first and last pictures
+    /// against the cards' stills, writing a report and pictures to
+    /// work/debug/movie-positions/. With no --movie, checks every movie hotspot's movie
+    /// and every place of the committed table.
+    MoviePositions {
+        /// A movie, by its path under `qtw/` without `.mov` (`myst/libelev`). Repeatable.
+        #[arg(long)]
+        movie: Vec<String>,
+        /// A card to search [default: the cards the hotspots or the table give, or
+        /// every card of the movie's archive]. Repeatable.
+        #[arg(long)]
+        card: Vec<u16>,
+        /// Compare by correlation rather than by difference, for movies whose light
+        /// differs from the still's.
+        #[arg(long)]
+        correlation: bool,
+    },
 }
 
 impl Command {
@@ -210,6 +227,18 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Debug(DebugCommand::Handlers { stack }) => {
             debug::handlers(&source, Path::new(WORK_DIR), &stack)
+        }
+        Command::Debug(DebugCommand::MoviePositions {
+            movie,
+            card,
+            correlation,
+        }) => {
+            let metric = if correlation {
+                ld_media::Metric::Correlation
+            } else {
+                ld_media::Metric::Difference
+            };
+            debug::movie_positions(&source, &tools, Path::new(WORK_DIR), &movie, &card, metric)
         }
         other => bail!("`{}` is not implemented yet", other.name()),
     }
