@@ -413,6 +413,30 @@ pruned) takes about 1,100 s of it, and making the
 6,596 menu VOBs with ffmpeg and spumux and running dvdauthor about 320 s
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
+## Movie clips
+
+`ld_media::encode_clip` is the stage (`clip`, cached) that makes a movie an MPEG-2
+elementary stream for one standard: the movie composited over the look of the card it
+plays on, at its place (`ld_myst::MOVIE_POSITIONS`, or the movie hotspot's words), or
+full screen. ffprobe times the movie's pictures and ffmpeg decodes them, each as coded;
+Rust plans the frame rate (each picture shown a whole number of times at 25 or
+30000/1001 fps, by its timestamp rounded to the nearest frame), pastes each picture
+onto the look in the look's own pixels and scales the result into the frame exactly as
+a still is ([media.md › Encoding clips](media.md#encoding-clips)); ffmpeg encodes the
+frames, streamed through a pipe, at the decided constant quantiser
+([decision 0004](decisions/0004-media-on-disc.md)), one thread, `bitexact`. Its cache
+key holds the movie file's hash, the look's pixels and the place, the standard, the
+quantiser, the scaling, conversion and frame-rate rules, the encoder arguments and the
+ffmpeg and ffprobe versions.
+
+Clips are not on the disc yet: the build does not run the stage, and so `verify` does
+not cover it; it will once clips are muxed into the disc's VOBs, with their hashes in
+the manifest's stages. Until then, `linking-disc debug encode-movies [--movie <movie>]…
+[--standard pal|ntsc] [--quantiser N] [--jobs N]` runs it, the clips in a pool of
+`--jobs` threads (gathered in order, so the count changes no output), for the trial
+samples of media.md by default, and writes each clip's size and rate to
+`work/debug/encode-movies/report.tsv`; the clips stay in the work cache (`work/clip/`).
+
 ## Verification
 
 `linking-disc verify [--standard pal|ntsc] [--jobs N]` builds Myst Island for the

@@ -280,6 +280,56 @@ Per kind, the rates used for the budget (Mbit/s, video only, PAL q3 / q6; NTSC a
 0.45, fly-by 4.68 / 2.40, story 1.62 / 0.94, book panel 0.93 / 0.65, one-shot and
 continuous 0.89 / 0.57, loop 1.16 / 0.73, maze 1.31 / 0.80.
 
+### Encoding clips
+
+The build's clip stage (`ld_media::encode_clip`, [authoring.md › Movie
+clips](authoring.md#movie-clips)) differs from the trial in three ways: it scales with
+the stills' Catmull-Rom filter in Rust instead of ffmpeg's Lanczos, it puts each movie
+at its found place ([Movie positions](#movie-positions)) instead of the centre, and it
+scales full-screen movies (the opening and the fly-bys) into the whole frame as a still
+is scaled, where the trial scaled them by the card's factors in the middle of the card
+frame. Frame rates are converted by the same rule as the trial's `fps` filter, but in
+Rust from ffprobe's timestamps, so the plan can be tested on its own.
+
+A decoder may give pictures larger than the movie declares: the Sorenson fly-by decodes
+432×304 pictures for its declared 432×302. Decoded pictures are cropped to the declared
+size (after conversion to RGB, as a 4:1:0 picture can only be cropped by 4 lines).
+
+`linking-disc debug encode-movies --quantiser 3` encodes the 14 samples in both
+standards in 34 s on 7 workers; deleting the clips and encoding again gave the same 28
+files. Mbit/s of the video stream at quantiser 3 (the trial's in brackets), and at the
+decided quantiser 4:
+
+| Movie | PAL q3 | NTSC q3 | PAL q4 | NTSC q4 |
+|---|---|---|---:|---:|
+| `myst flyby` | 5.47 (4.68) | 5.40 | 4.20 | 4.13 |
+| `intro/intro` | 0.48 (0.48) | 0.47 | 0.41 | 0.40 |
+| `intro/broder` | 2.43 (1.64) | 2.12 | 1.92 | 1.68 |
+| `myst/spage3` | 1.82 (1.91) | 1.78 | 1.51 | 1.46 |
+| `dunny/atrus2` | 1.36 (1.45) | 1.26 | 1.09 | 1.01 |
+| `channel/holosmsg` | 1.24 (1.44) | 1.13 | 1.01 | 0.92 |
+| `myst/flystone` | 0.90 (0.93) | 0.83 | 0.77 | 0.72 |
+| `myst/libelev` | 0.76 (0.79) | 0.71 | 0.65 | 0.60 |
+| `channel/welev1up` | 0.96 (1.02) | 0.89 | 0.82 | 0.75 |
+| `stone/keychest` | 1.52 (1.64) | 1.45 | 1.22 | 1.16 |
+| `mech/ewindow` | 0.69 (0.74) | 0.67 | 0.59 | 0.55 |
+| `channel/v8nwmil` | 1.80 (1.88) | 1.67 | 1.52 | 1.42 |
+| `myst/vlt3watr` | 0.96 (1.01) | 0.90 | 0.80 | 0.77 |
+| `selen/forwa1` | 1.24 (1.31) | 1.17 | 1.00 | 0.96 |
+
+- **Composited movies come 3–7 % under the trial**, all of them. *Likely* the softer
+  Catmull-Rom filter: the background, coded again at every GOP, is most of each clip's
+  bytes. `channel/holosmsg` is 14 % under: its look here is its card's own picture,
+  though the hologram plays over a picture the script draws first, and the trial's look
+  for it is not recorded. NTSC is 1–9 % under PAL (the brother's message 13 %), as in
+  the trial.
+- **Full-screen movies cost more**: the fly-by 17 % and the brother's message 48 % over
+  the trial, as they now fill the frame (the brother's 320×240 covers 704×576, 2.8
+  times the area the trial gave it). `intro/intro`, whose 544×332 is the card's size,
+  matches the trial. The budget's fly-by rate (4.68 at q3) becomes about 4.2 at q4.
+- At quantiser 4 the samples are 14–23 % under quantiser 3, between the trial's q3 and
+  q6 as decision 0004 expected.
+
 ### Audio
 
 Four sounds (a 14 s sea background, a 15 s wind background, a 36 s music background,
