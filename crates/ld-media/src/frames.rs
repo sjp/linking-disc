@@ -13,6 +13,10 @@ use crate::{Error, Result};
 /// Decodes the movie at `path`, whose pictures are `width` by `height`, with the pinned
 /// `ffmpeg` and hands each picture, as RGB, to `each` in order, each as it was coded:
 /// none is repeated or dropped to make a constant rate. Returns the number of pictures.
+///
+/// A decoder may give pictures larger than the movie declares (the Sorenson fly-bys
+/// decode 304 lines for a declared 302); each is cropped to its top left `width` by
+/// `height` pixels.
 pub fn decode_frames(
     ffmpeg: &ExternalTool,
     path: &Path,
@@ -41,7 +45,9 @@ pub fn decode_frames(
             "-i",
         ])
         .arg(input)
-        .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
+        .args(["-map", "0:v:0", "-fps_mode", "passthrough", "-vf"])
+        // Cropped after the conversion to RGB, which crops to the exact line.
+        .arg(format!("format=rgb24,crop={width}:{height}:0:0"))
         .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
