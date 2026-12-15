@@ -1,0 +1,253 @@
+//! Sounds as AC-3: a sound resource or a movie's soundtrack, encoded once for both
+//! standards.
+//!
+//! Every sound on the disc has one format (decision 0004): AC-3 at 48 kHz, mono, at
+//! [`SOUND_BITRATE`] bits per second. AC-3 is the one audio format that both standards
+//! allow and that is small, so a sound is encoded once and the same bytes serve PAL and
+//! NTSC: the stage has no standard among its inputs.
+//!
+//! The pinned `ffmpeg` decodes the source (an `MSND` resource's RIFF WAVE, 16-bit mono
+//! at 22,050 Hz, or a movie's first audio stream, QDesign, IMA ADPCM or 8-bit PCM),
+//! mixes it down to mono and resamples it to 48 kHz with its default resampler
+//! (`aresample`), and encodes it, with the arguments of [`sound_args`]: one thread,
+//! `bitexact`. A stereo source (two movies have one) is mixed down rather than kept: a
+//! domain of a DVD declares one format for each audio stream, so a stereo soundtrack
+//! would need a stream of its own, for two of the game's 202 movies. The mix is half of
+//! each channel (`rematrix_maxval=1` keeps the resampler's gains from adding up to more
+//! than one), so it cannot clip and a sound in both channels keeps its level; without
+//! it ffmpeg adds the channels at 0.71 each, 3 dB louder.
+//!
+//! The result is an AC-3 elementary stream, a run of frames of [`AC3_FRAME_SAMPLES`]
+//! samples (32 ms) and [`AC3_FRAME_BYTES`] bytes each. The encoder delays the sound by
+//! 256 samples and pads the last frame with silence, so the stream is up to one frame
+//! and 256 samples (37 ms) longer than its source.
+//!
+//! # Cache
+//!
+//! Each sound is a run of the [`STAGE`] stage, keyed on the hash of the source's bytes,
+//! the encoder arguments and the ffmpeg version. The entry holds one file,
+//! [`SOUND_FILE`].
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use ld_cache::{Cache, Digest, ExternalTool, StageRun};
+
+use crate::still::{file_size, file_url};
+use crate::{Error, Result};
+
+/// The cache stage that encodes sounds.
+pub const STAGE: &str = "sound";
+
+/// Bumped whenever the encoded bytes change for the same inputs and settings for a
+/// reason the cache key does not otherwise see.
+const STAGE_VERSION: u32 = 1;
+
+/// The name of the encoded sound in its cache entry.
+pub const SOUND_FILE: &str = "sound.ac3";
+
+/// The name of a sound resource's bytes in a pending entry; removed before it is
+/// committed.
+const SOURCE_FILE: &str = "source.wav";
+
+/// The sample rate of every sound on the disc, in hertz.
+pub const SAMPLE_RATE: u32 = 48_000;
+
+/// The bitrate of every sound on the disc, in bits per second (decision 0004).
+pub const SOUND_BITRATE: u32 = 128_000;
+
+/// The samples in one AC-3 frame.
+pub const AC3_FRAME_SAMPLES: u32 = 1536;
+
+/// The bytes in one AC-3 frame at [`SAMPLE_RATE`] and [`SOUND_BITRATE`]: 32 ms of
+/// 128 kbit/s.
+pub const AC3_FRAME_BYTES: usize = 512;
+
+/// The AC-3 sync word that starts every frame.
+pub(crate) const AC3_SYNC: [u8; 2] = [0x0b, 0x77];
+
+/// A sound to encode.
+#[derive(Clone, Copy, Debug)]
+pub enum Sound<'a> {
+    /// The bytes of a sound resource: a RIFF WAVE file.
+    Wave(&'a [u8]),
+    /// The first audio stream of the movie file at this path.
+    Movie(&'a Path),
+}
+
+/// A sound encoded as an AC-3 elementary stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EncodedSound {
+    /// The encoded sound in its cache entry.
+    pub path: PathBuf,
+    /// Its size in bytes.
+    pub bytes: u64,
+    /// How many AC-3 frames it holds, each [`AC3_FRAME_SAMPLES`] samples.
+    pub frames: u64,
+    /// The cache key of the run that encoded it.
+    pub key: Digest,
+}
+
+impl EncodedSound {
+    /// How long the stream plays, in seconds.
+    pub fn seconds(&self) -> f64 {
+        self.frames as f64 * f64::from(AC3_FRAME_SAMPLES) / f64::from(SAMPLE_RATE)
+    }
+}
+
+/// The ffmpeg arguments that encode a sound, after its input and before the output.
+pub fn sound_args() -> Vec<String> {
+    let bitrate = SOUND_BITRATE.to_string();
+    let resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
+    [
+        "-map",
+        "0:a:0",
+        "-af",
+        &resample,
+        "-c:a",
+        "ac3",
+        "-b:a",
+        &bitrate,
+        "-threads",
+        "1",
+        "-flags",
+        "+bitexact",
+        "-fflags",
+        "+bitexact",
+        "-f",
+        "ac3",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+/// The cache run that encodes a sound whose source bytes hash to `source`.
+pub fn sound_run(source: Digest, ffmpeg: &ExternalTool) -> StageRun {
+    StageRun::new(STAGE, STAGE_VERSION)
+        .input("source", source)
+        .setting("args", sound_args().join(" "))
+        .external_tool(ffmpeg)
+}
+
+/// Encodes `sound` with `ffmpeg` (the pinned tool), or returns the stream already in
+/// `cache`.
+pub fn encode_sound(
+    cache: &Cache,
+    ffmpeg: &ExternalTool,
+    sound: Sound<'_>,
+) -> Result<EncodedSound> {
+    let source = match sound {
+        Sound::Wave(bytes) => Digest::of_bytes(bytes),
+        Sound::Movie(path) => {
+            let io = |source| Error::Io {
+                path: path.to_owned(),
+                source,
+            };
+            Digest::of_reader(File::open(path).map_err(io)?)
+                .map_err(io)?
+                .0
+        }
+    };
+    let run = sound_run(source, ffmpeg);
+    let key = run.key();
+    if let Some(entry) = cache.lookup(&run)? {
+        return encoded(entry.files_dir().join(SOUND_FILE), key);
+    }
+    let pending = cache.begin(&run)?;
+    let dir = pending.files_dir();
+    let output = dir.join(SOUND_FILE);
+    let (input, written) = match sound {
+        Sound::Wave(bytes) => {
+            let path = dir.join(SOURCE_FILE);
+            fs::write(&path, bytes).map_err(|source| Error::Io {
+                path: path.clone(),
+                source,
+            })?;
+            (path.clone(), Some(path))
+        }
+        Sound::Movie(path) => (path.to_owned(), None),
+    };
+    let result = ffmpeg
+        .command()
+        .args(["-v", "error", "-hide_banner", "-nostdin", "-y"])
+        .args(["-threads", "1", "-i"])
+        .arg(file_url(&input))
+        .args(sound_args())
+        .arg(file_url(&output))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|source| Error::Spawn {
+            tool: ffmpeg.name().to_owned(),
+            path: input.clone(),
+            source,
+        })?;
+    if !result.status.success() {
+        return Err(Error::Failed {
+            tool: ffmpeg.name().to_owned(),
+            path: input,
+            status: result.status.to_string(),
+            stderr: String::from_utf8_lossy(&result.stderr).trim().to_owned(),
+        });
+    }
+    if let Some(path) = written {
+        fs::remove_file(&path).map_err(|source| Error::Io { path, source })?;
+    }
+    check_frames(&output)?;
+    let entry = pending.commit()?;
+    encoded(entry.files_dir().join(SOUND_FILE), key)
+}
+
+fn encoded(path: PathBuf, key: Digest) -> Result<EncodedSound> {
+    let bytes = file_size(&path)?;
+    Ok(EncodedSound {
+        path,
+        bytes,
+        frames: bytes / AC3_FRAME_BYTES as u64,
+        key,
+    })
+}
+
+/// Checks that the stream at `path` is whole AC-3 frames of [`AC3_FRAME_BYTES`], at
+/// least one.
+fn check_frames(path: &Path) -> Result<()> {
+    let stream = fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    let whole = !stream.is_empty()
+        && stream.len() % AC3_FRAME_BYTES == 0
+        && stream
+            .chunks(AC3_FRAME_BYTES)
+            .all(|frame| frame.starts_with(&AC3_SYNC));
+    if whole {
+        Ok(())
+    } else {
+        Err(Error::NotAc3Frames {
+            path: path.to_owned(),
+            bytes: stream.len(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn args_have_the_decided_format() {
+        let args = sound_args().join(" ");
+        assert!(
+            args.contains(
+                "-af aresample=osr=48000:ochl=mono:rematrix_maxval=1 -c:a ac3 -b:a 128000"
+            ),
+            "{args}"
+        );
+        assert!(args.contains("-threads 1 -flags +bitexact -fflags +bitexact"));
+        // 1536 samples at 48 kHz are 32 ms; 32 ms of 128 kbit/s are 512 bytes.
+        assert_eq!(
+            u64::from(SOUND_BITRATE) * u64::from(AC3_FRAME_SAMPLES) / u64::from(SAMPLE_RATE) / 8,
+            AC3_FRAME_BYTES as u64
+        );
+    }
+}

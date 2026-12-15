@@ -87,6 +87,18 @@ pub enum Error {
         /// Its size.
         bytes: usize,
     },
+
+    /// ffmpeg's sound is not whole AC-3 frames of the expected size.
+    #[error(
+        "{path}: {bytes} bytes, not whole AC-3 frames of {} bytes",
+        crate::AC3_FRAME_BYTES
+    )]
+    NotAc3Frames {
+        /// The encoded file.
+        path: PathBuf,
+        /// Its size.
+        bytes: usize,
+    },
 }
 
 /// What is wrong with the JSON printed by `ffprobe`.

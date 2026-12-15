@@ -20,7 +20,8 @@
 //! [`Overlay`] draws the button highlights of a menu as indexed PNGs and writes the
 //! `spumux` control file that describes its buttons, and [`Overlay::subpicture`]
 //! encodes it as a subpicture unit without `spumux`. [`encode_silence`] encodes the
-//! one AC-3 frame of silence that a menu carries.
+//! one AC-3 frame of silence that a menu carries, and [`encode_sound`] a sound resource
+//! or a movie's soundtrack as mono AC-3 at 48 kHz, one encode for both standards.
 //!
 //! [`TextScreen`] draws the disc's own screens, such as the title and pause menus and
 //! the save code's: a heading, perhaps a line in large type, and a column of items;
@@ -40,6 +41,7 @@ mod overlay;
 mod probe;
 mod screen;
 mod silence;
+mod sound;
 mod spu;
 mod still;
 mod yuv;
@@ -71,6 +73,10 @@ pub use screen::{
 pub use silence::{
     EncodedSilence, SILENCE_BYTES, SILENCE_FILE, STAGE as SILENCE_STAGE, encode_silence,
     silence_args, silence_run,
+};
+pub use sound::{
+    AC3_FRAME_BYTES, AC3_FRAME_SAMPLES, EncodedSound, SAMPLE_RATE, SOUND_BITRATE, SOUND_FILE,
+    STAGE as SOUND_STAGE, Sound, encode_sound, sound_args, sound_run,
 };
 pub use spu::{
     DecodedSpu, MAX_SPU_SIZE, PALETTE_BLACK, SpuColours, SpuError, Subpicture, decode_spu,
