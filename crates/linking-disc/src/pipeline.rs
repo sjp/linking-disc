@@ -713,7 +713,7 @@ enum StillJob<'a> {
 /// worker that `init` makes, and returns the results in the order of `items`. If any
 /// fails, the error is the first in the order of `items`, however many threads there
 /// are: the items before a failure are always tried, those after it may not be.
-fn map_in_order<T, S, R>(
+pub(crate) fn map_in_order<T, S, R>(
     jobs: NonZeroUsize,
     items: &[T],
     init: impl Fn() -> S + Sync + Send,

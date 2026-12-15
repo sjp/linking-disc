@@ -12,8 +12,10 @@ use ld_myst::{HandlerIndex, NavGraph, Stack, VariableIndex, lower_stack, start_c
 use crate::extract;
 use crate::source::Source;
 
+mod clips;
 mod movies;
 
+pub use clips::encode_movies;
 pub use movies::movie_positions;
 
 /// The resource types that hold images.

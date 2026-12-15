@@ -19,7 +19,7 @@ use crate::source::Source;
 use crate::tools::Tools;
 
 /// The archives whose cards play movies.
-const STACKS: [&str; 7] = [
+pub(super) const STACKS: [&str; 7] = [
     "myst", "channel", "selen", "stone", "mechan", "dunny", "intro",
 ];
 
@@ -33,7 +33,7 @@ const SEARCH_ROWS: usize = 12;
 
 /// What the data says of a movie's place on a card, to compare with what is found.
 #[derive(Clone, Debug)]
-enum Given {
+pub(super) enum Given {
     /// A movie hotspot's seven words and its rectangle.
     Hotspot { words: Vec<u16>, rect: [i16; 4] },
     /// The committed table's position.
@@ -44,11 +44,11 @@ enum Given {
 
 /// One movie to place, on one or more cards of one archive.
 #[derive(Clone, Debug)]
-struct Job {
-    movie: String,
-    stack: String,
-    cards: Vec<u16>,
-    given: Given,
+pub(super) struct Job {
+    pub(super) movie: String,
+    pub(super) stack: String,
+    pub(super) cards: Vec<u16>,
+    pub(super) given: Given,
 }
 
 /// The best match of one end of a movie on one card.
@@ -240,7 +240,7 @@ fn stack_of(movie: &str) -> Option<&'static str> {
 }
 
 /// A job for each movie hotspot (per movie and card) and each card place of the table.
-fn all_jobs<'a>(stacks: impl Iterator<Item = (&'a str, &'a Stack)>) -> Vec<Job> {
+pub(super) fn all_jobs<'a>(stacks: impl Iterator<Item = (&'a str, &'a Stack)>) -> Vec<Job> {
     let mut jobs = Vec::new();
     for (name, stack) in stacks {
         for card in stack.cards.values() {
@@ -530,7 +530,7 @@ fn write_job(
 
 /// A coordinate word of a movie hotspot as a number: signed, less 10,000 if it is
 /// 10,000 or more.
-fn word(value: u16) -> i64 {
+pub(super) fn word(value: u16) -> i64 {
     let value = i64::from(value as i16);
     if value >= 10_000 {
         value - 10_000
