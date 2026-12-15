@@ -60,13 +60,14 @@ const STILL_FORMAT: &str = "mpegvideo";
 /// output settings.
 pub fn mux_args() -> Vec<String> {
     [
-        // One AC-3 frame (1536 samples at 48 kHz) of stereo silence.
+        // One AC-3 frame (1536 samples at 48 kHz) of mono silence, as
+        // `ld_media::encode_silence` makes it.
         "-f",
         "lavfi",
         "-t",
         "0.032",
         "-i",
-        "anullsrc=r=48000:cl=stereo",
+        "anullsrc=r=48000:cl=mono",
         "-map",
         "0:v",
         "-map",
@@ -76,7 +77,7 @@ pub fn mux_args() -> Vec<String> {
         "-c:a",
         "ac3",
         "-b:a",
-        "192k",
+        "128k",
         "-threads",
         "1",
         "-flags",

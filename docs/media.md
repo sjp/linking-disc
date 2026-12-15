@@ -367,7 +367,8 @@ with ffmpeg's default resampler, and mixes the two stereo soundtracks down to mo
 of each channel. Movie soundtracks come in three codecs: QDesign (`qdm2`, 44.1 kHz) in
 84 movies, one of them stereo (`intro/intro2`, the opening book's panel); IMA ADPCM
 stereo at 44.1 kHz in the publisher's logo (`intro/broder`); 8-bit PCM at 11,127 Hz in
-the opening (`intro/intro`).
+the opening (`intro/intro`). The menus' frame of silence is in the same format, one
+512-byte frame of mono AC-3 at 128 kbit/s.
 
 `linking-disc debug encode-sounds` encodes 15 samples in 2 s on 8 workers: the longest
 music, the longest other sound and the shortest sound of `myst`, `selen` and `mechan`,

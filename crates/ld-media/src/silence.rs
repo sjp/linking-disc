@@ -1,8 +1,9 @@
 //! One AC-3 frame of silence, the audio of a menu.
 //!
 //! A menu needs no sound, but some players handle a VOB without an audio stream badly,
-//! so every menu VOB carries one frame of stereo silence: 1536 samples at 48 kHz
-//! (32 ms) at 192 kbit/s, [`SILENCE_BYTES`] bytes. The pinned `ffmpeg` encodes it with
+//! so every menu VOB carries one frame of silence in the format of every sound on the
+//! disc ([`crate::sound`], decision 0004): 1536 samples at 48 kHz (32 ms), mono, at
+//! 128 kbit/s, [`SILENCE_BYTES`] bytes. The pinned `ffmpeg` encodes it with
 //! the arguments of [`silence_args`] (one thread, bitexact), so the bytes depend only
 //! on its version.
 //!
@@ -18,6 +19,7 @@ use std::process::Stdio;
 
 use ld_cache::{Cache, Digest, ExternalTool, StageRun};
 
+use crate::sound::AC3_SYNC;
 use crate::{Error, Result};
 
 /// The cache stage that encodes the silent frame.
@@ -30,11 +32,8 @@ const STAGE_VERSION: u32 = 1;
 /// The name of the frame in its cache entry.
 pub const SILENCE_FILE: &str = "silence.ac3";
 
-/// The size of one AC-3 frame at 48 kHz and 192 kbit/s, in bytes.
-pub const SILENCE_BYTES: usize = 768;
-
-/// The AC-3 sync word that starts every frame.
-const AC3_SYNC: [u8; 2] = [0x0b, 0x77];
+/// The size of one AC-3 frame at 48 kHz and 128 kbit/s, in bytes.
+pub const SILENCE_BYTES: usize = crate::AC3_FRAME_BYTES;
 
 /// One AC-3 frame of silence in its cache entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,11 +52,11 @@ pub fn silence_args() -> Vec<String> {
         "-t",
         "0.032",
         "-i",
-        "anullsrc=r=48000:cl=stereo",
+        "anullsrc=r=48000:cl=mono",
         "-c:a",
         "ac3",
         "-b:a",
-        "192k",
+        "128k",
         "-threads",
         "1",
         "-flags",

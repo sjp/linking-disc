@@ -49,13 +49,13 @@ fn the_silent_frame_is_one_ac3_frame_of_zero_samples_and_encodes_the_same_twice(
     assert_eq!(frame, fs::read(&second.path).unwrap());
     assert_eq!(frame.len(), SILENCE_BYTES);
 
-    // Decoded: 1536 stereo samples, silent but for the decoder's dither (the frame asks
+    // Decoded: 1536 mono samples, silent but for the decoder's dither (the frame asks
     // for it), which reaches the least significant bit at most.
     let output = ffmpeg
         .command()
         .args(["-v", "error", "-nostdin", "-f", "ac3", "-i"])
         .arg(&first.path)
-        .args(["-f", "s16le", "-ac", "2", "-"])
+        .args(["-f", "s16le", "-"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -64,7 +64,7 @@ fn the_silent_frame_is_one_ac3_frame_of_zero_samples_and_encodes_the_same_twice(
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout.len(), 1536 * 2 * 2);
+    assert_eq!(output.stdout.len(), 1536 * 2);
     let loudest = output
         .stdout
         .chunks(2)

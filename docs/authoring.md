@@ -23,10 +23,11 @@ rebuilt unless its inputs change.
 
 1. **Menu VOB** (stage `dvd-menu`, one run per menu). ffmpeg muxes the encoded still
    into a DVD program stream (`-f dvd`, bitexact, one thread), copying the video and
-   adding one AC-3 frame (32 ms) of stereo silence: a menu needs no sound, but some
-   players handle a VOB without audio badly. spumux then adds the highlight overlay
-   as subpicture stream 0. `spumux.xml` gives each button's rectangle with inclusive
-   end coordinates (`x1`, `y1` are its last column and line), which spumux copies into
+   adding one AC-3 frame (32 ms) of mono silence at 128 kbit/s, the format of every
+   sound ([Sounds](#sounds)): a menu needs no sound, but some players handle a VOB
+   without audio badly. spumux then adds the highlight overlay as subpicture stream 0.
+   `spumux.xml` gives each button's rectangle with inclusive end coordinates (`x1`,
+   `y1` are its last column and line), which spumux copies into
    the NAV pack's button table unchanged, so each highlight area is exactly its button.
    spumux warns that the odd `y1` "may not display properly"; the warning assumes
    exclusive ends and does not apply. The entry keeps `still.mpg`, the three PNGs,
@@ -118,7 +119,7 @@ addresses.
   A BUP is its IFO's bytes.
 - **Limits.** Up to 32,767 program chains per domain (`LinkPGCN` numbers them with 15
   bits), 128 commands and 255 cells per chain, 99 titlesets and 99 titles. Each cell is
-  a program. Video is MPEG-2 4:3 in the disc's standard, with at most one AC-3 stereo
+  a program. Video is MPEG-2 4:3 in the disc's standard, with at most one AC-3 mono
   stream and one subpicture stream per domain. Anything outside these, or a cell that
   does not fit its VOB and VOBUs, is a `LayoutError`.
 - **Commands** are encoded by `ld_compile::nav` ([dvd-limits.md](dvd-limits.md#navigation-commands)),
@@ -207,8 +208,8 @@ a last run of 64 or more coded to the end of the line, units padded to an even s
 ## The native menu VOB muxer
 
 `ld_dvd::MuxedVob` muxes a still into a VOB without ffmpeg's `dvd` muxer, spumux or
-dvdauthor: the encoded still (an MPEG-2 I-frame), one AC-3 frame of stereo silence
-(`ld_media::encode_silence`, encoded once per disc by the pinned ffmpeg, 768 bytes),
+dvdauthor: the encoded still (an MPEG-2 I-frame), one AC-3 frame of mono silence
+(`ld_media::encode_silence`, encoded once per disc by the pinned ffmpeg, 512 bytes),
 and for a menu the subpicture unit of its overlay. A VOB is one VOBU of whole 2048-byte
 packs: the NAV pack, the video packs, the audio pack, then the subpicture packs
 (private stream 1, sub-stream `0x20`). Each pack's SCR is when its first byte arrives at
@@ -436,6 +437,34 @@ the manifest's stages. Until then, `linking-disc debug encode-movies [--movie <m
 `--jobs` threads (gathered in order, so the count changes no output), for the trial
 samples of media.md by default, and writes each clip's size and rate to
 `work/debug/encode-movies/report.tsv`; the clips stay in the work cache (`work/clip/`).
+
+## Sounds
+
+`ld_media::encode_sound` is the stage (`sound`, cached) that makes a sound an AC-3
+elementary stream: an `MSND` resource's bytes (RIFF WAVE, 16-bit mono at 22,050 Hz) or
+a movie's first audio stream (QDesign, IMA ADPCM or 8-bit PCM). ffmpeg decodes it,
+mixes it down to mono, resamples it to 48 kHz with its default resampler and encodes
+AC-3 at 128 kbit/s ([decision 0004](decisions/0004-media-on-disc.md)), one thread,
+`bitexact`: whole frames of 1536 samples (32 ms) and 512 bytes, the sound delayed by
+256 samples and the last frame padded with silence. The stage knows no standard: one
+encode serves PAL and NTSC. Its cache key holds the hash of the source's bytes, the
+encoder arguments and the ffmpeg version.
+
+The two stereo soundtracks (the publisher's logo and the opening book's panel) are
+mixed down, half of each channel, rather than kept: a domain declares one format for
+each audio stream, so stereo would take a stream of its own for two movies. The menus'
+frame of silence is mono at 128 kbit/s too, so that every menu's audio stream has one
+format; both backends declare it as one channel (dvdauthor reads it from the frame).
+
+Sounds are not on the disc yet: the build does not run the stage, and so `verify` does
+not cover it; it will once sounds are muxed into the disc's VOBs, with their hashes in
+the manifest's stages. Until then, `linking-disc debug encode-sounds
+[--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
+`--jobs` threads, by default for the longest music, the longest other sound and the
+shortest sound of three archives and six movie soundtracks of every codec, and writes
+each stream's size, rate and signal-to-noise ratio (decoded, against the source
+resampled to 48 kHz mono) to `work/debug/encode-sounds/report.tsv`; the streams stay
+in the work cache (`work/sound/`).
 
 ## Verification
 

@@ -25,7 +25,7 @@
 //!
 //! Every table starts on a sector. Each program chain's cells are its programs, one
 //! each. Menus are in one language, English. The video is MPEG-2 at 4:3 in the layout's
-//! standard, with at most one AC-3 stereo stream and one subpicture stream per domain.
+//! standard, with at most one AC-3 mono stream and one subpicture stream per domain.
 //! Nothing depends on anything but the layout, so the same layout always gives the same
 //! bytes.
 
@@ -138,7 +138,7 @@ pub const BLACK: u32 = 0x0010_8080;
 /// The streams of a domain's VOB besides its video.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Streams {
-    /// One AC-3 stereo stream at 48 kHz.
+    /// One AC-3 mono stream at 48 kHz.
     pub audio: bool,
     /// One subpicture stream.
     pub subpicture: bool,

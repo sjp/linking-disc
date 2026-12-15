@@ -142,7 +142,7 @@ fn the_titleset_tables_are_where_the_management_table_says() {
     // PAL MPEG-2 4:3, one AC-3 stream and one subpicture stream in the menus; the
     // same video and audio in the titles, without subpicture.
     assert_eq!(vts[0x100..0x104], [0x53, 0x00, 0, 1]);
-    assert_eq!(vts[0x104..0x10c], [0x00, 0xc1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(vts[0x104..0x10c], [0x00, 0xc0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(vts[0x155], 1);
     assert_eq!(vts[0x200..0x204], [0x53, 0x00, 0, 1]);
     assert_eq!(vts[0x255], 0);

@@ -140,8 +140,8 @@ pub(super) fn video_attributes(standard: VideoStandard) -> [u8; 2] {
     }
 }
 
-/// An AC-3 stream: 48 kHz, two channels, no language.
-pub(super) const AUDIO_ATTRIBUTES: [u8; 8] = [0x00, 0xc1, 0, 0, 0, 0, 0, 0];
+/// An AC-3 stream: 48 kHz, one channel, no language.
+pub(super) const AUDIO_ATTRIBUTES: [u8; 8] = [0x00, 0xc0, 0, 0, 0, 0, 0, 0];
 
 /// The attributes of a domain at the start of `out`: video, the audio stream count
 /// and attributes, and the subpicture stream count (whose attributes are all 0).
