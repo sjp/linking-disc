@@ -175,6 +175,20 @@ enum DebugCommand {
         #[arg(long, value_name = "N", value_parser = parse_jobs)]
         jobs: Option<NonZeroUsize>,
     },
+    /// Encode sounds and movie soundtracks as AC-3, through the work cache, and report
+    /// each one's rate and signal-to-noise ratio to work/debug/encode-sounds/report.tsv.
+    /// With no --sound or --movie, encodes samples of every kind and codec.
+    EncodeSounds {
+        /// A sound resource, as `archive:name` (`myst:wind`). Repeatable.
+        #[arg(long)]
+        sound: Vec<String>,
+        /// A movie, by its path under `qtw/` without `.mov` (`intro/broder`). Repeatable.
+        #[arg(long)]
+        movie: Vec<String>,
+        /// The number of sounds to encode at once [default: the number of CPUs].
+        #[arg(long, value_name = "N", value_parser = parse_jobs)]
+        jobs: Option<NonZeroUsize>,
+    },
 }
 
 impl Command {
@@ -277,6 +291,14 @@ fn run(cli: Cli) -> Result<()> {
                 jobs.unwrap_or_else(default_jobs),
             )
         }
+        Command::Debug(DebugCommand::EncodeSounds { sound, movie, jobs }) => debug::encode_sounds(
+            &source,
+            &tools,
+            Path::new(WORK_DIR),
+            &sound,
+            &movie,
+            jobs.unwrap_or_else(default_jobs),
+        ),
         other => bail!("`{}` is not implemented yet", other.name()),
     }
 }

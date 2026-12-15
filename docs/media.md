@@ -359,6 +359,46 @@ stream. All at 48 kHz. AC-3 is therefore the one format that is shared by both
 standards and cheap, as [design.md › Video standard](design.md#video-standard) already
 says: one encode, cached once, used by both. LPCM is 6–12 times larger.
 
+### Encoding sounds
+
+The build's sound stage (`ld_media::encode_sound`, [authoring.md ›
+Sounds](authoring.md#sounds)) encodes as the trial did, AC-3 mono at 128 kbit/s, 48 kHz
+with ffmpeg's default resampler, and mixes the two stereo soundtracks down to mono, half
+of each channel. Movie soundtracks come in three codecs: QDesign (`qdm2`, 44.1 kHz) in
+84 movies, one of them stereo (`intro/intro2`, the opening book's panel); IMA ADPCM
+stereo at 44.1 kHz in the publisher's logo (`intro/broder`); 8-bit PCM at 11,127 Hz in
+the opening (`intro/intro`).
+
+`linking-disc debug encode-sounds` encodes 15 samples in 2 s on 8 workers: the longest
+music, the longest other sound and the shortest sound of `myst`, `selen` and `mechan`,
+and six soundtracks. Deleting the streams and encoding again gave the same 15 files.
+Signal-to-noise as in the trial (decoded, against the source resampled to 48 kHz mono,
+the encoder's 256 samples of delay taken off):
+
+| Sound | Seconds | Source bytes | AC-3 bytes | SNR dB |
+|---|---:|---:|---:|---:|
+| `myst` music `mugenstr1` | 49.4 | 2,177,250 | 790,016 | 49.8 |
+| `selen` music `muslbkmv2` | 47.6 | 2,097,460 | 761,344 | 53.2 |
+| `mechan` music `musirrus1` | 44.5 | 1,961,540 | 711,680 | 61.7 |
+| `myst` `brshipup1` | 15.4 | 679,434 | 246,784 | 43.9 |
+| `selen` `grbrkcmv6` | 25.1 | 1,105,240 | 401,408 | 38.0 |
+| `mechan` `arwatwin1` | 25.0 | 1,102,550 | 400,384 | 53.6 |
+| `myst`, `mechan` `bpshrtel1`; `selen` `swpbutou1` (shortest) | 0.04–0.05 | 1,712–2,466 | 1,024 | 35–43 |
+| `intro/intro` (8-bit PCM) | 51.2 | movie | 818,688 | 56.7 |
+| `intro/broder` (ADPCM, stereo) | 14.1 | movie | 225,792 | 29.5 |
+| `intro/intro2` (QDesign, stereo) | 28.6 | movie | 457,728 | 44.3 |
+| `channel/holosmsg` (QDesign) | 34.3 | movie | 548,864 | 37.4 |
+| `channel/templalt` (QDesign) | 1.8 | movie | 28,672 | 34.7 |
+| `dunny/atrus2` (QDesign) | 164.7 | movie | 2,635,264 | 27.9 |
+
+- **Every stream is 16 KB a second**, 128 kbit/s, whole frames of 32 ms (512 bytes): a
+  sound takes 0.36 of its 16-bit 22,050 Hz source's bytes. The shortest sounds (40 ms)
+  take two frames, 1 KB, as the encoder's delay and padding add up to a frame.
+- **SNR is as in the trial**: 38–62 dB for the longer sounds (42–51 there), 28–44 dB for QDesign
+  soundtracks (Atrus's speech in D'ni lowest, as the brother's message was at 29), so
+  128 kbit/s stands. The publisher's logo is 29.5 dB, *likely* the ADPCM's own noise
+  above 11 kHz, which the sounds do not have.
+
 ### A still with sound
 
 A menu that plays sound must carry it in its own VOB, with its picture, and DVD-Video

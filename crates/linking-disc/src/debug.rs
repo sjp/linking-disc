@@ -14,9 +14,11 @@ use crate::source::Source;
 
 mod clips;
 mod movies;
+mod sounds;
 
 pub use clips::encode_movies;
 pub use movies::movie_positions;
+pub use sounds::encode_sounds;
 
 /// The resource types that hold images.
 const IMAGE_TYPES: [Tag; 2] = [Tag(*b"PICT"), Tag(*b"WDIB")];
