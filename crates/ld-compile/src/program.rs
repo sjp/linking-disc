@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use ld_ir::{
-    ButtonId, Comparison, Disc, Invalid, Life, MediaRef, Scene, SceneId, VariableId, VideoStandard,
+    ButtonId, Clip, Comparison, Disc, Invalid, Life, MediaRef, Scene, SceneId, VariableId,
+    VideoStandard,
 };
 use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
@@ -20,7 +21,7 @@ use crate::enter_code::{
     Loader, MAX_SYMBOLS, keypad_commands, keypad_overrides, keypad_scenes, loader_scene,
     rejected_scene,
 };
-use crate::limits::{Authoring, Limits, instructions, menu_commands};
+use crate::limits::{Authoring, Limits, instructions, menu_bytes, menu_commands};
 use crate::registers::{GPRMS, ProgramRegister, Set, SetOp, allocate};
 use crate::remote::{NEW_GAME, Resumable, ScreenStill, dispatchers, screens};
 use crate::savecode::SaveCodes;
@@ -132,11 +133,28 @@ pub struct Menu {
     pub buttons: Vec<MenuButton>,
     /// Commands run before the still is shown.
     pub pre: Vec<Command>,
-    /// Commands run after the still ends.
+    /// Commands run after the still or the clips end.
     pub post: Vec<Command>,
+    /// The clips the menu plays, one cell each, before its post commands run: with no
+    /// still, a chain of clips, played once; with a still, the look's motion, played in
+    /// place of the still over and over (its post commands come back to the menu).
+    /// Empty for a still menu or a chain of commands only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<Clip>,
 }
 
 impl Menu {
+    /// Whether the menu shows something (a still, or clips) rather than only running
+    /// commands.
+    pub fn is_shown(&self) -> bool {
+        self.still.is_some() || !self.clips.is_empty()
+    }
+
+    /// Whether the menu is a chain of clips played once, whose post commands go on.
+    pub fn plays_clips(&self) -> bool {
+        self.still.is_none() && !self.clips.is_empty()
+    }
+
     /// The button numbered `number`.
     pub fn button(&self, number: u32) -> Option<&MenuButton> {
         self.buttons.iter().find(|b| b.number == number)
@@ -300,6 +318,19 @@ pub enum CompileError {
         menus: usize,
         /// The most a titleset has room for.
         max: usize,
+    },
+    /// A scene's clips, with its stills, can take more bytes than a titleset's menu
+    /// VOBs hold; a scene's menus stay in one titleset.
+    #[error(
+        "{scene}: its clips and stills can take {bytes} bytes; a titleset's menu VOBs hold at most {max}"
+    )]
+    ClipsTooLarge {
+        /// The scene.
+        scene: SceneId,
+        /// The most bytes its menus can take.
+        bytes: u64,
+        /// The most a titleset's menu VOBs hold.
+        max: u64,
     },
     /// A program chain needs more navigation commands than one can hold.
     #[error("{pgc} needs {commands} navigation commands; a program chain can have at most {max}")]
@@ -636,6 +667,10 @@ pub fn compile_keeping(
     let mut reserve = 0;
     let (titlesets, entries) = loop {
         let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
+        let bytes: Vec<u64> = scenes
+            .iter()
+            .map(|s| s.menus.iter().map(menu_bytes).sum())
+            .collect();
         let room = limits.menus_per_titleset.saturating_sub(reserve);
         if let Some(s) = scenes.iter().find(|s| s.menus.len() > room) {
             return Err(CompileError::SceneTooLarge {
@@ -644,7 +679,18 @@ pub fn compile_keeping(
                 max: room,
             });
         }
-        let places = place(&weights, limits, reserve)?;
+        if let Some((s, &b)) = scenes
+            .iter()
+            .zip(&bytes)
+            .find(|&(_, &b)| b > limits.menu_vob_bytes)
+        {
+            return Err(CompileError::ClipsTooLarge {
+                scene: s.menus[0].scene,
+                bytes: b,
+                max: limits.menu_vob_bytes,
+            });
+        }
+        let places = place(&weights, &bytes, limits, reserve)?;
         let mut entries: BTreeMap<SceneId, MenuRef> = scenes
             .iter()
             .zip(&places)
@@ -867,10 +913,13 @@ fn resolve(
 /// the next scene does not fit), the larger shares first, and the last the rest.
 fn place(
     weights: &[usize],
+    bytes: &[u64],
     limits: &Limits,
     reserve: usize,
 ) -> Result<Vec<(u32, u32)>, CompileError> {
     let total: usize = weights.iter().sum();
+    let total_bytes: u64 = bytes.iter().sum();
+    let byte_cap = limits.menu_vob_bytes;
     let cap = limits.menus_per_titleset.saturating_sub(reserve);
     let too_many = || CompileError::TooManyMenus {
         menus: total,
@@ -880,27 +929,35 @@ fn place(
     if cap == 0 || weights.iter().any(|&w| w > cap) {
         return Err(too_many());
     }
-    for count in total.div_ceil(cap).max(1)..=limits.titlesets {
+    let fewest = total
+        .div_ceil(cap)
+        .max(usize::try_from(total_bytes.div_ceil(byte_cap.max(1))).unwrap_or(usize::MAX))
+        .max(1);
+    for count in fewest..=limits.titlesets {
         let (base, extra) = (total / count, total % count);
         let mut places = Vec::with_capacity(weights.len());
         let (mut titleset, mut size, mut placed, mut share) = (1usize, 0usize, 0usize, 0usize);
+        let mut filled = 0u64;
         share += base + usize::from(extra > 0);
         let mut fits = true;
-        for &w in weights {
-            // Move on once this titleset has its share, or has no room for the scene,
-            // unless it is the last.
-            if titleset < count && size > 0 && (placed + w > share || size + w > cap) {
+        for (&w, &b) in weights.iter().zip(bytes) {
+            // Move on once this titleset has its share, or has no room for the scene
+            // (in menus or in bytes), unless it is the last.
+            let full = size + w > cap || filled + b > byte_cap;
+            if titleset < count && size > 0 && (placed + w > share || full) {
                 titleset += 1;
                 size = 0;
+                filled = 0;
                 share += base + usize::from(titleset <= extra);
             }
-            if size + w > cap {
+            if size + w > cap || filled + b > byte_cap {
                 fits = false;
                 break;
             }
             let first = u32::try_from(size + 1).expect("menus per titleset fit a u32");
             places.push((u32::try_from(titleset).expect("few titlesets"), first));
             size += w;
+            filled += b;
             placed += w;
         }
         if fits {
@@ -934,7 +991,7 @@ mod tests {
             titlesets: 6,
             ..Limits::DVDAUTHOR
         };
-        let places = place(&[1, 10, 3, 2, 1, 10, 3, 10], &limits, 0).unwrap();
+        let places = place(&[1, 10, 3, 2, 1, 10, 3, 10], &[0; 8], &limits, 0).unwrap();
         let mut sizes = BTreeMap::<u32, usize>::new();
         for (&(t, _), w) in places.iter().zip([1, 10, 3, 2, 1, 10, 3, 10]) {
             *sizes.entry(t).or_default() += w;

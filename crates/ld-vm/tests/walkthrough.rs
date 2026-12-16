@@ -4,7 +4,8 @@
 //! floats the ship; at Stoneship's arrival the code the pause menu shows, typed on the
 //! title menu's keypad after starting again, brings play back there with the ship
 //! afloat, and play carries on home to the dock. The keys are found by goals, then
-//! replayed as one script on the disc compiled for each standard.
+//! replayed as one script on the disc compiled for each standard. On the way, the movie
+//! of the card after the first plays through, and the card with the loop shows it.
 
 mod common;
 
@@ -16,8 +17,8 @@ use ld_ir::{Disc, SceneId, VariableId, VideoStandard};
 use ld_mohawk::Archive;
 use ld_myst::{Age, NavGraph, Stack, lower_game, start_card};
 use ld_testkit::game::{
-    LEVER_CARD, LEVER_HOTSPOT, LINK_CARD, SHIP_AFLOAT, START_CARD, STONESHIP_ARRIVAL, myst_archive,
-    stone_archive,
+    LEVER_CARD, LEVER_HOTSPOT, LINK_CARD, MOVIES, SHIP_AFLOAT, START_CARD, STONESHIP_ARRIVAL,
+    myst_archive, stone_archive,
 };
 
 /// The link's hotspot on the link card, and on Stoneship's second card, after their one
@@ -52,6 +53,18 @@ fn the_synthetic_game_is_played_through_with_a_save_code_on_the_way() {
     let afloat = VariableId(SHIP_AFLOAT.into());
     let mut p = Player::new(disc.clone(), &Limits::NATIVE);
     assert_eq!(p.scene(), SceneId(START_CARD.into()));
+    // Forward, the next card plays its movie, then shows its look.
+    let (clip_card, loop_card) = (MOVIES[0].0, MOVIES[1].0);
+    p.use_hotspot(0);
+    assert_eq!(p.scene(), SceneId(clip_card.into()));
+    assert!(p.plays_clips());
+    p.wait();
+    assert_eq!(p.scene(), SceneId(clip_card.into()));
+    assert!(!p.plays_clips());
+    // The card with the loop shows it moving, with its buttons.
+    p.walk_to(SceneId(loop_card.into()));
+    let menu = p.program.menu(p.state.menu).unwrap();
+    assert!(menu.still.is_some() && menu.clips.len() == 1 && !menu.buttons.is_empty());
     // The link does nothing while the ship is down.
     p.walk_to(SceneId(LINK_CARD.into()));
     assert!(!p.shows(LINK));

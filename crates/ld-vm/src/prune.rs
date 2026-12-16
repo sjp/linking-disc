@@ -1159,7 +1159,7 @@ impl Plan {
             Finding::UnusedMenu { menu, scene } => {
                 self.bounded
                     || !self.ours.contains(&scene)
-                    || program.menu(menu).is_some_and(|m| m.still.is_none())
+                    || program.menu(menu).is_some_and(|m| !m.is_shown())
             }
             Finding::UnreachableMenu { .. } => self.bounded,
             Finding::UnconfirmedMenu { .. } => true,

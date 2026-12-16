@@ -37,6 +37,8 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
             width: 544,
             height: 333,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 
@@ -278,6 +280,7 @@ fn stateful_disc_passes() {
             hash: ContentHash([9; 32]),
             kind: MediaKind::Still,
         },
+        motion: None,
     });
     disc.scenes[1].buttons[0].when = Some(Condition::equals(VariableId(1), 0));
     disc.scenes[1].buttons[1].when = Some(Condition::equals(VariableId(1), 1));
@@ -365,6 +368,7 @@ fn unknown_variable_everywhere() {
     disc.scenes[0].variants.push(Variant {
         when: Condition::equals(missing, 0),
         still,
+        motion: None,
     });
     disc.scenes[1].buttons[1].when = Some(Condition::Not(Box::new(Condition::equals(missing, 0))));
     disc.scenes[1].buttons[1].action.effects.push(Effect::Set {
@@ -573,4 +577,29 @@ fn no_way_out_is_not_checked_past_the_state_limit() {
     ]));
     disc.variables[1].values = big;
     assert_eq!(disc.validate(), Ok(()), "not checked past the limit");
+}
+
+#[test]
+fn a_clip_must_be_a_clip_that_lasts() {
+    let clip = |kind, millis| ld_ir::Clip {
+        media: MediaRef {
+            hash: ContentHash([9; 32]),
+            kind,
+        },
+        millis,
+    };
+    let mut disc = ring();
+    disc.scenes[0].clips.push(clip(MediaKind::Clip, 2000));
+    disc.scenes[1].motion = Some(clip(MediaKind::Clip, 500));
+    assert_eq!(disc.validate(), Ok(()));
+    disc.scenes[0].clips.push(clip(MediaKind::Still, 2000));
+    disc.scenes[1].motion = Some(clip(MediaKind::Clip, 0));
+    assert_eq!(
+        problems(&disc),
+        [Problem::BadClip(SceneId(1)), Problem::BadClip(SceneId(2))]
+    );
+    assert!(disc.has_clips());
+    let stills = disc.without_clips();
+    assert!(!stills.has_clips());
+    assert_eq!(stills.validate(), Ok(()));
 }

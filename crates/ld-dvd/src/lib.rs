@@ -31,7 +31,7 @@ mod vob;
 mod xml;
 
 pub use backend::{
-    Backend, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, NATIVE_STAGE,
+    Backend, ClipMedia, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, NATIVE_STAGE,
     NativeBackend, STAGE as DVDAUTHOR_STAGE, VIDEO_TS, VideoTs, menu_overlay,
 };
 pub use error::{Error, Result};

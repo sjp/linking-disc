@@ -12,7 +12,7 @@ use ld_compile::enter_code::{OK, symbol_button};
 use ld_compile::remote::{ENTER_CODE, GET_SAVE_CODE};
 use ld_compile::savecode::SaveCodes;
 use ld_compile::show_code::{NEXT, symbol_screen};
-use ld_compile::{AdjacencyOverrides, Allocation, CompiledDisc, Limits, allocate, compile};
+use ld_compile::{AdjacencyOverrides, Allocation, CompiledDisc, Limits, SKIP, allocate, compile};
 use ld_ir::{Button, ButtonId, Disc, Life, MediaRef, Scene, SceneId, VariableId, VideoStandard};
 use ld_myst::{BUTTON_ID_STEP, original_scene};
 use ld_vm::{Key, State, Vm};
@@ -91,6 +91,16 @@ impl Player {
         self.press(vec![key]);
     }
 
+    /// Whether the menu shown plays a chain of clips.
+    pub fn plays_clips(&self) -> bool {
+        self.program.menu(self.state.menu).unwrap().plays_clips()
+    }
+
+    /// The clips of the menu shown play to their end.
+    pub fn wait(&mut self) {
+        self.press_key(Key::Wait);
+    }
+
     /// Presses `keys` in turn.
     fn press(&mut self, keys: Vec<Key>) {
         let vm = Vm::new(&self.program);
@@ -137,6 +147,9 @@ impl Player {
     fn changes_nothing(&self, state: &State) -> bool {
         let menu = self.program.menu(state.menu).unwrap();
         let source = menu.button(state.button).unwrap().source;
+        if source == SKIP {
+            return true;
+        }
         let scene = self.disc.scene(menu.scene).unwrap();
         let button = scene.buttons.iter().find(|b| b.id == source).unwrap();
         button.action.effects.iter().all(|e| {
@@ -298,6 +311,9 @@ impl Player {
         let touches = |state: &State| {
             let menu = self.program.menu(state.menu).unwrap();
             let source = menu.button(state.button).unwrap().source;
+            if source == SKIP {
+                return false;
+            }
             let scene = self.disc.scene(menu.scene).unwrap();
             let button = scene.buttons.iter().find(|b| b.id == source).unwrap();
             button
@@ -310,13 +326,16 @@ impl Player {
         let mut queue = VecDeque::from([self.state]);
         let mut found = None;
         while let Some(state) = queue.pop_front() {
-            if self.scene_in(&state) == scene {
+            let menu = self.program.menu(state.menu).unwrap();
+            if self.scene_in(&state) == scene && !menu.plays_clips() {
                 found = Some(state);
                 break;
             }
-            for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+            for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
                 if key == Key::Enter
-                    && ((!rides && !self.changes_nothing(&state)) || touches(&state))
+                    && (menu.buttons.is_empty()
+                        || (!rides && !self.changes_nothing(&state))
+                        || touches(&state))
                 {
                     continue;
                 }

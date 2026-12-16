@@ -500,6 +500,7 @@ fn ring(scenes: u32) -> Disc {
                 variants.push(Variant {
                     when: Condition::equals(LEVER, 1),
                     still: still(1),
+                    motion: None,
                 });
             }
             Scene {
@@ -512,6 +513,8 @@ fn ring(scenes: u32) -> Disc {
                     width: 544,
                     height: 333,
                 },
+                clips: Vec::new(),
+                motion: None,
             }
         })
         .collect();

@@ -82,6 +82,8 @@ fn scene(id: u32, buttons: Vec<Button>, variants: Vec<Variant>) -> Scene {
             width: 544,
             height: 333,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 
@@ -93,6 +95,7 @@ fn variant(when: Condition, n: u8) -> Variant {
     Variant {
         when,
         still: still(n),
+        motion: None,
     }
 }
 

@@ -95,6 +95,8 @@ pub fn symbol_screens(codes: &SaveCodes) -> Vec<Vec<(Scene, ScreenStill)>> {
                 on_enter: Vec::new(),
                 buttons,
                 source_size: SCREEN_SIZE,
+                clips: Vec::new(),
+                motion: None,
             };
             let still = ScreenStill {
                 still: scene.still,
@@ -127,6 +129,8 @@ pub fn chain_scene(position: usize) -> Scene {
         on_enter: Vec::new(),
         buttons: Vec::new(),
         source_size: SCREEN_SIZE,
+        clips: Vec::new(),
+        motion: None,
     }
 }
 

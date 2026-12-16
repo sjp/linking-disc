@@ -32,6 +32,9 @@ pub struct Lowering {
     /// the SHA-256 of a text that lists its inputs: the hashes of its images' bytes, the
     /// rectangles of its layers and its lines.
     pub stills: BTreeMap<ContentHash, Still>,
+    /// How the media stage makes each clip, by the hash that names it
+    /// ([`ClipSource::hash`](crate::ClipSource::hash)).
+    pub clips: BTreeMap<ContentHash, crate::ClipSource>,
     /// What was left out.
     pub report: Report,
 }
@@ -221,6 +224,8 @@ pub fn lower_stack<R: Read + Seek>(
             },
             buttons,
             source_size: size,
+            clips: Vec::new(),
+            motion: None,
         });
     }
 
@@ -268,6 +273,7 @@ pub fn lower_stack<R: Read + Seek>(
     Ok(Lowering {
         disc,
         stills,
+        clips: BTreeMap::new(),
         report,
     })
 }

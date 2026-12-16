@@ -82,8 +82,10 @@ pub struct NativeVob {
 /// The VOBs of a disc.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NativeVobs {
-    /// The VOB of each menu.
+    /// The VOB of each menu: of a menu that plays clips, the first clip's.
     pub menus: BTreeMap<MenuRef, NativeVob>,
+    /// The VOBs of the other clips of each menu that plays more than one, in order.
+    pub cells: BTreeMap<MenuRef, Vec<NativeVob>>,
     /// The VOB of each titleset's title, by titleset (counted from 1).
     pub titles: BTreeMap<u32, NativeVob>,
 }
@@ -177,27 +179,40 @@ pub fn native_layout(
                 menu: m,
             };
             let laid = native_menu(menu, &mut |to| lower.jump(to, here));
-            if menu.still.is_none() {
+            if !menu.is_shown() {
                 let mut pgc = Pgc::commands(None, laid.pre);
                 pgc.post = laid.post;
                 pgcs.push(pgc);
                 continue;
             }
-            let vob = vobs.menus.get(&at).ok_or(NativeError::MissingMenuVob(at))?;
-            check_vob(vob, || at.to_string())?;
+            let first = vobs.menus.get(&at).ok_or(NativeError::MissingMenuVob(at))?;
+            let more = vobs.cells.get(&at).map_or(&[][..], Vec::as_slice);
+            if 1 + more.len() != menu.clips.len().max(1) {
+                return Err(NativeError::MissingMenuVob(at));
+            }
             buttons.insert(at, laid.buttons);
-            vob_id += 1;
+            let mut cells = Vec::new();
+            for vob in std::iter::once(first).chain(more) {
+                check_vob(vob, || at.to_string())?;
+                vob_id += 1;
+                let mut cell = cell(vob, vob_id, sectors);
+                // Clips play on, to the next cell or the post commands.
+                if !menu.clips.is_empty() {
+                    cell.still_time = 0;
+                }
+                cells.push(cell);
+                vobus.extend(vob.vobus.iter().map(|v| sectors + v));
+                sectors += vob.sectors;
+            }
             pgcs.push(Pgc {
                 entry: None,
                 pre: laid.pre,
                 post: laid.post,
                 cell_commands: Vec::new(),
-                cells: vec![cell(vob, vob_id, sectors)],
-                palette: vob.palette,
+                cells,
+                palette: first.palette,
                 go_up: 0,
             });
-            vobus.extend(vob.vobus.iter().map(|v| sectors + v));
-            sectors += vob.sectors;
         }
         let has_root = program.remote.menu.is_some();
         if let Some(key) = &program.remote.menu {

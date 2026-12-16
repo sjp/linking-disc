@@ -1,7 +1,7 @@
 //! The two authoring backends play a disc alike, as `ld-vm` plays its program.
 //!
 //! The disc is built for each standard natively and with dvdauthor, each under its own
-//! limits. For each build, `ld-vm` explores the compiled program from first play; then,
+//! limits, both with stills only (`--stills-only`): dvdauthor authors no clips. For each build, `ld-vm` explores the compiled program from first play; then,
 //! from every state it reaches (a menu, its selected button and the registers), every
 //! key of the
 //! remote is pressed on the disc image in libdvdnav, through a small C program
@@ -187,7 +187,8 @@ fn program(dir: &Path, standard: VideoStandard, limits: &Limits, alone: Option<&
                 .disc
         }
         None => lower_game(&mut ages).unwrap().disc,
-    };
+    }
+    .without_clips();
     let options = Options {
         allow: [FindingKind::StateBound].into(),
         ..Options::default()
@@ -303,7 +304,7 @@ fn labels(program: &CompiledDisc, at: MenuRef, spu: Option<&DecodedSpu>) -> (Vec
 }
 
 /// Every state `ld-vm` reaches from first play, with the shortest key sequence to it,
-/// breadth first with the keys in [`Key::ALL`] order; on the keypads, the symbols
+/// breadth first with the keys in [`Key::REMOTE`] order; on the keypads, the symbols
 /// typed are only those of a prefix of one of `codes` (the code of each checkpoint),
 /// as every code typed in full would be far too many states.
 fn states(vm: &Vm<'_>, codes: &[Vec<u8>]) -> Vec<(State, Vec<Key>)> {
@@ -319,7 +320,7 @@ fn states(vm: &Vm<'_>, codes: &[Vec<u8>]) -> Vec<(State, Vec<Key>)> {
     let mut queue = VecDeque::from([(start, Vec::new(), Vec::<u8>::new())]);
     let mut states = Vec::new();
     while let Some((state, keys, typed)) = queue.pop_front() {
-        for key in Key::ALL {
+        for key in Key::REMOTE {
             let next = vm.press(state, key).unwrap();
             let mut more = typed.clone();
             if key == Key::Enter && typed_on(&state).is_some() {
@@ -476,7 +477,7 @@ fn play(
         .current_dir(dir)
         .args(["--source", source, "build", "--standard"])
         .arg(standard.name())
-        .args(["--backend", backend, "--out", &out]);
+        .args(["--backend", backend, "--out", &out, "--stills-only"]);
     if let Some(name) = alone {
         build.args(["--stack", name]);
     }
@@ -526,7 +527,7 @@ fn play(
     assert!(walks.len() > 1, "{standard}: the disc goes somewhere");
     let sequences: Vec<(&[Key], Key)> = walks
         .iter()
-        .flat_map(|keys| Key::ALL.map(|key| (keys.as_slice(), key)))
+        .flat_map(|keys| Key::REMOTE.map(|key| (keys.as_slice(), key)))
         .collect();
     let names = |(keys, key): (&[Key], Key)| -> String {
         let names: Vec<&str> = keys.iter().chain([&key]).map(|k| k.name()).collect();

@@ -48,6 +48,8 @@ fn two_scenes() -> Disc {
                     button(4, 2, ButtonHint::Other),
                 ],
                 source_size: size,
+                clips: Vec::new(),
+                motion: None,
             },
             Scene {
                 variants: Vec::new(),
@@ -59,6 +61,8 @@ fn two_scenes() -> Disc {
                     width: 545,
                     height: 334,
                 },
+                clips: Vec::new(),
+                motion: None,
             },
         ],
         entry: SceneId(1),
@@ -69,7 +73,17 @@ fn two_scenes() -> Disc {
 
 #[test]
 fn round_trip() {
-    let disc = two_scenes();
+    let mut disc = two_scenes();
+    let clip = ld_ir::Clip {
+        media: MediaRef {
+            hash: still(0x33).hash,
+            kind: MediaKind::Clip,
+        },
+        millis: 2500,
+    };
+    disc.scenes[1].clips.push(clip);
+    disc.scenes[0].motion = Some(clip);
+    assert!(disc.to_json().contains("\"kind\": \"clip\""));
     let text = disc.to_json();
     assert!(text.ends_with("}\n"));
     let back = Disc::from_json(&text).unwrap();
@@ -90,6 +104,8 @@ fn exact_text() {
                 width: 544,
                 height: 333,
             },
+            clips: Vec::new(),
+            motion: None,
         }],
         entry: SceneId(7),
         variables: Vec::new(),

@@ -2,7 +2,7 @@
 //! Myst Island and a small Stoneship made entirely in code.
 //!
 //! The image has every Mohawk archive the pipeline extracts, at the top of the volume,
-//! and the `QTW` movie directory (empty). `MYST.DAT` has six cards with generated
+//! and the `QTW` movie directory with two small movies ([`MOVIES`]). `MYST.DAT` has six cards with generated
 //! geometric pictures, hotspot lists with plain go-to-card records, one navigation
 //! script and a link to Stoneship, cursor lists and cursor hot points. It also has a
 //! small puzzle on game state: a lever on one card floats the ship (the game's "ship
@@ -15,7 +15,8 @@
 //! The bytes are a pure function of the code: [`game_iso`] gives the same image on
 //! every machine, so the image can be identified by its hash like the real disc.
 
-use crate::hotspot::{HotspotListBuilder, SwitchPayload, hot_point, script};
+use crate::hotspot::{HotspotListBuilder, SwitchPayload, hot_point, path, script};
+use crate::movie::raw_movie;
 use crate::picture::{bmp24, direct_pict, lz_bmp};
 use crate::{CardBuilder, CursorListBuilder, IsoBuilder, MohawkBuilder};
 
@@ -236,6 +237,45 @@ const STONESHIP: [Card; 2] = [
     },
 ];
 
+/// The cards that play a movie when shown, by a movie hotspot after their other
+/// hotspots: the card, the movie's path in the image, whether it loops, and its
+/// number of pictures at [`MOVIE_FPS`]. The first plays once on arriving at the card
+/// (2 s), the second loops as the card's look (1 s).
+pub const MOVIES: [(u16, &str, bool, usize); 2] = [
+    (START_CARD + 1, "QTW/SYNTH/BLINK.MOV", false, 20),
+    (START_CARD + 4, "QTW/SYNTH/SPIN.MOV", true, 10),
+];
+
+/// The pictures a second of the synthetic movies.
+const MOVIE_FPS: u32 = 10;
+
+/// The size of a synthetic movie's pictures, and where they go on their card.
+const MOVIE_SIZE: (u16, u16) = (64, 48);
+const MOVIE_AT: (i16, i16) = (100, 60);
+
+/// The synthetic movie of `pictures` pictures: a bar moving across a field whose
+/// colour depends on `seed`.
+pub fn movie(seed: u8, pictures: usize) -> Vec<u8> {
+    let (width, height) = MOVIE_SIZE;
+    let frames: Vec<Vec<u8>> = (0..pictures)
+        .map(|n| {
+            let bar = (n * usize::from(width) / pictures) as u16;
+            let mut rgb = Vec::new();
+            for y in 0..height {
+                for x in 0..width {
+                    if x.abs_diff(bar) < 6 {
+                        rgb.extend([255, 255, 255]);
+                    } else {
+                        rgb.extend([seed, (y * 4) as u8, (x * 3) as u8]);
+                    }
+                }
+            }
+            rgb
+        })
+        .collect();
+    raw_movie(width, height, MOVIE_FPS, &frames)
+}
+
 /// The picture of the lever's card with the ship afloat: the card's own picture ID plus
 /// this.
 const AFLOAT_PICTURE: u16 = 100;
@@ -313,6 +353,24 @@ fn archive(cards: &[Card], tint: u8) -> Vec<u8> {
             };
             cursors = cursors.cursor(index as u16, cursor(4));
         }
+        if let Some(&(_, file, loops, _)) = MOVIES.iter().find(|m| m.0 == card.id) {
+            // The path as the game writes it, then the place (the top less one),
+            // whether it loops, and that it starts when the card is shown.
+            let (left, top) = MOVIE_AT;
+            let mut payload = script(&[]);
+            payload.extend(path(&format!("/{}", file.to_ascii_lowercase())));
+            payload.extend([
+                left.cast_unsigned(),
+                (top - 1).cast_unsigned(),
+                u16::from(loops),
+                0,
+                0,
+                1,
+                0,
+            ]);
+            let (width, height) = (MOVIE_SIZE.0 as i16, MOVIE_SIZE.1 as i16);
+            hotspots = hotspots.hotspot(6, 2, [left, top, left + width, top + height], 0, &payload);
+        }
         let mut view = CardBuilder::new();
         if card.ship == Ship::Lever {
             let index = card.hotspots.len();
@@ -350,6 +408,9 @@ pub fn game_iso() -> Vec<u8> {
         iso.add_file(name, placeholder);
     }
     iso.add_dir("QTW");
+    for (n, &(_, file, _, pictures)) in MOVIES.iter().enumerate() {
+        iso.add_file(file, movie(80 * n as u8 + 60, pictures));
+    }
     iso.build()
 }
 

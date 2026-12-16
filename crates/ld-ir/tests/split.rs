@@ -65,6 +65,8 @@ fn scene(id: SceneId, buttons: Vec<Button>) -> Scene {
             width: 100,
             height: 10,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 
@@ -121,6 +123,7 @@ fn disc() -> Disc {
         .map(|u| Variant {
             when: compare(V, Comparison::Eq, u),
             still: still(u8::try_from(u).expect("small")),
+            motion: None,
         })
         .collect();
     dial.on_enter = vec![Effect::Set {

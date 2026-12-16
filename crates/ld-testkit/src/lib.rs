@@ -8,6 +8,7 @@ pub mod game;
 pub mod hotspot;
 pub mod iso;
 pub mod mohawk;
+pub mod movie;
 pub mod picture;
 pub mod scratch;
 pub mod script;

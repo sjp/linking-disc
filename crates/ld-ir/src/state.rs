@@ -259,6 +259,10 @@ pub struct Variant {
     pub when: Condition,
     /// The still.
     pub still: crate::MediaRef,
+    /// A clip played over and over in place of the still, with the scene's buttons
+    /// live; none for a still look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<crate::Clip>,
 }
 
 #[cfg(test)]

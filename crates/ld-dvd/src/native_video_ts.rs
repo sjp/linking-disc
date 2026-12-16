@@ -10,8 +10,9 @@
 //!
 //! [`author_native`] does this for a compiled disc and its media: each menu shows its
 //! still with its highlight overlay ([`menu_overlay`]), each title the still of its
-//! titleset's first menu without one, and every VOB has the same AC-3 frame of
-//! silence.
+//! titleset's first menu without one, and every such VOB has the same AC-3 frame of
+//! silence. A menu that plays clips has a VOB for each, one after another, muxed as
+//! motion VOBs with the clip's sound and the menu's buttons, if it has any.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -23,8 +24,8 @@ use ld_compile::{CompiledDisc, MenuRef};
 use crate::error::{Error, IoContext, Result};
 use crate::ifo::{SECTOR, write};
 use crate::{
-    DiscMedia, MuxedVob, NativeProgram, NativeVob, NativeVobs, NavPack, VobStreams, menu_overlay,
-    native_layout,
+    DiscMedia, MotionStreams, MuxedVob, NativeProgram, NativeVob, NativeVobs, NavPack, VobStreams,
+    menu_overlay, native_layout,
 };
 
 /// Which VOB of a disc.
@@ -32,6 +33,9 @@ use crate::{
 pub enum VobAt {
     /// A menu's.
     Menu(MenuRef),
+    /// The VOB of a menu's clip, by the clip's index in the menu's list (counted from
+    /// 0): its cell.
+    Clip(MenuRef, usize),
     /// The title of a titleset (counted from 1).
     Title(u32),
 }
@@ -40,6 +44,7 @@ impl fmt::Display for VobAt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             VobAt::Menu(at) => write!(f, "the VOB of {at}"),
+            VobAt::Clip(at, n) => write!(f, "the VOB of clip {} of {at}", n + 1),
             VobAt::Title(t) => write!(f, "the title VOB of titleset {t}"),
         }
     }
@@ -92,16 +97,33 @@ pub fn write_native(
 ) -> Result<NativeProgram> {
     let mut vobs = NativeVobs::default();
     let mut pending = Vec::new();
+    // Each titleset's VOBs, in order, are its VOBs 1, 2 and so on: one for each menu
+    // with a still, and one for each clip of a menu that plays clips.
+    let mut vob_ids = std::collections::BTreeMap::new();
     for (titleset, t) in program.titlesets.iter().zip(1u32..) {
-        let menus: Vec<MenuRef> = (1u32..)
-            .zip(&titleset.menus)
-            .filter(|(_, m)| m.still.is_some())
-            .map(|(menu, _)| MenuRef { titleset: t, menu })
-            .collect();
-        let list: Vec<VobAt> = menus.iter().copied().map(VobAt::Menu).collect();
+        let mut list = Vec::new();
+        for (menu, m) in (1u32..).zip(&titleset.menus) {
+            let at = MenuRef { titleset: t, menu };
+            if !m.clips.is_empty() {
+                list.extend((0..m.clips.len()).map(|n| VobAt::Clip(at, n)));
+            } else if m.still.is_some() {
+                list.push(VobAt::Menu(at));
+            }
+        }
+        for (&at, id) in list.iter().zip(1u16..) {
+            vob_ids.insert(at, id);
+        }
         let path = dir.join(format!("VTS_{t:02}_0.VOB"));
         let written = write_vobs(&path, &list, &mut mux, &mut pending)?;
-        vobs.menus.extend(menus.into_iter().zip(written));
+        for (at, vob) in list.into_iter().zip(written) {
+            match at {
+                VobAt::Menu(m) | VobAt::Clip(m, 0) => {
+                    vobs.menus.insert(m, vob);
+                }
+                VobAt::Clip(m, _) => vobs.cells.entry(m).or_default().push(vob),
+                VobAt::Title(_) => unreachable!("menus only"),
+            }
+        }
         let path = dir.join(format!("VTS_{t:02}_1.VOB"));
         let written = write_vobs(&path, &[VobAt::Title(t)], &mut mux, &mut pending)?;
         vobs.titles.extend(written.into_iter().map(|vob| (t, vob)));
@@ -110,26 +132,11 @@ pub fn write_native(
     let native = native_layout(program, &vobs)?;
     write(&native.layout)?.write_to(dir)?;
 
-    // Each titleset's menus with a still are its VOBs 1, 2 and so on, in order.
-    let mut vob_ids = std::collections::BTreeMap::new();
-    for p in &pending {
-        if let VobAt::Menu(m) = p.at {
-            let next = vob_ids
-                .range(
-                    MenuRef {
-                        titleset: m.titleset,
-                        menu: 0,
-                    }..m,
-                )
-                .count();
-            vob_ids.insert(m, u16::try_from(next + 1).unwrap_or(u16::MAX));
-        }
-    }
     let mut file: Option<(&Path, File)> = None;
     for p in &pending {
         let (vob_id, commands) = match p.at {
-            VobAt::Menu(m) => (
-                vob_ids[&m],
+            VobAt::Menu(m) | VobAt::Clip(m, _) => (
+                vob_ids[&p.at],
                 native.buttons.get(&m).map_or(&[][..], Vec::as_slice),
             ),
             VobAt::Title(_) => (1, &[][..]),
@@ -170,6 +177,31 @@ pub fn author_native(
     write_native(dir, program, |at| {
         let (video, overlay) = match at {
             VobAt::Menu(m) => (still(m)?, Some(menu_overlay(program, media, m)?)),
+            VobAt::Clip(m, n) => {
+                let menu = program.menu(m).ok_or(Error::NoMenu(m))?;
+                let clip = menu.clips[n].media;
+                let files = media.clips.get(&clip).ok_or(Error::MissingClip {
+                    at: m,
+                    clip: clip.hash,
+                })?;
+                let video = fs::read(&files.video).at(&files.video)?;
+                let sound = match &files.sound {
+                    Some(path) => fs::read(path).at(path)?,
+                    None => Vec::new(),
+                };
+                let overlay = if menu.buttons.is_empty() {
+                    None
+                } else {
+                    Some(menu_overlay(program, media, m)?)
+                };
+                return MuxedVob::mux_motion(&MotionStreams {
+                    standard: program.standard,
+                    video: &video,
+                    audio: &sound,
+                    overlay: overlay.as_ref(),
+                })
+                .map_err(|source| Error::Mux { at, source });
+            }
             VobAt::Title(titleset) => (still(first_still(program, titleset)?)?, None),
         };
         MuxedVob::mux(&VobStreams {

@@ -439,17 +439,20 @@ impl Disc {
             // The first variant that holds is shown: one that always holds in the copy
             // stands for the scene's own still, and those after it are never shown.
             let mut still = original.still;
+            let mut motion = original.motion;
             let mut variants = Vec::new();
             for v in &original.variants {
                 match held.restrict(&v.when) {
                     Tri::Never => {}
                     Tri::Always => {
                         still = v.still;
+                        motion = v.motion;
                         break;
                     }
                     Tri::When(when) => variants.push(crate::Variant {
                         when,
                         still: v.still,
+                        motion: v.motion,
                     }),
                 }
             }
@@ -494,6 +497,8 @@ impl Disc {
                 on_enter: Vec::new(),
                 buttons,
                 source_size: original.source_size,
+                clips: original.clips.clone(),
+                motion,
             });
         }
 

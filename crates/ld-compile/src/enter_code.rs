@@ -138,6 +138,8 @@ fn screen_scene(id: SceneId, still: ScreenStill, targets: Vec<Option<SceneId>>) 
         on_enter: Vec::new(),
         buttons,
         source_size: SCREEN_SIZE,
+        clips: Vec::new(),
+        motion: None,
     }
 }
 
@@ -264,6 +266,8 @@ pub fn loader_scene() -> Scene {
         on_enter: Vec::new(),
         buttons: Vec::new(),
         source_size: SCREEN_SIZE,
+        clips: Vec::new(),
+        motion: None,
     }
 }
 

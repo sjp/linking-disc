@@ -45,6 +45,8 @@ fn scene(id: u32, buttons: &[(u32, SourceRect, ButtonHint)]) -> Scene {
             width: W,
             height: H,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 

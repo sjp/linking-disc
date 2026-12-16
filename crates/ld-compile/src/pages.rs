@@ -109,6 +109,8 @@ impl PagesScreen {
             on_enter: Vec::new(),
             buttons: Vec::new(),
             source_size: SCREEN_SIZE,
+            clips: Vec::new(),
+            motion: None,
         }
     }
 
@@ -178,6 +180,8 @@ fn look(index: usize, screen: ListScreen, next: bool) -> (Scene, ScreenStill) {
         on_enter: Vec::new(),
         buttons,
         source_size: SCREEN_SIZE,
+        clips: Vec::new(),
+        motion: None,
     };
     let still = ScreenStill {
         still,

@@ -78,6 +78,10 @@ enum Command {
         /// changes no output [default: the number of CPUs].
         #[arg(long, value_name = "N", value_parser = parse_jobs)]
         jobs: Option<NonZeroUsize>,
+        /// Leave the clips out, as the dvdauthor backend always does, so that the two
+        /// backends can be compared.
+        #[arg(long)]
+        stills_only: bool,
     },
     /// Rebuild in a fresh work cache and check every stage against the expected
     /// hashes, naming the first stage that differs.
@@ -218,6 +222,7 @@ fn run(cli: Cli) -> Result<()> {
             out,
             authoring,
             jobs,
+            stills_only,
         } => pipeline::run(
             &source,
             &tools,
@@ -228,6 +233,7 @@ fn run(cli: Cli) -> Result<()> {
                 out,
                 authoring,
                 jobs: jobs.unwrap_or_else(default_jobs),
+                stills_only,
             },
         ),
         Command::Verify { standard, jobs } => {

@@ -884,7 +884,7 @@ impl Explorer<'_, '_> {
                 scene,
             });
         }
-        if key == Key::Enter && next.menu != input.menu {
+        if matches!(key, Key::Enter | Key::Wait) && next.menu != input.menu {
             self.notes.way_out.insert(input.menu);
         }
     }

@@ -43,6 +43,8 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
             width: 544,
             height: 333,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 
@@ -518,4 +520,103 @@ fn bad_overrides_are_an_error() {
     )
     .unwrap_err();
     assert!(matches!(err, CompileError::Layout(_)));
+}
+
+fn clip(n: u8, millis: u32) -> ld_ir::Clip {
+    ld_ir::Clip {
+        media: MediaRef {
+            hash: ContentHash([n; 32]),
+            kind: MediaKind::Clip,
+        },
+        millis,
+    }
+}
+
+#[test]
+fn clips_play_on_entering_their_scene_and_motion_loops() {
+    let mut disc = three_scenes();
+    disc.scenes[2].clips = vec![clip(1, 2000), clip(2, 1000)];
+    disc.scenes[1].motion = Some(clip(3, 1000));
+    let program = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap();
+    let menus: Vec<_> = program.menus().collect();
+    // Scene 30's look, then its chain of clips, which goes on to the look.
+    let (look_at, _) = menus
+        .iter()
+        .find(|(_, m)| m.scene == SceneId(30) && m.still.is_some())
+        .unwrap();
+    let (chain_at, chain) = menus
+        .iter()
+        .find(|(_, m)| m.scene == SceneId(30) && m.plays_clips())
+        .unwrap();
+    assert_eq!(chain.clips, [clip(1, 2000), clip(2, 1000)]);
+    assert!(chain.buttons.is_empty(), "short clips have no skip button");
+    assert_eq!(chain.post, [Command::JumpMenu(*look_at)]);
+    // Buttons to scene 30 enter the chain.
+    let (_, fork) = menus.iter().find(|(_, m)| m.scene == SceneId(10)).unwrap();
+    assert_eq!(fork.buttons[0].command, Command::JumpMenu(*chain_at));
+    // Scene 20's look loops its motion.
+    let (motion_at, motion) = menus.iter().find(|(_, m)| m.scene == SceneId(20)).unwrap();
+    assert_eq!(motion.clips, [clip(3, 1000)]);
+    assert!(motion.still.is_some() && !motion.plays_clips());
+    assert_eq!(motion.post, [Command::JumpMenu(*motion_at)]);
+}
+
+#[test]
+fn a_long_clip_has_a_button_that_skips_it() {
+    let mut disc = three_scenes();
+    disc.scenes[2].clips = vec![clip(1, 2000), clip(2, 12_000)];
+    let program = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap();
+    let (_, chain) = program.menus().find(|(_, m)| m.plays_clips()).unwrap();
+    assert_eq!(chain.buttons.len(), 1);
+    assert_eq!(chain.buttons[0].source, ld_compile::SKIP);
+    assert_eq!(chain.default_button, 1);
+    assert_eq!(chain.buttons[0].command, chain.post[0]);
+}
+
+#[test]
+fn clips_over_a_titleset_s_menu_vobs_are_an_error_of_their_own() {
+    let mut disc = three_scenes();
+    // 900 s at 10.08 Mbit/s is more than 1 GiB.
+    disc.scenes[0].clips = vec![clip(1, 900_000)];
+    let error = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            CompileError::ClipsTooLarge {
+                scene: SceneId(10),
+                max: ld_compile::MENU_VOB_BYTES,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    // Smaller clips that do not fit together go to titlesets of their own.
+    disc.scenes[0].clips = vec![clip(1, 500_000)];
+    disc.scenes[1].clips = vec![clip(2, 500_000)];
+    let program = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap();
+    assert!(program.titlesets.len() >= 2);
 }

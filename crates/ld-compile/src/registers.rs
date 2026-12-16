@@ -741,6 +741,8 @@ mod tests {
                 width: 544,
                 height: 332,
             },
+            clips: Vec::new(),
+            motion: None,
         }
     }
 

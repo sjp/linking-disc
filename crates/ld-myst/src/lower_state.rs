@@ -2498,11 +2498,14 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                 .map(|(when, hash)| Variant {
                     when: when.clone(),
                     still: media(*hash),
+                    motion: None,
                 })
                 .collect(),
             on_enter: on_enter[scene].to_vec(),
             buttons: list,
             source_size: look.size,
+            clips: Vec::new(),
+            motion: None,
         });
     }
 
@@ -2577,9 +2580,11 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let ids: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
     disc.checkpoints = checkpoints(&[(stack.name.as_str(), ids)], &disc.variables);
     disc.pages = pages(&disc.scenes, &disc.variables);
+    let clips = crate::clips::lower_clips(stack, &mut disc);
     Ok(Lowering {
         disc,
         stills,
+        clips,
         report,
     })
 }

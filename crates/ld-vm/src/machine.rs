@@ -31,11 +31,28 @@ pub enum Key {
     Menu,
     /// The Return key.
     Return,
+    /// No key: the clips of the menu shown play to their end, and its post commands
+    /// run. On a menu without clips it does nothing.
+    Wait,
 }
 
 impl Key {
-    /// Every key, in the order the exploration tries them.
-    pub const ALL: [Key; 8] = [
+    /// Every key, and waiting for the clips to end, in the order the exploration tries
+    /// them.
+    pub const ALL: [Key; 9] = [
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Enter,
+        Key::Title,
+        Key::Menu,
+        Key::Return,
+        Key::Wait,
+    ];
+
+    /// The keys of the remote: every key but [`Key::Wait`].
+    pub const REMOTE: [Key; 8] = [
         Key::Up,
         Key::Down,
         Key::Left,
@@ -60,6 +77,7 @@ impl Key {
             Key::Title => "Title",
             Key::Menu => "Menu",
             Key::Return => "Return",
+            Key::Wait => "Wait",
         }
     }
 }
@@ -218,7 +236,9 @@ const MAX_CHAIN: usize = 1 << 16;
 /// commands; if one jumps, the jump is taken at once and the menu is never shown.
 /// Otherwise the menu's still is shown with its default button selected; a menu
 /// without buttons is shown with none selected, and only the Title, Menu and Return
-/// keys do anything there. Stills never end, so post commands never run. A list of
+/// keys do anything there. Stills never end; a menu's clips end when the machine is
+/// told to wait for them ([`Key::Wait`]), and then its post commands run: a chain of
+/// clips goes on, and a look's motion starts again. A list of
 /// commands runs in order until a jump leaves the program chain; one that ends without
 /// a jump leaves the menu shown, with whatever its register commands changed.
 #[derive(Clone, Copy, Debug)]
@@ -343,6 +363,11 @@ impl<'a> Vm<'a> {
             Key::Title => return remote(self.disc.remote.title, note),
             Key::Menu => return remote(self.disc.remote.menu, note),
             Key::Return => return remote(self.disc.remote.r#return, note),
+            Key::Wait if menu.clips.is_empty() => return Ok(state),
+            Key::Wait => {
+                let from = Origin::Post { menu: state.menu };
+                return self.follow(state, from, &menu.post, note, shadow);
+            }
             _ if menu.buttons.is_empty() => return Ok(state),
             _ => {}
         }
@@ -373,7 +398,9 @@ impl<'a> Vm<'a> {
                 };
                 self.follow(state, from, &button.commands(), note, shadow)
             }
-            Key::Title | Key::Menu | Key::Return => unreachable!("remote keys are handled above"),
+            Key::Title | Key::Menu | Key::Return | Key::Wait => {
+                unreachable!("remote keys and waiting are handled above")
+            }
         }
     }
 
@@ -437,7 +464,7 @@ impl<'a> Vm<'a> {
             let from = Origin::Pre { menu: current };
             match self.execute(from, &menu.pre, &mut registers, note, shadow) {
                 Some(next) => current = next,
-                None if menu.still.is_none() => return Err(Fault::NoStill(current)),
+                None if !menu.is_shown() => return Err(Fault::NoStill(current)),
                 None if menu.buttons.is_empty() => {
                     return Ok(State {
                         menu: current,

@@ -29,9 +29,12 @@ use image::RgbImage;
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate};
-use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
+use ld_dvd::{Backend, ClipMedia, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
-use ld_media::{Layer, Line, Screen, composite, draw_lines, encode_still};
+use ld_media::{
+    Backdrop, Layer, Line, MOVIE_QUANTISER, Screen, Sound, composite, draw_lines, encode_clip,
+    encode_sound, encode_still,
+};
 use ld_mohawk::{Archive, decode_image};
 use ld_myst::{
     Age, Game, ImageRef, NavGraph, Stack, Still, end_screens, lower_game, lower_stack_with_state,
@@ -92,8 +95,10 @@ pub struct Options {
     pub standard: VideoStandard,
     pub out: PathBuf,
     pub authoring: Authoring,
-    /// The number of threads the stills are made in. It changes no output.
+    /// The number of threads the stills and clips are made in. It changes no output.
     pub jobs: NonZeroUsize,
+    /// Whether to leave the clips out, as the dvdauthor backend always does.
+    pub stills_only: bool,
 }
 
 /// The base name of the output files of a build: of the whole game, or of one age.
@@ -256,6 +261,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         );
     }
     let standard = options.standard;
+    let tools_all = tools;
     let tools = BuildTools::get(tools, options.authoring)?;
     // The tools run in cache entries, on files of other entries: their paths must not
     // be relative to the current directory.
@@ -365,6 +371,14 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         end_screens: end_screens(),
         ..ld_vm::Options::default()
     };
+    // The dvdauthor backend authors stills only.
+    let stills_ir;
+    let ir = if options.stills_only || options.authoring == Authoring::Dvdauthor {
+        stills_ir = ir.without_clips();
+        &stills_ir
+    } else {
+        ir
+    };
     let pruned = compile_pruned(ir, &overrides, standard, &limits, &check_options)
         .with_context(|| format!("cannot compile the disc for {standard}"))?;
     let (disc, program, report) = (&pruned.disc, &pruned.program, &pruned.report);
@@ -379,7 +393,8 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     progress.done(
         "compile",
         format!(
-            "{menus} menus in {} titlesets for {standard}, compiled {} times{}",
+            "{menus} menus{} in {} titlesets for {standard}, compiled {} times{}",
+            clip_menus(program),
             program.titlesets.len(),
             pruned.rounds,
             if overrides_digest.is_some() {
@@ -528,7 +543,18 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         format!("{} stills, {still_bytes} bytes", stills.len()),
     );
 
-    let media = DiscMedia::new(disc, stills);
+    let mut media = DiscMedia::new(disc, stills);
+    media.clips = make_clips(
+        &cache,
+        tools_all,
+        &extracted.entry,
+        &game,
+        program,
+        standard,
+        options.jobs,
+        &mut stages,
+        &mut progress,
+    )?;
     let (stage, video_ts) = match &tools.dvdauthor {
         None => (
             ld_dvd::NATIVE_STAGE,
@@ -754,6 +780,138 @@ where
 
 /// The picture of a still: its image, with the parts of its layers, then its lines,
 /// drawn over it.
+/// The menus of `program` that play clips, as the compile stage's progress gives them:
+/// nothing on a disc without clips.
+fn clip_menus(program: &ld_compile::CompiledDisc) -> String {
+    let chains = program.menus().filter(|(_, m)| m.plays_clips()).count();
+    let motion = program
+        .menus()
+        .filter(|(_, m)| m.still.is_some() && !m.clips.is_empty())
+        .count();
+    if chains + motion == 0 {
+        String::new()
+    } else {
+        format!(" ({chains} chains of clips, {motion} in motion)")
+    }
+}
+
+/// Encodes the clips `program` plays, each with its movie's sound if it has one, in a
+/// pool of `jobs` threads gathered in order, and records the `clips` stage: nothing on
+/// a disc without clips, so that its stages stay as they were.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one input of the clips or one record of the build"
+)]
+fn make_clips(
+    cache: &Cache,
+    tools: &Tools,
+    extracted: &ld_cache::Entry,
+    game: &Game,
+    program: &ld_compile::CompiledDisc,
+    standard: VideoStandard,
+    jobs: NonZeroUsize,
+    stages: &mut Vec<StageHashes>,
+    progress: &mut Progress,
+) -> Result<BTreeMap<MediaRef, ClipMedia>> {
+    let played: BTreeSet<MediaRef> = program
+        .menus()
+        .flat_map(|(_, m)| m.clips.iter().map(|c| c.media))
+        .collect();
+    if played.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let ffmpeg = tools.get("ffmpeg")?;
+    let ffprobe = tools.get("ffprobe")?;
+    // Each clip with the age whose lowering made it, and how.
+    let mut list = Vec::new();
+    for clip in &played {
+        let (age, source) = game
+            .ages
+            .iter()
+            .enumerate()
+            .find_map(|(age, l)| l.clips.get(&clip.hash).map(|s| (age, s)))
+            .with_context(|| format!("no lowering makes clip {}", clip.hash))?;
+        list.push((*clip, age, source));
+    }
+    let files = extracted.files_dir();
+    let made = map_in_order(
+        jobs,
+        &list,
+        || (),
+        |(), (clip, age, source)| {
+            let lowering = &game.ages[*age];
+            let recipe = lowering
+                .stills
+                .get(&source.still)
+                .with_context(|| format!("clip {}: no still {}", clip.hash, source.still))?;
+            let mut archive = extract::open_archive(extracted, &lowering.report.stack)?;
+            let look = render_still(&mut archive, recipe)?;
+            let movie = files.join("qtw").join(format!("{}.mov", source.movie));
+            let encoded = encode_clip(
+                cache,
+                &ffmpeg,
+                &ffprobe,
+                &ld_media::Clip {
+                    movie: &movie,
+                    backdrop: Backdrop::Card {
+                        look: &look,
+                        left: source.left,
+                        top: source.top,
+                    },
+                    standard,
+                    quantiser: MOVIE_QUANTISER,
+                },
+            )
+            .with_context(|| format!("cannot encode clip {} of {}", clip.hash, source.movie))?;
+            let info = ld_media::probe(&ffprobe, &movie)?;
+            let sound = if info
+                .streams
+                .iter()
+                .any(|s| matches!(s.kind, ld_media::StreamKind::Audio(_)))
+            {
+                Some(
+                    encode_sound(cache, &ffmpeg, Sound::Movie(&movie))
+                        .with_context(|| format!("cannot encode the sound of {}", source.movie))?,
+                )
+            } else {
+                None
+            };
+            Ok((encoded, sound))
+        },
+    )
+    .context("cannot make the clips")?;
+    let mut keys = Vec::new();
+    let mut hashes = Vec::new();
+    let mut bytes = 0;
+    let mut clips = BTreeMap::new();
+    for ((clip, _, _), (encoded, sound)) in list.iter().zip(made) {
+        keys.push(encoded.key.to_string());
+        hashes.push(file_digest(&encoded.path)?.to_string());
+        bytes += encoded.bytes;
+        if let Some(sound) = &sound {
+            keys.push(sound.key.to_string());
+            hashes.push(file_digest(&sound.path)?.to_string());
+            bytes += sound.bytes;
+        }
+        clips.insert(
+            *clip,
+            ClipMedia {
+                video: encoded.path,
+                sound: sound.map(|s| s.path),
+            },
+        );
+    }
+    // One key and one output hash for all the clips, as for the stills: in clip order,
+    // each clip's sound after it.
+    stages.push(StageHashes::new(
+        "clips",
+        Some(Digest::of_bytes(keys.join("\n").as_bytes())),
+        Some(Digest::of_bytes(hashes.join("\n").as_bytes())),
+    ));
+    progress.done("clips", format!("{} clips, {bytes} bytes", clips.len()));
+    Ok(clips)
+}
+
 fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Result<RgbImage> {
     let mut decode = |image: ImageRef| -> Result<RgbImage> {
         let data = archive

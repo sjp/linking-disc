@@ -33,6 +33,19 @@ pub enum Error {
     #[error("{0} has no still")]
     NoStill(MenuRef),
 
+    /// A menu plays clips, which the dvdauthor backend does not author.
+    #[error("{0} plays clips; the dvdauthor backend authors stills only")]
+    Clips(MenuRef),
+
+    /// A clip the program plays has no encoded media.
+    #[error("{at}: clip {clip} has no encoded media")]
+    MissingClip {
+        /// The menu.
+        at: MenuRef,
+        /// The clip's hash.
+        clip: ld_ir::ContentHash,
+    },
+
     /// No menu of a titleset has a still for its title to show.
     #[error("no menu of titleset {0} has a still")]
     NoStillInTitleset(u32),

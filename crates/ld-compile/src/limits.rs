@@ -38,6 +38,8 @@ pub struct Limits {
     pub reserved_gprms: Gprms,
     /// How the backend lays out navigation commands.
     pub authoring: Authoring,
+    /// The most bytes of a titleset's menu VOBs, which are one file.
+    pub menu_vob_bytes: u64,
 }
 
 impl Limits {
@@ -52,6 +54,7 @@ impl Limits {
         titlesets: 99,
         reserved_gprms: Gprms::range(SPILL, SPILL),
         authoring: Authoring::Dvdauthor,
+        menu_vob_bytes: MENU_VOB_BYTES,
     };
 
     /// The limits of the native writer. A menu domain may hold 32,767 program chains,
@@ -66,7 +69,41 @@ impl Limits {
         titlesets: 99,
         reserved_gprms: Gprms::NONE,
         authoring: Authoring::Native,
+        menu_vob_bytes: MENU_VOB_BYTES,
     };
+}
+
+/// The most bytes of a titleset's menu VOBs: one file, `VTS_nn_0.VOB`, of at most
+/// 1 GiB.
+pub const MENU_VOB_BYTES: u64 = 1 << 30;
+
+/// The most bytes a still menu's VOB takes: its I-frame fits the decoder's video
+/// buffer (224 KiB), with room for its NAV pack, subpicture and silent sound.
+pub const STILL_MENU_BYTES: u64 = 256 * 1024;
+
+/// The bytes a clip may take per millisecond of play at most: the program stream's
+/// rate, 10.08 Mbit/s, which no VOB exceeds.
+pub const CLIP_BYTES_PER_MILLI: u64 = 1260;
+
+/// Clips longer than this, in milliseconds, have a button that skips them.
+pub const SKIP_AFTER_MILLIS: u32 = 10_000;
+
+/// The most bytes a clip's VOB can take: its length at the program stream's rate, and
+/// a second more for the start delay and the last VOBU's padding.
+pub fn clip_bytes(clip: &ld_ir::Clip) -> u64 {
+    (u64::from(clip.millis) + 1000) * CLIP_BYTES_PER_MILLI
+}
+
+/// The most bytes the VOBs of `menu` can take in its titleset's menu VOBs: its clips,
+/// or its still, or nothing for a chain of commands only.
+pub fn menu_bytes(menu: &Menu) -> u64 {
+    if !menu.clips.is_empty() {
+        menu.clips.iter().map(clip_bytes).sum()
+    } else if menu.still.is_some() {
+        STILL_MENU_BYTES
+    } else {
+        0
+    }
 }
 
 impl Default for Limits {

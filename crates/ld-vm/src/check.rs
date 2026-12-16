@@ -761,7 +761,7 @@ fn report(
     let entered_chains = explored
         .entered
         .iter()
-        .filter(|&&at| disc.menu(at).is_some_and(|m| m.still.is_none()));
+        .filter(|&&at| disc.menu(at).is_some_and(|m| !m.is_shown()));
     let shown_scenes: BTreeSet<SceneId> = explored
         .shown
         .keys()
@@ -778,7 +778,7 @@ fn report(
         {
             found.insert(Finding::JumpLoop { menu, scene });
         }
-        let reached = if m.still.is_some() {
+        let reached = if m.is_shown() {
             explored.shown.contains_key(&menu)
         } else {
             explored.entered.contains(&menu)
@@ -790,12 +790,20 @@ fn report(
                 Finding::UnreachableMenu { menu, scene }
             });
         }
-        if m.still.is_none() {
+        if !m.is_shown() {
             // A chain of commands only is never shown.
             continue;
         }
         if m.buttons.is_empty() {
-            if !options.end_screens.contains(&scene) {
+            // A chain of clips goes on when they end.
+            let plays_on = m.plays_clips()
+                && (!reached
+                    || explored.way_out.contains(&menu)
+                    || explored.shown.get(&menu).is_some_and(|&node| {
+                        vm.press(explored.nodes[node].state, Key::Wait)
+                            .is_ok_and(|s| s.menu != menu)
+                    }));
+            if !plays_on && !options.end_screens.contains(&scene) {
                 found.insert(Finding::NoWayOut { menu, scene });
             }
             continue;
@@ -2253,6 +2261,9 @@ impl<'a, 'o> Explorer<'a, 'o> {
             }
         }
         moves.extend([Key::Title, Key::Menu, Key::Return].map(|k| (state.button, k)));
+        if !menu.clips.is_empty() {
+            moves.push((state.button, Key::Wait));
+        }
         moves
     }
 
@@ -2303,7 +2314,7 @@ impl<'a, 'o> Explorer<'a, 'o> {
                 return None;
             }
         };
-        if key == Key::Enter && next.menu != state.menu {
+        if matches!(key, Key::Enter | Key::Wait) && next.menu != state.menu {
             self.notes.way_out.insert(state.menu);
         }
         let to = self.context(&next);

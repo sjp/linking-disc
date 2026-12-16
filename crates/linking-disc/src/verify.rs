@@ -213,6 +213,7 @@ pub fn run(
             out: dir.join("out"),
             authoring: pipeline::Authoring::Native,
             jobs,
+            stills_only: false,
         };
         let build = pipeline::build(source, tools, &dir, &options)?;
         let built = rows(known.id, standard, ARCH, &build.stages);

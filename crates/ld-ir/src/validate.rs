@@ -6,8 +6,8 @@ use std::fmt;
 use thiserror::Error;
 
 use crate::{
-    ButtonId, Checkpoints, Condition, Disc, Effect, Life, Pages, Scene, SceneId, Variable,
-    VariableId, bits_for,
+    ButtonId, Checkpoints, Condition, Disc, Effect, Life, MediaKind, Pages, Scene, SceneId,
+    Variable, VariableId, bits_for,
 };
 
 /// The most states of a scene's variables that [`Disc::validate`] tries when checking
@@ -98,6 +98,10 @@ pub enum Problem {
     /// A scene has no buttons, so play would stop there.
     #[error("{0} has no buttons")]
     EmptyScene(SceneId),
+
+    /// A clip of a scene is not media of the clip kind, or lasts no time.
+    #[error("{0} has a clip that is not one, or that lasts no time")]
+    BadClip(SceneId),
 
     /// Two buttons of a scene have the same ID.
     #[error("{scene}: {button} appears more than once")]
@@ -434,6 +438,12 @@ impl Disc {
             check.effects(Place::OnEnter(scene.id), &scene.on_enter);
             if scene.buttons.is_empty() {
                 problems.push(Problem::EmptyScene(scene.id));
+            }
+            if scene
+                .every_clip()
+                .any(|c| c.media.kind != MediaKind::Clip || c.millis == 0)
+            {
+                problems.push(Problem::BadClip(scene.id));
             }
             let mut seen_buttons = BTreeSet::new();
             for (j, button) in scene.buttons.iter().enumerate() {

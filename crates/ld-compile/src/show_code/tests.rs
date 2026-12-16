@@ -32,6 +32,8 @@ fn scene(id: u32) -> Scene {
             width: 640,
             height: 480,
         },
+        clips: Vec::new(),
+        motion: None,
     }
 }
 

@@ -177,6 +177,19 @@ impl Disc {
     pub fn is_stateless(&self) -> bool {
         self.variables.is_empty()
     }
+
+    /// The disc with no clips, as a backend that authors stills only shows it.
+    pub fn without_clips(&self) -> Disc {
+        Disc {
+            scenes: self.scenes.iter().map(Scene::without_clips).collect(),
+            ..self.clone()
+        }
+    }
+
+    /// Whether any scene plays a clip.
+    pub fn has_clips(&self) -> bool {
+        self.scenes.iter().any(|s| s.every_clip().next().is_some())
+    }
 }
 
 /// One scene: a still image with buttons over it.
@@ -198,6 +211,15 @@ pub struct Scene {
     /// The size of every still of the scene in source pixels; button rectangles are in
     /// this space.
     pub source_size: SourceSize,
+    /// Clips played one after another each time play goes to the scene, before its
+    /// `on_enter` effects apply and its look is shown; no buttons are live while they
+    /// play, except a button that skips them all if one is long.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<Clip>,
+    /// A clip played over and over in place of the scene's own still, with the buttons
+    /// live (a motion menu); none for a still look. A variant has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Clip>,
 }
 
 impl Scene {
@@ -208,6 +230,37 @@ impl Scene {
             .find(|v| v.when.holds(value))
             .map_or(self.still, |v| v.still)
     }
+
+    /// The scene with no clips: its stills alone.
+    pub fn without_clips(&self) -> Scene {
+        let mut scene = self.clone();
+        scene.clips.clear();
+        scene.motion = None;
+        for v in &mut scene.variants {
+            v.motion = None;
+        }
+        scene
+    }
+
+    /// Every clip of the scene: those played on entry, then the motion of its own look
+    /// and of each variant's.
+    pub fn every_clip(&self) -> impl Iterator<Item = &Clip> {
+        self.clips
+            .iter()
+            .chain(&self.motion)
+            .chain(self.variants.iter().filter_map(|v| v.motion.as_ref()))
+    }
+}
+
+/// A clip: a movie made into video for the disc (composited over a look, or full
+/// screen), named by the hash of what it is made from and resolved by the media stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clip {
+    /// The video, of kind [`MediaKind::Clip`].
+    pub media: MediaRef,
+    /// How long it plays, in milliseconds: the movie's length.
+    pub millis: u32,
 }
 
 /// A size in source pixels.
@@ -321,6 +374,8 @@ pub struct MediaRef {
 pub enum MediaKind {
     /// A still image.
     Still,
+    /// A clip: moving pictures, with their sound if they have any.
+    Clip,
 }
 
 /// A SHA-256 content hash. Displays, and serialises, as lower-case hex.

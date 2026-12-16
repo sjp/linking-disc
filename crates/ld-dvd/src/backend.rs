@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use ld_cache::{Cache, Digest, ExternalTool, StageRun};
-use ld_compile::{CompiledDisc, MenuRef};
+use ld_compile::{CompiledDisc, MenuRef, SKIP};
 use ld_ir::{ButtonHint, ButtonId, Disc, MediaRef, SceneId};
 use ld_media::{Overlay, OverlayButton};
 
@@ -25,6 +25,18 @@ pub struct DiscMedia {
     /// The hint of every button, by scene and IR button, which picks the glyph its
     /// highlight shows.
     pub hints: BTreeMap<(SceneId, ButtonId), ButtonHint>,
+    /// The encoded video and sound of every clip the program plays.
+    pub clips: BTreeMap<MediaRef, ClipMedia>,
+}
+
+/// A clip's encoded streams.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipMedia {
+    /// The clip: an MPEG-2 elementary stream, as `ld_media::encode_clip` writes it.
+    pub video: PathBuf,
+    /// Its sound: AC-3 frames, as `ld_media::encode_sound` writes them; none for a
+    /// silent clip.
+    pub sound: Option<PathBuf>,
 }
 
 impl DiscMedia {
@@ -35,21 +47,25 @@ impl DiscMedia {
             .iter()
             .flat_map(|s| s.buttons.iter().map(move |b| ((s.id, b.id), b.hint)))
             .collect();
-        DiscMedia { stills, hints }
+        DiscMedia {
+            stills,
+            hints,
+            clips: BTreeMap::new(),
+        }
     }
 }
 
 /// The highlight overlay of the menu at `at` of `program`, its buttons drawn with the
 /// hints of `media`. The buttons of the disc's own screens (the title and pause menus)
-/// are items of a list, with no move to hint at: they get the outline and no glyph
-/// ([`ButtonHint::Other`]).
+/// are items of a list, with no move to hint at, and the button that skips a scene's
+/// clips has none either: they get the outline and no glyph ([`ButtonHint::Other`]).
 pub fn menu_overlay(program: &CompiledDisc, media: &DiscMedia, at: MenuRef) -> Result<Overlay> {
     let menu = program.menu(at).ok_or(Error::NoMenu(at))?;
     let buttons = menu
         .buttons
         .iter()
         .map(|b| {
-            let hint = if menu.scene.is_screen() {
+            let hint = if menu.scene.is_screen() || b.source == SKIP {
                 Some(ButtonHint::Other)
             } else {
                 media.hints.get(&(menu.scene, b.source)).copied()
@@ -144,6 +160,9 @@ impl DvdauthorBackend {
 
 impl Backend for DvdauthorBackend {
     fn author(&self, program: &CompiledDisc, media: &DiscMedia) -> Result<VideoTs> {
+        if let Some((at, _)) = program.menus().find(|(_, m)| !m.clips.is_empty()) {
+            return Err(Error::Clips(at));
+        }
         let xml = dvdauthor_xml(program)?;
         let DvdauthorTools {
             ffmpeg,
@@ -250,7 +269,7 @@ impl Backend for NativeBackend {
         }
         let mut overlays = Vec::new();
         for (at, menu) in program.menus() {
-            if menu.still.is_none() {
+            if menu.still.is_none() && menu.buttons.is_empty() {
                 continue;
             }
             let sub = menu_overlay(program, media, at)?
@@ -285,6 +304,25 @@ impl Backend for NativeBackend {
             .input("stills", Digest::of_bytes(stills.join("\n").as_bytes()))
             .input("overlays", Digest::of_bytes(overlays.join("\n").as_bytes()))
             .input("silence", file_digest(&silence.path)?);
+        // The clips, only on a disc that plays them, so that a disc of stills keeps its
+        // key.
+        let mut clips = Vec::new();
+        for (clip, files) in &media.clips {
+            let sound = match &files.sound {
+                Some(path) => file_digest(path)?.to_string(),
+                None => "-".to_owned(),
+            };
+            clips.push(format!(
+                "{} {} {sound}",
+                clip.hash,
+                file_digest(&files.video)?
+            ));
+        }
+        let run = if clips.is_empty() {
+            run
+        } else {
+            run.input("clips", Digest::of_bytes(clips.join("\n").as_bytes()))
+        };
         let key = run.key();
         if let Some(entry) = self.cache.lookup(&run)? {
             return Ok(VideoTs {

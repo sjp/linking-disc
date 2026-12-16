@@ -38,6 +38,7 @@ fn vobs(program: &CompiledDisc) -> NativeVobs {
         titles: (1..=u32::try_from(program.titlesets.len()).unwrap())
             .map(|t| (t, vob(5, 0)))
             .collect(),
+        cells: Default::default(),
     }
 }
 

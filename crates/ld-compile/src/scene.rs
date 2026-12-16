@@ -8,12 +8,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ld_ir::{Button, ButtonId, Condition, Disc, Life, MAX_STATES_CHECKED, Scene, VariableId};
+use ld_ir::{
+    Button, ButtonId, Condition, Disc, Life, MAX_STATES_CHECKED, Scene, SourceRect, VariableId,
+};
 use ld_media::FrameGeometry;
 
 use crate::adjacency::{Adjacency, Direction, Links, SceneOverrides, layout_with};
 use crate::code::Code;
-use crate::limits::{Limits, menu_commands};
+use crate::limits::{Limits, SKIP_AFTER_MILLIS, menu_commands};
 use crate::program::{Command, CompileError, Menu, MenuButton, MenuRef, Pgc, ShownLook};
 use crate::registers::{ProgramRegister, Set, SetOp};
 
@@ -30,6 +32,9 @@ pub(crate) fn local(menu: usize) -> Command {
     })
 }
 
+/// The ID of the button that skips a scene's clips, which no IR button has.
+pub const SKIP: ButtonId = ButtonId(u32::MAX);
+
 /// A program chain of `pre` commands only.
 fn commands_only(scene: &Scene, pre: Vec<Command>) -> Menu {
     Menu {
@@ -39,6 +44,7 @@ fn commands_only(scene: &Scene, pre: Vec<Command>) -> Menu {
         buttons: Vec::new(),
         pre,
         post: Vec::new(),
+        clips: Vec::new(),
     }
 }
 
@@ -137,12 +143,17 @@ impl<'a> SceneMenus<'a> {
         };
         let store = number
             .map(|n| Command::Set(Set::constant(ProgramRegister::Scene.gprm(), SetOp::Mov, n)));
-        for look in &built.looks {
-            let still = look
-                .variant
-                .map_or(scene.still, |v| scene.variants[v].still);
+        for (index, look) in built.looks.iter().enumerate() {
+            let (still, motion) = look.variant.map_or((scene.still, scene.motion), |v| {
+                (scene.variants[v].still, scene.variants[v].motion)
+            });
             let mut menu = commands_only(scene, store.into_iter().collect());
             menu.still = Some(still);
+            if let Some(motion) = motion {
+                // The look's motion plays over and over: its end comes back to it.
+                menu.clips = vec![motion];
+                menu.post = vec![local(index + 1)];
+            }
             built.menus.push(menu);
         }
 
@@ -174,6 +185,41 @@ impl<'a> SceneMenus<'a> {
             } else {
                 (entry, entry, entry)
             }
+        };
+        // The scene's clips play on entering it, before its look: a chain of them, which
+        // goes on to the entry above, with a button that skips them if one is long.
+        let entry = if scene.clips.is_empty() {
+            entry
+        } else {
+            let mut menu = commands_only(scene, store.into_iter().collect());
+            menu.clips = scene.clips.clone();
+            menu.post = vec![local(entry)];
+            if scene.clips.iter().any(|c| c.millis > SKIP_AFTER_MILLIS) {
+                let size = scene.source_size;
+                let whole = SourceRect {
+                    left: 0,
+                    top: 0,
+                    right: i32::try_from(size.width).unwrap_or(i32::MAX),
+                    bottom: i32::try_from(size.height).unwrap_or(i32::MAX),
+                };
+                let rect = geometry
+                    .button_rect(whole)
+                    .expect("a still with pixels shows its whole");
+                menu.default_button = 1;
+                menu.buttons = vec![MenuButton {
+                    number: 1,
+                    source: SKIP,
+                    rect,
+                    up: 1,
+                    down: 1,
+                    left: 1,
+                    right: 1,
+                    before: Vec::new(),
+                    command: local(entry),
+                }];
+            }
+            built.menus.push(menu);
+            built.menus.len()
         };
         built.entry = entry;
         built.resume = resume;
