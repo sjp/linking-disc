@@ -1,5 +1,7 @@
 //! Menu VOBs muxed natively: a still, one AC-3 frame of silence and the highlight
 //! subpicture in one MPEG-2 program stream, with the NAV pack that holds the buttons.
+//! Motion VOBs, of a clip and its sound in many VOBUs, are muxed by
+//! [`MuxedVob::mux_motion`] (the `motion` module).
 //!
 //! [`MuxedVob::mux`] makes the VOB of one still ([`VobStreams`]): one VOBU of whole
 //! 2048-byte packs, in this order:
@@ -40,11 +42,15 @@
 use ld_compile::NavCommand;
 use ld_compile::nav::EncodeError;
 use ld_ir::VideoStandard;
-use ld_media::{Overlay, PALETTE_BLACK, SpuError, VBV_BUFFER_BITS};
+use ld_media::{Overlay, OverlayButton, PALETTE_BLACK, SpuError, Subpicture, VBV_BUFFER_BITS};
 use thiserror::Error;
 
 use crate::NativeVob;
 use crate::ifo::SECTOR;
+
+mod motion;
+
+pub use motion::MotionStreams;
 
 /// The PTS of every stream of a muxed still, in 90 kHz ticks: half a second.
 pub const STILL_PTS: u32 = 45_000;
@@ -176,6 +182,18 @@ pub enum MuxError {
     /// A button's command cannot be encoded.
     #[error("button {0}: {1}")]
     Encode(usize, EncodeError),
+    /// The clip cannot be read as an MPEG-2 elementary stream of the standard.
+    #[error("the clip cannot be muxed: {0}")]
+    BadVideo(String),
+    /// The clip's first GOP is not closed.
+    #[error("the clip's first GOP is not closed")]
+    OpenFirstGop,
+    /// The sound is not AC-3 frames at 48 kHz.
+    #[error("the sound is not AC-3 at 48 kHz at byte {0}")]
+    BadAudio(usize),
+    /// No start of the streams lets every byte arrive in time.
+    #[error("the streams cannot arrive in time at the multiplex rate")]
+    Late,
 }
 
 /// The NAV pack of a muxed VOB, without its sector, VOB ID and button commands.
@@ -240,15 +258,7 @@ impl MuxedVob {
         if video.len() > (VBV_BUFFER_BITS / 8) as usize {
             return Err(MuxError::VideoTooLarge(video.len()));
         }
-        let mut buttons = overlay.map(Overlay::buttons).unwrap_or_default().to_vec();
-        buttons.sort_by_key(|b| b.number);
-        if buttons.len() > MAX_BUTTONS {
-            return Err(MuxError::TooManyButtons(buttons.len()));
-        }
-        if buttons.iter().zip(1u32..).any(|(b, n)| b.number != n) {
-            return Err(MuxError::ButtonNumbers);
-        }
-        let subpicture = overlay.map(Overlay::subpicture).transpose()?;
+        let (buttons, subpicture) = buttons(overlay)?;
 
         let mut packs = Packs::default();
         packs.count += 1; // the NAV pack, written last
@@ -266,42 +276,14 @@ impl MuxedVob {
 
         let end = STILL_PTS + frame_ticks(standard);
         let (_, rate_flag) = crate::ifo::frame_rate(standard);
-        let mut nav = pack_header(0).to_vec();
-        nav.extend(SYSTEM_HEADER);
-        nav.extend(pes_header(PRIVATE_2, PCI_SIZE + 1));
-        nav.push(0x00);
-        nav.resize(PCI + PCI_SIZE, 0);
-        nav.extend(pes_header(PRIVATE_2, DSI_SIZE + 1));
-        nav.push(0x01);
-        nav.resize(DSI + DSI_SIZE, 0);
-        debug_assert_eq!(nav.len(), SECTOR);
+        let mut nav = nav_skeleton(0);
 
         put32(&mut nav, PCI + pci::S_PTM, STILL_PTS);
         put32(&mut nav, PCI + pci::E_PTM, end);
         put32(&mut nav, PCI + pci::SE_E_PTM, end);
         nav[PCI + pci::E_ELTM + 3] = rate_flag;
-        if let Some(subpicture) = subpicture.as_ref().filter(|_| !buttons.is_empty()) {
-            let hli = PCI + pci::HLI;
-            let count = u8::try_from(buttons.len()).expect("at most 36 buttons");
-            put16(&mut nav, hli + pci::HLI_SS, 1);
-            put32(&mut nav, hli + pci::HLI_S_PTM, STILL_PTS);
-            put32(&mut nav, hli + pci::HLI_E_PTM, u32::MAX);
-            put32(&mut nav, hli + pci::BTN_SL_E_PTM, u32::MAX);
-            // One button group, shown as is.
-            put16(&mut nav, hli + pci::BTN_MD, 0x1000);
-            nav[hli + pci::BTN_NS] = count;
-            nav[hli + pci::NSL_BTN_NS] = count;
-            put32(&mut nav, hli + pci::BTN_COLIT, subpicture.highlight.pci());
-            put32(&mut nav, hli + pci::BTN_COLIT + 4, subpicture.select.pci());
-            for (i, b) in buttons.iter().enumerate() {
-                let at = hli + pci::BTNI + i * pci::BTNI_SIZE;
-                // Colour entry 1, no automatic action, inclusive ends.
-                put24(&mut nav, at, 1 << 22 | span(b.rect.left, b.rect.right));
-                put24(&mut nav, at + 3, span(b.rect.top, b.rect.bottom));
-                for (k, n) in [b.up, b.down, b.left, b.right].into_iter().enumerate() {
-                    nav[at + 6 + k] = u8::try_from(n).map_or(0, |n| n & 0x3f);
-                }
-            }
+        if let Some(subpicture) = &subpicture {
+            put_highlights(&mut nav, &buttons, subpicture, 1, STILL_PTS);
         }
 
         put32(&mut nav, DSI + dsi::SCR, 0);
@@ -381,6 +363,59 @@ impl MuxedVob {
             bytes[at..at + SECTOR].copy_from_slice(&pack);
         }
         Ok(bytes)
+    }
+}
+
+/// The buttons of `overlay` in number order, checked, and its subpicture.
+fn buttons(
+    overlay: Option<&Overlay>,
+) -> Result<(Vec<OverlayButton>, Option<Subpicture>), MuxError> {
+    let mut buttons = overlay.map(Overlay::buttons).unwrap_or_default().to_vec();
+    buttons.sort_by_key(|b| b.number);
+    if buttons.len() > MAX_BUTTONS {
+        return Err(MuxError::TooManyButtons(buttons.len()));
+    }
+    if buttons.iter().zip(1u32..).any(|(b, n)| b.number != n) {
+        return Err(MuxError::ButtonNumbers);
+    }
+    let subpicture = overlay.map(Overlay::subpicture).transpose()?;
+    Ok((buttons, subpicture))
+}
+
+/// Writes the highlight information of `buttons` into the NAV pack `nav`: status `status`
+/// (1 for new, 2 for the same as the VOBU before), shown from `start`, one button group
+/// with the highlight and select colours of `subpicture`. Nothing if there are no
+/// buttons.
+fn put_highlights(
+    nav: &mut [u8],
+    buttons: &[OverlayButton],
+    subpicture: &Subpicture,
+    status: u16,
+    start: u32,
+) {
+    if buttons.is_empty() {
+        return;
+    }
+    let hli = PCI + pci::HLI;
+    let count = u8::try_from(buttons.len()).expect("at most 36 buttons");
+    put16(nav, hli + pci::HLI_SS, status);
+    put32(nav, hli + pci::HLI_S_PTM, start);
+    put32(nav, hli + pci::HLI_E_PTM, u32::MAX);
+    put32(nav, hli + pci::BTN_SL_E_PTM, u32::MAX);
+    // One button group, shown as is.
+    put16(nav, hli + pci::BTN_MD, 0x1000);
+    nav[hli + pci::BTN_NS] = count;
+    nav[hli + pci::NSL_BTN_NS] = count;
+    put32(nav, hli + pci::BTN_COLIT, subpicture.highlight.pci());
+    put32(nav, hli + pci::BTN_COLIT + 4, subpicture.select.pci());
+    for (i, b) in buttons.iter().enumerate() {
+        let at = hli + pci::BTNI + i * pci::BTNI_SIZE;
+        // Colour entry 1, no automatic action, inclusive ends.
+        put24(nav, at, 1 << 22 | span(b.rect.left, b.rect.right));
+        put24(nav, at + 3, span(b.rect.top, b.rect.bottom));
+        for (k, n) in [b.up, b.down, b.left, b.right].into_iter().enumerate() {
+            nav[at + 6 + k] = u8::try_from(n).map_or(0, |n| n & 0x3f);
+        }
     }
 }
 
@@ -494,7 +529,26 @@ fn pes_header(stream: u8, length: usize) -> [u8; 6] {
 fn pack_header(n: usize) -> [u8; PACK_HEADER] {
     let bytes = u64::try_from(n * SECTOR).expect("a small VOB");
     // 27 MHz ticks; the rate is in units of 50 bytes per second.
-    let scr = bytes * 27_000_000 / (u64::from(MUX_RATE) * 50);
+    pack_header_at(bytes * 27_000_000 / (u64::from(MUX_RATE) * 50))
+}
+
+/// A NAV pack with the SCR `scr` (27 MHz ticks): its system header and its PCI and DSI
+/// packets, empty.
+fn nav_skeleton(scr: u64) -> Vec<u8> {
+    let mut nav = pack_header_at(scr).to_vec();
+    nav.extend(SYSTEM_HEADER);
+    nav.extend(pes_header(PRIVATE_2, PCI_SIZE + 1));
+    nav.push(0x00);
+    nav.resize(PCI + PCI_SIZE, 0);
+    nav.extend(pes_header(PRIVATE_2, DSI_SIZE + 1));
+    nav.push(0x01);
+    nav.resize(DSI + DSI_SIZE, 0);
+    debug_assert_eq!(nav.len(), SECTOR);
+    nav
+}
+
+/// A pack header with the SCR `scr` (27 MHz ticks) and the multiplex rate.
+fn pack_header_at(scr: u64) -> [u8; PACK_HEADER] {
     let (base, ext) = (scr / 300, scr % 300);
     let rate = MUX_RATE;
     [

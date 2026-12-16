@@ -121,7 +121,7 @@ fn bcd(v: u32) -> u8 {
 
 /// `frames` as hours, minutes, seconds and frames in binary-coded decimal, with the
 /// frame-rate flag.
-fn time(frames: u32, standard: VideoStandard) -> [u8; 4] {
+pub(crate) fn time(frames: u32, standard: VideoStandard) -> [u8; 4] {
     let (rate, flag) = frame_rate(standard);
     let seconds = frames / rate;
     [

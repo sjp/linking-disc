@@ -42,8 +42,8 @@ use ld_ir::VideoStandard;
 use thiserror::Error;
 
 pub use read::{ReadError, read};
-pub(crate) use write::frame_rate;
 pub use write::write;
+pub(crate) use write::{frame_rate, time};
 
 use crate::error::{IoContext, Result};
 

@@ -17,8 +17,9 @@
 //! cell addresses, for menus beyond what dvdauthor can address. [`native_layout`] lays
 //! a compiled disc out for it and gives the command of every button. [`MuxedVob`] muxes
 //! a menu's still, its AC-3 frame of silence and its highlight subpicture into a VOB
-//! natively, with the NAV pack that holds its buttons, and [`author_native`] writes a
-//! whole `VIDEO_TS` with both.
+//! natively, with the NAV pack that holds its buttons, and [`MuxedVob::mux_motion`] a
+//! clip, its sound and the buttons into a VOB of many VOBUs; [`author_native`] writes a
+//! whole `VIDEO_TS` of still menus with both.
 
 mod backend;
 mod error;
@@ -42,5 +43,5 @@ pub use native::{
     DISPATCH_ENTRY, NativeError, NativeProgram, NativeVob, NativeVobs, menu_number, native_layout,
 };
 pub use native_video_ts::{VobAt, author_native, write_native};
-pub use vob::{MAX_BUTTONS, MuxError, MuxedVob, NavPack, STILL_PTS, VobStreams};
+pub use vob::{MAX_BUTTONS, MotionStreams, MuxError, MuxedVob, NavPack, STILL_PTS, VobStreams};
 pub use xml::{Unsupported, dvdauthor_xml, menu_vob_file, title_vob_file};
