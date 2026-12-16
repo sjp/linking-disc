@@ -16,6 +16,7 @@ reachability.
 | Titlesets | 99 | 99 (`jump titleset 1`–`99`) | 99 | 99 |
 | Titles | 99 | at least one per titleset | (one per titleset) | (one per titleset) |
 | General parameter registers (GPRMs) | 16 (`g0`–`g15`), 16 bits each | 13 (`g0`–`g12`), or 16 with `allgprm` | `g15` reserved | none reserved |
+| A titleset's menu VOBs | one file of 1 GiB | 1 GiB | 1 GiB (`menu_vob_bytes`) | 1 GiB (`menu_vob_bytes`) |
 
 `Limits::DVDAUTHOR` is the type's default; `build` compiles under `Limits::NATIVE`,
 or `Limits::DVDAUTHOR` with `--backend dvdauthor`. `Limits::NATIVE` is for the native
@@ -24,7 +25,17 @@ none of dvdauthor's restrictions; `Limits::authoring` says which of the two lays
 commands out, and so [how they are counted](#counting-commands), and
 `Limits::reserved_gprms` names the registers the backend keeps for itself. Every limit
 has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
-`TooManyMenus`, `TooManyStateBits`).
+`TooManyMenus`, `TooManyStateBits`, `ClipsTooLarge`).
+
+The menu VOBs' bytes are known only once the media are encoded, after the program is
+compiled, so the compiler counts what each menu can take at most: a still menu 256 KiB
+(its I-frame fits the 224 KiB video buffer, with its NAV pack, subpicture and sound), a
+clip its length and one second more at the program stream's 10.08 Mbit/s, which no VOB
+exceeds, and a chain of commands nothing. Titlesets are filled as before, a scene moving
+on to the next titleset also when its bytes would not fit; a scene whose menus alone
+could take more than 1 GiB is `CompileError::ClipsTooLarge`, as a scene's menus stay in
+one titleset. 1,024 still menus come to 256 MiB, so the bound changes nothing on a disc
+of stills.
 
 ### Where the numbers come from
 
@@ -100,7 +111,16 @@ Menus that play clips (`MuxedVob::mux_motion`,
 
 A cell has to start on a closed GOP. Each clip is a VOB and a cell of its own, and its
 first GOP is closed; the later GOPs are open, which needs nothing more as long as no
-cell starts inside a clip.
+cell starts inside a clip. A loop therefore always plays a whole clip, from its start.
+
+The compiler makes two kinds of menus that play clips
+([the menu program](#clips-in-the-menu-program)): a chain of a scene's clips, a cell
+each with no still time, whose post commands go on to the scene's entry; and a look in
+motion, one cell with no still time over the look's buttons, whose post commands jump
+back to the menu itself. Each counts as a menu of its titleset, and its clips' bytes
+against the titleset's menu VOBs ([limits](#limits)). A clip's sound plays only while
+its pictures do: the muxer leaves out the audio frames that would start after the last
+picture, so a sound longer than its clip is cut there.
 
 ## The menu program
 
@@ -180,6 +200,26 @@ cell starts inside a clip.
 - **Registers.** A disc with state uses `g0`–`g2` and the registers holding its
   variables (`gprms_used`), as [laid out below](#registers); a stateless disc uses
   none and compiles exactly as it did before there was state.
+
+### Clips in the menu program
+
+A scene's clips (`Scene::clips`) play each time play goes to the scene, before its
+`on_enter` effects and its look: entering the scene enters a menu of the scene's own
+that plays them one after another, its cells, and whose post commands jump to the
+entry the scene would have without clips. It stores the scene's number first, as a look
+does, so that the pause menu goes back to the scene; going back from the pause menu,
+or a button that only changes state, shows the look again without the clips. If one of
+the clips lasts more than 10 s (`SKIP_AFTER_MILLIS`), the chain has one button,
+covering the whole picture (`SKIP`, outlined like the screens' buttons), whose command is the same jump:
+Enter skips the rest of the chain. A look with motion (`Scene::motion`, or a variant's)
+is the look's menu playing its clip in place of the still, the look's buttons live, its
+post commands jumping back to it, so that it loops.
+
+`ld-vm` plays a clip's end as a step of its own, `Key::Wait`: on a menu that plays clips
+it runs the post commands; anywhere else it does nothing. The check tries it on every
+menu that plays clips, so a chain is reached, left and counted as any menu is, and a
+chain without buttons has a way out when its end leads on. The parity test's replay in
+libdvdnav knows only the remote's keys (`Key::REMOTE`) and builds with `--stills-only`.
 
 ### The remote's menus
 

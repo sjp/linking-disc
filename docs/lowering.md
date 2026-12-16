@@ -656,6 +656,21 @@ The first six rows are puzzle state; each puzzle's lowering adds its stills, or,
 a redesign, the stills it keeps. The last two are combinations the state cannot give,
 or entries that draw the same.
 
+### Clips
+
+A movie hotspot (kind 6) whose movie is listed in `ld_myst::CLIP_MOVIES` becomes a clip
+of its card's scenes, if its sixth word says that it starts when the card is shown: a
+movie that loops (third word 1) is the motion of each of the card's looks, composited
+over that look's still; one that does not is played once over the card's own still each
+time play arrives on the card (`Scene::clips`). It goes where the hotspot's first two
+words put it (a signed left edge and the top edge less one, less 10,000 where it is
+more; [formats/scripts.md](formats/scripts.md#a-movies-seven-words)), and lasts as long
+as the table says. The lowering lists how each clip is made, the movie, the still and
+the place, by the hash of a text of the three (`Lowering::clips`). The game's movies are
+added to the table kind by kind as their rules are written; until then it lists only
+the synthetic test disc's two movies, under `qtw/synth/`, which no edition has, so the
+real disc's IR has no clips.
+
 ## State variants
 
 Every look a card can have is its own still, and since a DVD menu cannot hide a

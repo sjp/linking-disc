@@ -328,7 +328,9 @@ the same key and the same bytes, and a second run is a cache hit.
 ## Backend parity
 
 `linking-disc/tests/parity.rs` builds the synthetic test disc with both backends in
-both standards, each compiled under its own limits, and plays the images in libdvdnav
+both standards, each compiled under its own limits and with stills only
+(`build --stills-only`, which leaves the clips out as the dvdauthor backend always
+does), and plays the images in libdvdnav
 6.1.1 through a small C program (`tests/dvdnav/replay.c`). `ld-vm` explores each
 program from first play; from every state it reaches (a menu, its selected button and
 the registers) every key of the remote is pressed, replaying the key sequence from
@@ -492,10 +494,18 @@ key holds the movie file's hash, the look's pixels and the place, the standard, 
 quantiser, the scaling, conversion and frame-rate rules, the encoder arguments and the
 ffmpeg and ffprobe versions.
 
-Clips are not on the disc yet: the native muxer can mux them
-([motion VOBs](#the-native-motion-vob-muxer)), but the IR has no scene that plays one,
-so the build does not run the stage, and `verify` does not cover it; it will once the
-disc's menus play clips, with their hashes in the manifest's stages. Until then, `linking-disc debug encode-movies [--movie <movie>]…
+The build runs the stage, after the stills, for every clip the compiled program plays
+(the IR's clips, [lowering.md › Clips](lowering.md#clips)): the movie
+`qtw/<movie>.mov` of the extracted files over the look the lowering names, rendered as a
+still is, at the quantiser of decision 0004, in a pool of `--jobs` threads gathered in
+order, with the movie's own sound, if it has an audio stream, from the sound stage. The
+manifest's `clips` stage has one key and one output hash for them all, as `stills` has,
+in clip order, each clip's sound after it; a disc that plays no clips has no `clips`
+stage, so the real game's stages stay as they were until its movies are lowered. The
+native backend muxes each clip as a motion VOB ([motion VOBs](#the-native-motion-vob-muxer)),
+the menus' cells; the dvdauthor backend authors stills only and refuses a program with
+clips, so `build --backend dvdauthor` (and `--stills-only` with either backend) compiles
+the IR without them. `linking-disc debug encode-movies [--movie <movie>]…
 [--standard pal|ntsc] [--quantiser N] [--jobs N]` runs it, the clips in a pool of
 `--jobs` threads (gathered in order, so the count changes no output), for the trial
 samples of media.md by default, and writes each clip's size and rate to
@@ -519,10 +529,10 @@ each audio stream, so stereo would take a stream of its own for two movies. The 
 frame of silence is mono at 128 kbit/s too, so that every menu's audio stream has one
 format; both backends declare it as one channel (dvdauthor reads it from the frame).
 
-Sounds are not on the disc yet: the native muxer can mux them with a clip
-([motion VOBs](#the-native-motion-vob-muxer)), but the IR has no scene that plays one,
-so the build does not run the stage, and `verify` does not cover it; it will once the
-disc's menus play sounds, with their hashes in the manifest's stages. Until then, `linking-disc debug encode-sounds
+The build runs the stage for the soundtrack of every clip whose movie has one (the
+`clips` stage, above); sounds of their own (the cards' and the clicks') are not on the
+disc yet. A sound plays only while its clip's pictures do: the muxer leaves out the
+frames that would start after the last picture. `linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the
 shortest sound of three archives and six movie soundtracks of every codec, and writes
@@ -558,14 +568,16 @@ later stage's, recorded again.
 code: every archive the pipeline extracts and an empty `QTW` folder, with six Myst
 Island cards in `MYST.DAT` (generated geometric pictures, one of them a compressed
 Windows bitmap, go-to-card hotspots, one navigation script, cursor lists and hot
-points) and two Stoneship cards in `STONE.DAT`, with a link from the island to
+points, and two movie hotspots: a 2 s movie played on arriving at the second card and
+a 1 s loop on the fifth, uncompressed QuickTime files under `QTW/SYNTH/`) and two
+Stoneship cards in `STONE.DAT`, with a link from the island to
 Stoneship's arrival and one back to the dock. It has game state and a small puzzle:
 a lever on one island card floats the ship (the game's "ship afloat", a progress
 variable), which that card's picture shows, and the link to Stoneship works only while
 the ship is afloat; Stoneship's arrival is a checkpoint, so the disc has save codes,
 the pause menu's code screens and the title menu's keypad. `ld-vm/tests/walkthrough.rs`
 plays it through by a key script with a save code on the way, as the real game's
-walkthrough does. The image is the same on every machine, so it is a known input,
+walkthrough does, waiting for the clip at the second card and passing the loop. The image is the same on every machine, so it is a known input,
 `synthetic-test`, and builds without `--allow-unknown-input`. Write it with
 
 ```sh
