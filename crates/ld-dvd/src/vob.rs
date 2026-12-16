@@ -191,12 +191,11 @@ impl NavPack {
         self.buttons
     }
 
-    /// The NAV pack of the VOB placed at sector `first_sector` of its domain's VOB, as
-    /// VOB `vob_id` (its cell is cell 1), with the command of each button in number
-    /// order.
+    /// The NAV pack at sector `sector` of its domain's VOB, in VOB `vob_id` (its cell
+    /// is cell 1), with the command of each button in number order.
     pub fn place(
         &self,
-        first_sector: u32,
+        sector: u32,
         vob_id: u16,
         commands: &[NavCommand],
     ) -> Result<Vec<u8>, MuxError> {
@@ -207,8 +206,8 @@ impl NavPack {
             });
         }
         let mut pack = self.pack.clone();
-        put32(&mut pack, PCI + pci::LBN, first_sector);
-        put32(&mut pack, DSI + dsi::LBN, first_sector);
+        put32(&mut pack, PCI + pci::LBN, sector);
+        put32(&mut pack, DSI + dsi::LBN, sector);
         put16(&mut pack, DSI + dsi::VOB_IDN, vob_id);
         for (i, command) in commands.iter().enumerate() {
             let bytes = command.encode().map_err(|e| MuxError::Encode(i + 1, e))?;
@@ -219,11 +218,13 @@ impl NavPack {
     }
 }
 
-/// A still muxed as one VOB of one VOBU.
+/// A VOB muxed: its packs, with a NAV pack to place at the start of each VOBU.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MuxedVob {
-    nav: NavPack,
-    rest: Vec<u8>,
+    /// Each VOBU's NAV pack, by the VOBU's first sector in the VOB.
+    navs: Vec<(u32, NavPack)>,
+    /// The whole VOB, each NAV pack's sector left as zeros.
+    packs: Vec<u8>,
     vob: NativeVob,
 }
 
@@ -330,6 +331,8 @@ impl MuxedVob {
         }
 
         let palette = subpicture.map_or([PALETTE_BLACK; 16], |s| s.palette);
+        let mut bytes = vec![0; SECTOR];
+        bytes.extend(packs.bytes);
         Ok(MuxedVob {
             vob: NativeVob {
                 sectors: sector(packs.count),
@@ -337,11 +340,14 @@ impl MuxedVob {
                 frames: 1,
                 palette,
             },
-            nav: NavPack {
-                pack: nav,
-                buttons: buttons.len(),
-            },
-            rest: packs.bytes,
+            navs: vec![(
+                0,
+                NavPack {
+                    pack: nav,
+                    buttons: buttons.len(),
+                },
+            )],
+            packs: bytes,
         })
     }
 
@@ -350,25 +356,30 @@ impl MuxedVob {
         &self.vob
     }
 
-    /// The NAV pack, to be placed.
-    pub fn nav(&self) -> &NavPack {
-        &self.nav
+    /// The NAV packs, to be placed, each with the sector of its VOBU in the VOB.
+    pub fn navs(&self) -> &[(u32, NavPack)] {
+        &self.navs
     }
 
-    /// The packs after the NAV pack.
-    pub fn rest(&self) -> &[u8] {
-        &self.rest
+    /// The whole VOB with every NAV pack's sector left as zeros.
+    pub fn packs(&self) -> &[u8] {
+        &self.packs
     }
 
-    /// The whole VOB, its NAV pack placed with [`NavPack::place`].
+    /// The whole VOB placed at sector `first_sector` of its domain's VOB, its NAV packs
+    /// placed with [`NavPack::place`].
     pub fn placed(
         &self,
         first_sector: u32,
         vob_id: u16,
         commands: &[NavCommand],
     ) -> Result<Vec<u8>, MuxError> {
-        let mut bytes = self.nav.place(first_sector, vob_id, commands)?;
-        bytes.extend(&self.rest);
+        let mut bytes = self.packs.clone();
+        for (at, nav) in &self.navs {
+            let pack = nav.place(first_sector + at, vob_id, commands)?;
+            let at = *at as usize * SECTOR;
+            bytes[at..at + SECTOR].copy_from_slice(&pack);
+        }
         Ok(bytes)
     }
 }

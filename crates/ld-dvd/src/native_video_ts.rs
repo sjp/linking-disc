@@ -1,10 +1,10 @@
 //! A whole `VIDEO_TS` directory written natively: the muxed VOBs and the IFOs that
 //! point into them.
 //!
-//! [`write_native`] muxes every VOB ([`MuxedVob`]) and writes it out with its NAV pack
+//! [`write_native`] muxes every VOB ([`MuxedVob`]) and writes it out with its NAV packs
 //! still empty, so that only one VOB is in memory at a time; then lays the program out
 //! with the VOBs' addresses ([`native_layout`]), writes the IFOs and BUPs, and puts
-//! each NAV pack in place with its sector, VOB ID and button commands. Menu `m` of a
+//! every NAV pack in place with its sector, VOB ID and button commands. Menu `m` of a
 //! titleset is VOB `m` of `VTS_nn_0.VOB`, the menus' VOBs following each other in menu
 //! order; the titleset's title is VOB 1 of `VTS_nn_1.VOB`.
 //!
@@ -49,7 +49,8 @@ impl fmt::Display for VobAt {
 struct Pending {
     at: VobAt,
     path: PathBuf,
-    first_sector: u32,
+    /// The NAV pack's sector in its domain's VOB.
+    sector: u32,
     nav: NavPack,
 }
 
@@ -66,14 +67,15 @@ fn write_vobs(
     let mut vobs = Vec::new();
     for &at in list {
         let muxed = mux(at)?;
-        out.write_all(&[0; SECTOR]).at(path)?;
-        out.write_all(muxed.rest()).at(path)?;
-        pending.push(Pending {
-            at,
-            path: path.to_owned(),
-            first_sector,
-            nav: muxed.nav().clone(),
-        });
+        out.write_all(muxed.packs()).at(path)?;
+        for (offset, nav) in muxed.navs() {
+            pending.push(Pending {
+                at,
+                path: path.to_owned(),
+                sector: first_sector + offset,
+                nav: nav.clone(),
+            });
+        }
         first_sector += muxed.vob().sectors;
         vobs.push(muxed.vob().clone());
     }
@@ -134,14 +136,14 @@ pub fn write_native(
         };
         let nav = p
             .nav
-            .place(p.first_sector, vob_id, commands)
+            .place(p.sector, vob_id, commands)
             .map_err(|source| Error::Mux { at: p.at, source })?;
         if file.as_ref().is_none_or(|(path, _)| *path != p.path) {
             let opened = OpenOptions::new().write(true).open(&p.path).at(&p.path)?;
             file = Some((&p.path, opened));
         }
         let (_, out) = file.as_mut().expect("just opened");
-        let offset = u64::from(p.first_sector) * SECTOR as u64;
+        let offset = u64::from(p.sector) * SECTOR as u64;
         out.seek(SeekFrom::Start(offset)).at(&p.path)?;
         out.write_all(&nav).at(&p.path)?;
     }
