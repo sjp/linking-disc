@@ -996,6 +996,10 @@ pub fn compile_pruned(
 ) -> Result<Pruned, CompileError> {
     let mut options = options.clone();
     options.codes.extend(checkpoint_codes(disc));
+    // The disc's own scenes: the screens added around them have as many menus as the
+    // layout needs, which differs between `exploring` and `limits`, so they are not
+    // counted among those pruned.
+    let ours: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
     let mut disc = disc.clone();
     let mut keep = KeptLooks::default();
     let mut scenes_pruned = BTreeSet::new();
@@ -1048,7 +1052,10 @@ pub fn compile_pruned(
         report.findings = findings;
         report.allowed.extend(allowed);
         report.allowed.sort();
-        let menus = program.menus().count();
+        let menus = program
+            .menus()
+            .filter(|(_, m)| ours.contains(&m.scene))
+            .count();
         let first = *first_menus.get_or_insert(menus);
         if menus_before.is_empty() {
             for (_, m) in program.menus() {
