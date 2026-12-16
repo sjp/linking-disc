@@ -247,6 +247,68 @@ default, the same highlight and select colours once the palette indices are reso
 and buttons round the ring and back, and the Menu and Title keys leading to the entry.
 On 150 menus in one titleset it went round all of them; libdvdread printed no warning.
 
+## The native motion VOB muxer
+
+`MuxedVob::mux_motion` muxes a clip (the clip stage's MPEG-2 stream), a sound (the sound
+stage's AC-3 frames) and a menu's highlight subpicture into a VOB of many VOBUs, for
+motion menus and the clips' chains. The muxer reads the pictures' types, temporal
+references and GOP headers and the AC-3 frames' sizes itself.
+
+- **VOBUs.** A VOBU starts at a GOP and holds whole GOPs: the next GOP starts a new one
+  once the VOBU lasts 0.4 s. The clips' GOPs are at most 15 (PAL) or 18 (NTSC) frames,
+  0.6 s, so a VOBU is one GOP, or a GOP cut short by the encoder's scene-change
+  detection and the one after it (under 1 s together); only the last may be shorter
+  than 0.4 s. A VOBU's video packs hold its own GOPs only.
+- **Closed GOPs.** The clip stage closes only a clip's first GOP: ffmpeg refuses
+  `+cgop` with its scene-change detection. That is all the muxer needs, and it refuses a
+  clip whose first GOP is open: each clip is a VOB of its own, played from its start as
+  one cell, so the B-pictures at the head of a later GOP always follow the GOP they
+  refer to. Scene-change detection stays on, and keyframes are not forced. A cell
+  starting inside a clip, or a jump into the middle of one, would need closed GOPs there.
+- **Timing.** The first picture shown and the sound start together at `S`; pictures are
+  decoded a frame ahead of being shown when the clip has B-pictures. Audio frames that
+  would start after the last picture has ended are left out: a cell lasts as long as its
+  video. The subpicture unit is sent once, at the start, and shows from `S`.
+- **Interleaving.** Packs are scheduled one at a time: of the streams whose decoder
+  buffer has room for a pack (video 224 KB, the VBV buffer; audio 4 KB; subpicture
+  58 KB, as the system header declares), the one whose next byte is needed soonest. A
+  pack takes one pack time at 10.08 Mbit/s; the SCR jumps ahead when no buffer has
+  room. `S` is moved later, a frame at a time, until every byte arrives before its
+  picture is decoded or its frame played (two frames for the test clips).
+- **NAV packs.** Each VOBU's PCI has its start and end time, its elapsed time in the
+  cell, the end of the sequence in the last VOBU, and every button, as a still menu's,
+  with highlight status 1 in the first VOBU and 2 (as before) in the others, so the
+  buttons are live all through the clip. The DSI has the VOBU's last pack, the last packs
+  of its first three reference pictures, the VOB's video start and end, the audio sync
+  address (the pack where the frame playing at the VOBU's start begins, backwards with
+  bit 15 when it was sent in an earlier VOBU) and the search information: the next and
+  previous VOBU and the VOBUs 0.5 s to 120 s on and back, or none in the cell.
+
+The VOB is one cell. A program chain plays several such VOBs as its cells, each cell's
+playback time the clip's frames, the last with a still time (0 to 254 s, or until a
+button is activated), after which the chain's post commands run; the IFO writer already
+writes cell times, still times, the cell address table and the VOBU address map from
+`NativeVob` (its sectors, the first sector of each VOBU, its frames). `write_native`
+places every NAV pack of every VOB with its sector, VOB ID and commands.
+
+**Checks.** `ld-dvd/tests/motion.rs` encodes synthetic movies (3 s with a cut to a
+flat colour, 1 s and 0.4 s, at 15 pictures a second) and a 3.5 s sine with the clip
+and sound stages and the pinned ffmpeg. Its own demuxer checks whole packs, SCRs a pack
+time apart or more, the three streams' bytes unchanged (the sound cut at the clip's
+end), every packet arriving before its timestamps, each VOBU starting with a sequence
+header and lasting 0.4 s or more but the last, and every field of every NAV pack above;
+ffmpeg decodes every picture and audio frame without a complaint. A disc of one titleset
+is then authored with the IFO writer: a motion menu of two cells (the two longer clips,
+the sound and two buttons; the second cell with a still of 2 s), then its post command
+to a still chain. Built twice, its files are the same; the IFOs read back as written;
+dvdunauthor 0.7.2 reads back the cells, the still of 2 s and both cells' buttons and
+commands. A small C program on libdvdnav 6.1.1 (`tests/dvdnav/motion.c`) plays it from
+first play: both cells play, every NAV pack with its two buttons, video, audio and
+subpicture packs in each cell, the still of 2 s and then the post command's chain;
+moving to the second button during the first clip keeps it selected over the following
+VOBUs, and pressing it leads to its target before the clip ends; pressing the first
+button in the second cell leads to its. libdvdread prints no `CHECK_VALUE` warning.
+
 ## The native backend
 
 `NativeBackend` writes `VIDEO_TS` with `author_native` in one run of the `author` stage.
@@ -430,9 +492,10 @@ key holds the movie file's hash, the look's pixels and the place, the standard, 
 quantiser, the scaling, conversion and frame-rate rules, the encoder arguments and the
 ffmpeg and ffprobe versions.
 
-Clips are not on the disc yet: the build does not run the stage, and so `verify` does
-not cover it; it will once clips are muxed into the disc's VOBs, with their hashes in
-the manifest's stages. Until then, `linking-disc debug encode-movies [--movie <movie>]…
+Clips are not on the disc yet: the native muxer can mux them
+([motion VOBs](#the-native-motion-vob-muxer)), but the IR has no scene that plays one,
+so the build does not run the stage, and `verify` does not cover it; it will once the
+disc's menus play clips, with their hashes in the manifest's stages. Until then, `linking-disc debug encode-movies [--movie <movie>]…
 [--standard pal|ntsc] [--quantiser N] [--jobs N]` runs it, the clips in a pool of
 `--jobs` threads (gathered in order, so the count changes no output), for the trial
 samples of media.md by default, and writes each clip's size and rate to
@@ -456,9 +519,10 @@ each audio stream, so stereo would take a stream of its own for two movies. The 
 frame of silence is mono at 128 kbit/s too, so that every menu's audio stream has one
 format; both backends declare it as one channel (dvdauthor reads it from the frame).
 
-Sounds are not on the disc yet: the build does not run the stage, and so `verify` does
-not cover it; it will once sounds are muxed into the disc's VOBs, with their hashes in
-the manifest's stages. Until then, `linking-disc debug encode-sounds
+Sounds are not on the disc yet: the native muxer can mux them with a clip
+([motion VOBs](#the-native-motion-vob-muxer)), but the IR has no scene that plays one,
+so the build does not run the stage, and `verify` does not cover it; it will once the
+disc's menus play sounds, with their hashes in the manifest's stages. Until then, `linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the
 shortest sound of three archives and six movie soundtracks of every codec, and writes

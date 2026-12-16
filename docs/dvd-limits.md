@@ -83,6 +83,25 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 The dvdauthor references are to its 0.7.2 source, the version pinned in
 `tool-versions.tsv`.
 
+### Motion menus
+
+Menus that play clips (`MuxedVob::mux_motion`,
+[authoring.md](authoring.md#the-native-motion-vob-muxer)) stay within these:
+
+| Limit | DVD-Video | The native muxer |
+|---|---|---|
+| VOBU length | 0.4 to 1.0 s, the last of a cell shorter | one GOP of 0.6 s, or a short GOP and the next |
+| Multiplex rate | 10.08 Mbit/s | packs a pack time apart or more at that rate |
+| Video rate | 9.8 Mbit/s | the clips' 9 Mbit/s cap ([decision 0004](decisions/0004-media-on-disc.md)) |
+| Decoder buffers | video 224 KB (VBV), audio 4 KB, subpicture 58 KB | scheduled within them |
+| Buttons in a motion menu | 36, in every VOBU's NAV pack | the same buttons in every VOBU |
+| Cells per program chain | 255 | one per clip |
+| Still time at a cell's end | 0 to 254 s, or until a button is activated (255) | any |
+
+A cell has to start on a closed GOP. Each clip is a VOB and a cell of its own, and its
+first GOP is closed; the later GOPs are open, which needs nothing more as long as no
+cell starts inside a clip.
+
 ## The menu program
 
 - **Menus per scene.** Each scene becomes one still menu for each *look* it can have:
