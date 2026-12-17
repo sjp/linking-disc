@@ -10,8 +10,8 @@ use image::{Rgb, RgbImage};
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_ir::{SourceRect, SourceSize, VideoStandard};
 use ld_media::{
-    Backdrop, Clip, FrameGeometry, MOVIE_QUANTISER, decode_frames, encode_clip, frame_plan,
-    frame_times,
+    Backdrop, Clip, FrameGeometry, Held, MOVIE_QUANTISER, decode_frames, encode_clip, encode_held,
+    frame_plan, frame_times, still_frame,
 };
 use ld_testkit::ScratchDir;
 
@@ -321,6 +321,50 @@ fn frame_rates_change_only_by_repeating_and_dropping_pictures() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_held_picture_lasts_its_frames_and_shows_as_a_still() {
+    let Some((ffmpeg, _)) = tools() else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-clip-held");
+    let picture = RgbImage::from_fn(CARD.0, CARD.1, |x, y| {
+        Rgb([(x / 3) as u8, (y / 2) as u8, 90])
+    });
+    for standard in STANDARDS {
+        let held = Held {
+            picture: &picture,
+            frames: 20,
+            standard,
+            quantiser: MOVIE_QUANTISER,
+        };
+        let a = encode_held(&Cache::new(dir.join("a")), &ffmpeg, &held).unwrap();
+        let b = encode_held(&Cache::new(dir.join("b")), &ffmpeg, &held).unwrap();
+        assert_eq!(a.key, b.key);
+        assert_eq!(fs::read(&a.path).unwrap(), fs::read(&b.path).unwrap());
+        assert!(fs::read(&a.path).unwrap().ends_with(&[0, 0, 1, 0xB7]));
+        assert_eq!(
+            encode_held(&Cache::new(dir.join("a")), &ffmpeg, &held).unwrap(),
+            a
+        );
+        let frames = decoded(&ffmpeg, &a.path, standard);
+        assert_eq!(frames.len(), 20);
+        // Every frame is the picture made a still, within the coding's error.
+        let still = still_frame(&picture, standard).unwrap();
+        for frame in &frames {
+            let diff: u64 = frame
+                .as_raw()
+                .iter()
+                .zip(still.as_raw())
+                .map(|(&a, &b)| u64::from(a.abs_diff(b)))
+                .sum();
+            assert!(
+                diff / (frame.as_raw().len() as u64) < 4,
+                "mean error {diff}"
+            );
         }
     }
 }

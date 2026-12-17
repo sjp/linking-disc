@@ -411,7 +411,6 @@ fn encode_frames(
 ) -> Result<()> {
     let path = clip.movie;
     let standard = clip.standard;
-    let frame = standard.frame_size();
     let log_file = File::create(log).map_err(|source| Error::Io {
         path: log.to_owned(),
         source,
@@ -421,17 +420,7 @@ fn encode_frames(
         path: path.to_owned(),
         source,
     };
-    let mut encoder = ffmpeg
-        .command()
-        .args(["-v", "error", "-hide_banner", "-nostdin", "-y"])
-        .args(["-f", "rawvideo", "-pixel_format", "yuv420p"])
-        .arg("-video_size")
-        .arg(format!("{}x{}", frame.width, frame.height))
-        .arg("-framerate")
-        .arg(standard.frame_rate().to_string())
-        .args(["-color_range", "tv", "-i", "pipe:0"])
-        .args(clip_encoder_args(standard, clip.quantiser))
-        .arg(file_url(output))
+    let mut encoder = encoder_command(ffmpeg, standard, clip.quantiser, output)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(log_file)
@@ -494,6 +483,119 @@ fn encode_frames(
         });
     }
     Ok(())
+}
+
+/// The encoder of raw frames of `standard`, from its standard input to `output`.
+fn encoder_command(
+    ffmpeg: &ExternalTool,
+    standard: VideoStandard,
+    quantiser: u32,
+    output: &Path,
+) -> std::process::Command {
+    let frame = standard.frame_size();
+    let mut command = ffmpeg.command();
+    command
+        .args(["-v", "error", "-hide_banner", "-nostdin", "-y"])
+        .args(["-f", "rawvideo", "-pixel_format", "yuv420p"])
+        .arg("-video_size")
+        .arg(format!("{}x{}", frame.width, frame.height))
+        .arg("-framerate")
+        .arg(standard.frame_rate().to_string())
+        .args(["-color_range", "tv", "-i", "pipe:0"])
+        .args(clip_encoder_args(standard, quantiser))
+        .arg(file_url(output));
+    command
+}
+
+/// A picture held still as a clip, for a sound to play over.
+#[derive(Clone, Copy, Debug)]
+pub struct Held<'a> {
+    /// The picture: a card's look, or a picture of the card's size; it is made a frame
+    /// exactly as a still is.
+    pub picture: &'a RgbImage,
+    /// How many frames it lasts.
+    pub frames: u32,
+    /// The standard to encode for.
+    pub standard: VideoStandard,
+    /// The quantiser scale, 1 to 31: [`MOVIE_QUANTISER`] on the disc.
+    pub quantiser: u32,
+}
+
+/// The cache run that encodes `held`.
+pub fn held_run(held: &Held<'_>, ffmpeg: &ExternalTool) -> StageRun {
+    StageRun::new(STAGE, STAGE_VERSION)
+        .input("held", pixels_digest(held.picture))
+        .setting("frames", held.frames.to_string())
+        .setting("video_standard", held.standard.name())
+        .setting("scale_filter", SCALE_FILTER_NAME)
+        .setting("conversion", CONVERSION_NAME)
+        .setting(
+            "encoder_args",
+            clip_encoder_args(held.standard, held.quantiser).join(" "),
+        )
+        .external_tool(ffmpeg)
+}
+
+/// Encodes `held` with `ffmpeg` (the pinned tool) as a clip of the [`STAGE`] stage, with
+/// the settings of a movie's clip, or returns the clip already in `cache`.
+pub fn encode_held(cache: &Cache, ffmpeg: &ExternalTool, held: &Held<'_>) -> Result<EncodedClip> {
+    let run = held_run(held, ffmpeg);
+    let key = run.key();
+    if let Some(entry) = cache.lookup(&run)? {
+        return encoded(entry.files_dir().join(CLIP_FILE), key);
+    }
+    let frame = still_frame(held.picture, held.standard)?;
+    let bytes = Yuv420::from_rgb(&frame)
+        .expect("frame sizes are even")
+        .to_bytes();
+    let pending = cache.begin(&run)?;
+    let dir = pending.files_dir();
+    let output = dir.join(CLIP_FILE);
+    let log = dir.join(LOG_FILE);
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| Error::Io { path, source }
+    };
+    let log_file = File::create(&log).map_err(io(&log))?;
+    let spawn_error = |source| Error::Spawn {
+        tool: ffmpeg.name().to_owned(),
+        path: output.clone(),
+        source,
+    };
+    let mut encoder = encoder_command(ffmpeg, held.standard, held.quantiser, &output)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(log_file)
+        .spawn()
+        .map_err(spawn_error)?;
+    let stdin = encoder.stdin.take().expect("stdin is piped");
+    let mut sink = BufWriter::with_capacity(1 << 20, stdin);
+    let mut written = Ok(());
+    for _ in 0..held.frames.max(1) {
+        written = sink.write_all(&bytes);
+        if written.is_err() {
+            break;
+        }
+    }
+    // Closing the encoder's input ends its stream.
+    let closed = sink.into_inner().map(drop).map_err(|e| e.into_error());
+    let status = encoder.wait().map_err(spawn_error)?;
+    if !status.success() {
+        return Err(Error::Failed {
+            tool: ffmpeg.name().to_owned(),
+            path: output.clone(),
+            status: status.to_string(),
+            stderr: fs::read_to_string(&log)
+                .unwrap_or_default()
+                .trim()
+                .to_owned(),
+        });
+    }
+    written.and(closed).map_err(io(&output))?;
+    end_sequence(&output)?;
+    fs::remove_file(&log).map_err(io(&log))?;
+    let entry = pending.commit()?;
+    encoded(entry.files_dir().join(CLIP_FILE), key)
 }
 
 #[cfg(test)]
