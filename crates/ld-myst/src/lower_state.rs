@@ -2449,6 +2449,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                         Target::Here(target) => Some(scene_id(keys[target])),
                         Target::Away(to) => Some(to),
                     },
+                    clips: Vec::new(),
                 },
                 hint: b.planned.hint,
                 when,
@@ -2560,6 +2561,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         variables,
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     disc.sort_by_id();
     report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;

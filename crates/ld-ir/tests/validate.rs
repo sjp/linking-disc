@@ -54,6 +54,7 @@ fn ring() -> Disc {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 
@@ -77,6 +78,7 @@ fn no_scenes() {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     assert_eq!(
         problems(&disc),
@@ -287,6 +289,7 @@ fn stateful_disc_passes() {
     disc.scenes[1].buttons[1].action = Action {
         effects: vec![toggle],
         go_to: None,
+        clips: Vec::new(),
     };
     disc.variables[1].life = Life::Local(vec![SceneId(1), SceneId(3)]);
     assert_eq!(disc.validate(), Ok(()));

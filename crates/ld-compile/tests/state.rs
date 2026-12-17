@@ -381,6 +381,7 @@ fn toggling(toggles: usize) -> Disc {
             } else {
                 SceneId(10)
             }),
+            clips: Vec::new(),
         };
     }
     disc.scenes[0].on_enter = vec![Effect::Toggle { variable: lever }; toggles];

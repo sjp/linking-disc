@@ -40,7 +40,11 @@ fn button(
             right: x + 10,
             bottom: 10,
         },
-        action: Action { effects, go_to },
+        action: Action {
+            effects,
+            go_to,
+            clips: Vec::new(),
+        },
         hint: ButtonHint::Use,
         when,
     }
@@ -175,6 +179,7 @@ fn disc() -> Disc {
         ],
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     disc.sort_by_id();
     disc

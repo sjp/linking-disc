@@ -95,6 +95,7 @@ fn disc(extra: bool) -> Disc {
         variables,
         checkpoints: Some(checkpoints),
         pages: None,
+        opening: Vec::new(),
     }
 }
 

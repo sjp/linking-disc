@@ -103,6 +103,10 @@ pub enum Problem {
     #[error("{0} has a clip that is not one, or that lasts no time")]
     BadClip(SceneId),
 
+    /// A clip of the disc's opening is not media of the clip kind, or lasts no time.
+    #[error("the opening has a clip that is not one, or that lasts no time")]
+    BadOpening,
+
     /// Two buttons of a scene have the same ID.
     #[error("{scene}: {button} appears more than once")]
     DuplicateButton {
@@ -404,6 +408,13 @@ impl Disc {
     /// pages screens, if any, read variables that exist, within their ranges.
     pub fn validate(&self) -> Result<(), Invalid> {
         let mut problems = Vec::new();
+        if self
+            .opening
+            .iter()
+            .any(|c| c.media.kind != MediaKind::Clip || c.millis == 0)
+        {
+            problems.push(Problem::BadOpening);
+        }
         if self.scenes.is_empty() {
             problems.push(Problem::NoScenes);
         }

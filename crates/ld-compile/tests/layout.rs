@@ -332,6 +332,7 @@ fn disc() -> Disc {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 

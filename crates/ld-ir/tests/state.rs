@@ -68,6 +68,7 @@ fn lever_room() -> Disc {
                     action: Action {
                         effects: vec![Effect::Toggle { variable: LEVER }],
                         go_to: None,
+                        clips: Vec::new(),
                     },
                     hint: ButtonHint::Use,
                     when: Some(Condition::equals(LEVER, 0)),
@@ -89,6 +90,7 @@ fn lever_room() -> Disc {
                             },
                         ],
                         go_to: Some(SceneId(5)),
+                        clips: Vec::new(),
                     },
                     hint: ButtonHint::Other,
                     when: None,
@@ -125,6 +127,7 @@ fn lever_room() -> Disc {
         ],
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 

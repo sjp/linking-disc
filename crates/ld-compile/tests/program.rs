@@ -76,6 +76,7 @@ fn three_scenes() -> Disc {
         entry: SceneId(20),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 
@@ -95,6 +96,7 @@ fn ring(count: u32) -> Disc {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 
@@ -256,6 +258,7 @@ fn a_menu_holds_36_buttons() {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let program = compile_with(&disc, &Limits::DVDAUTHOR).unwrap();
     assert_eq!(program.titlesets[0].menus[0].buttons.len(), 36);
@@ -269,6 +272,7 @@ fn a_menu_with_37_buttons_is_an_error() {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let err = compile_with(&disc, &Limits::DVDAUTHOR).unwrap_err();
     assert!(matches!(
@@ -390,6 +394,7 @@ fn the_native_writer_needs_no_jump_table() {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let limits = |commands_per_pgc| Limits {
         menus_per_titleset: 1,

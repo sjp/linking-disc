@@ -404,6 +404,7 @@ impl Disc {
                     action: Action {
                         effects: part.effects,
                         go_to: part.go_to,
+                        clips: b.action.clips.clone(),
                     },
                     hint: b.hint,
                     when,

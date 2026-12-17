@@ -68,6 +68,7 @@ fn button(
         action: Action {
             effects,
             go_to: go_to.map(SceneId),
+            clips: Vec::new(),
         },
         hint,
         when: None,
@@ -223,6 +224,7 @@ pub fn stateful_disc() -> Disc {
         ],
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 

@@ -114,8 +114,9 @@ first GOP is closed; the later GOPs are open, which needs nothing more as long a
 cell starts inside a clip. A loop therefore always plays a whole clip, from its start.
 
 The compiler makes two kinds of menus that play clips
-([the menu program](#clips-in-the-menu-program)): a chain of a scene's clips, a cell
-each with no still time, whose post commands go on to the scene's entry; and a look in
+([the menu program](#clips-in-the-menu-program)): a chain of clips (a scene's, a
+button's or the disc's opening), a cell each with no still time, whose post commands go
+on to where play goes next; and a look in
 motion, one cell with no still time over the look's buttons, whose post commands jump
 back to the menu itself. Each counts as a menu of its titleset, and its clips' bytes
 against the titleset's menu VOBs ([limits](#limits)). A clip's sound plays only while
@@ -214,6 +215,15 @@ covering the whole picture (`SKIP`, outlined like the screens' buttons), whose c
 Enter skips the rest of the chain. A look with motion (`Scene::motion`, or a variant's)
 is the look's menu playing its clip in place of the still, the look's buttons live, its
 post commands jumping back to it, so that it loops.
+
+A button's clips (`Action::clips`, a transition such as a link to another age) play
+after its effects and before its move: the button's command jumps to a chain of the
+button's scene that plays them, made as a scene's chain is, whose post commands (and
+skip button) make the button's move. Buttons of the scene with the same clips and the
+same move share one chain. The disc's opening (`Disc::opening`) is such a chain of the
+entry scene, which goes on to the entry scene's entry; first play jumps to it, after
+setting the registers, in place of the entry, so that the opening plays once, and
+coming back to the entry scene, or a new game from the title menu, does not play it.
 
 `ld-vm` plays a clip's end as a step of its own, `Key::Wait`: on a menu that plays clips
 it runs the post commands; anywhere else it does nothing. The check tries it on every

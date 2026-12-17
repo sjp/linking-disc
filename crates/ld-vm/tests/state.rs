@@ -477,6 +477,7 @@ fn ring(scenes: u32) -> Disc {
         action: Action {
             effects,
             go_to: to.map(SceneId),
+            clips: Vec::new(),
         },
         hint,
         when: None,
@@ -529,6 +530,7 @@ fn ring(scenes: u32) -> Disc {
         }],
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 

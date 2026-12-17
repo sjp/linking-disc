@@ -665,7 +665,7 @@ pub fn compile_keeping(
     // commands of buttons out of any menu they overfill, and keep room for the
     // dispatchers, and place them again, until everything fits.
     let mut reserve = 0;
-    let (titlesets, entries) = loop {
+    let (titlesets, entries, opening) = loop {
         let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
         let bytes: Vec<u64> = scenes
             .iter()
@@ -794,7 +794,15 @@ pub fn compile_keeping(
             }
         }
         if !spilled {
-            break (titlesets, entries);
+            // First play goes to the disc's opening, if it has one.
+            let opening = scenes
+                .iter()
+                .zip(&places)
+                .find_map(|(s, &(titleset, first))| {
+                    let menu = first + u32::try_from(s.opening?).expect("few menus") - 1;
+                    Some(MenuRef { titleset, menu })
+                });
+            break (titlesets, entries, opening);
         }
     };
     let entry = entries[&disc.entry];
@@ -810,7 +818,7 @@ pub fn compile_keeping(
             }
         }
     }
-    first_play.push(Command::JumpMenu(entry));
+    first_play.push(Command::JumpMenu(opening.unwrap_or(entry)));
     check_commands(Pgc::FirstPlay, instructions(&first_play, None), limits)?;
     let gprms_used = match &allocation {
         None => Vec::new(),

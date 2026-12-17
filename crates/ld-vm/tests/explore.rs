@@ -65,6 +65,7 @@ fn button(id: u32, effects: Vec<Effect>, go_to: Option<u32>, when: Option<Condit
         action: Action {
             effects,
             go_to: go_to.map(SceneId),
+            clips: Vec::new(),
         },
         hint: ButtonHint::Use,
         when,
@@ -190,6 +191,7 @@ fn game() -> Disc {
             ],
         }),
         pages: None,
+        opening: Vec::new(),
     }
 }
 

@@ -159,6 +159,11 @@ pub struct Disc {
     /// What the pages screens show; `None` for a disc without them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pages: Option<Pages>,
+    /// Clips played one after another on first play, before play goes to the entry
+    /// scene (the disc's opening); no buttons are live while they play, except a button
+    /// that skips them all if one is long.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opening: Vec<Clip>,
 }
 
 impl Disc {
@@ -182,13 +187,14 @@ impl Disc {
     pub fn without_clips(&self) -> Disc {
         Disc {
             scenes: self.scenes.iter().map(Scene::without_clips).collect(),
+            opening: Vec::new(),
             ..self.clone()
         }
     }
 
-    /// Whether any scene plays a clip.
+    /// Whether the disc plays any clip: in its opening or in a scene.
     pub fn has_clips(&self) -> bool {
-        self.scenes.iter().any(|s| s.every_clip().next().is_some())
+        !self.opening.is_empty() || self.scenes.iter().any(|s| s.every_clip().next().is_some())
     }
 }
 
@@ -239,16 +245,20 @@ impl Scene {
         for v in &mut scene.variants {
             v.motion = None;
         }
+        for b in &mut scene.buttons {
+            b.action.clips.clear();
+        }
         scene
     }
 
     /// Every clip of the scene: those played on entry, then the motion of its own look
-    /// and of each variant's.
+    /// and of each variant's, then those its buttons play.
     pub fn every_clip(&self) -> impl Iterator<Item = &Clip> {
         self.clips
             .iter()
             .chain(&self.motion)
             .chain(self.variants.iter().filter_map(|v| v.motion.as_ref()))
+            .chain(self.buttons.iter().flat_map(|b| &b.action.clips))
     }
 }
 
@@ -312,8 +322,8 @@ impl Button {
     }
 }
 
-/// What a button does when activated: its effects, in order, then a move to its target
-/// if it has one. A valid action does at least one of the two.
+/// What a button does when activated: its effects, in order, then its clips, then a move
+/// to its target if it has one. A valid action has effects or a move.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
@@ -324,6 +334,11 @@ pub struct Action {
     /// state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_to: Option<SceneId>,
+    /// Clips played one after another once the effects apply, before the move (a
+    /// transition, such as a link to another age); no buttons are live while they
+    /// play, except a button that skips them all if one is long.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<Clip>,
 }
 
 impl Action {
@@ -332,6 +347,7 @@ impl Action {
         Action {
             effects: Vec::new(),
             go_to: Some(scene),
+            clips: Vec::new(),
         }
     }
 

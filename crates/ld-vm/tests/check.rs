@@ -515,6 +515,7 @@ fn four_scenes() -> CompiledDisc {
         entry: SceneId(10),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let limits = Limits {
         menus_per_titleset: 2,
@@ -565,6 +566,7 @@ fn more_menus_than_dvdauthor_can_address_pass_under_the_native_limits() {
         entry: SceneId(1),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let compile_with = |limits: &Limits| {
         compile(

@@ -126,6 +126,7 @@ fn screen_scene(id: SceneId, still: ScreenStill, targets: Vec<Option<SceneId>>) 
             action: Action {
                 effects: Vec::new(),
                 go_to,
+                clips: Vec::new(),
             },
             hint: ButtonHint::Other,
             when: None,

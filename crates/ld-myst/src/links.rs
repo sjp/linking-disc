@@ -130,6 +130,7 @@ pub fn lower_game<R: Read + Seek>(ages: &mut [Age<'_, R>]) -> Result<Game, Error
         variables,
         checkpoints,
         pages,
+        opening: Vec::new(),
     };
     disc.sort_by_id();
     Ok(Game {

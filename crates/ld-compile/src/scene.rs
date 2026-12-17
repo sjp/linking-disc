@@ -70,7 +70,18 @@ pub struct SceneMenus<'a> {
     /// state gives, counted from 1: the one look's menu, or the chain that picks the
     /// look without running `on_enter`. The pause menu goes back to it.
     pub resume: usize,
+    /// The chain of the disc's opening, counted from 1, which first play goes to: the
+    /// entry scene's, if the disc has an opening.
+    pub opening: Option<usize>,
     looks: Vec<Look>,
+    /// What the scene's menus first store, if anything: its number in the scene
+    /// register.
+    store: Option<Command>,
+    /// The frame's geometry, for the button that skips clips.
+    geometry: Option<FrameGeometry>,
+    /// The chains of clips that buttons play before their move, by the clips and the
+    /// command after them.
+    transitions: Vec<(Vec<ld_ir::Clip>, Command, usize)>,
 }
 
 impl<'a> SceneMenus<'a> {
@@ -139,10 +150,15 @@ impl<'a> SceneMenus<'a> {
             menus: Vec::new(),
             entry: 1,
             resume: 1,
+            opening: None,
             looks,
+            store: None,
+            geometry: Some(*geometry),
+            transitions: Vec::new(),
         };
         let store = number
             .map(|n| Command::Set(Set::constant(ProgramRegister::Scene.gprm(), SetOp::Mov, n)));
+        built.store = store;
         for (index, look) in built.looks.iter().enumerate() {
             let (still, motion) = look.variant.map_or((scene.still, scene.motion), |v| {
                 (scene.variants[v].still, scene.variants[v].motion)
@@ -191,36 +207,12 @@ impl<'a> SceneMenus<'a> {
         let entry = if scene.clips.is_empty() {
             entry
         } else {
-            let mut menu = commands_only(scene, store.into_iter().collect());
-            menu.clips = scene.clips.clone();
-            menu.post = vec![local(entry)];
-            if scene.clips.iter().any(|c| c.millis > SKIP_AFTER_MILLIS) {
-                let size = scene.source_size;
-                let whole = SourceRect {
-                    left: 0,
-                    top: 0,
-                    right: i32::try_from(size.width).unwrap_or(i32::MAX),
-                    bottom: i32::try_from(size.height).unwrap_or(i32::MAX),
-                };
-                let rect = geometry
-                    .button_rect(whole)
-                    .expect("a still with pixels shows its whole");
-                menu.default_button = 1;
-                menu.buttons = vec![MenuButton {
-                    number: 1,
-                    source: SKIP,
-                    rect,
-                    up: 1,
-                    down: 1,
-                    left: 1,
-                    right: 1,
-                    before: Vec::new(),
-                    command: local(entry),
-                }];
-            }
-            built.menus.push(menu);
-            built.menus.len()
+            built.clip_chain(&scene.clips, local(entry))
         };
+        // The disc's opening plays on first play, before the entry scene's entry.
+        if disc.entry == scene.id && !disc.opening.is_empty() {
+            built.opening = Some(built.clip_chain(&disc.opening, local(entry)));
+        }
         built.entry = entry;
         built.resume = resume;
 
@@ -304,8 +296,50 @@ impl<'a> SceneMenus<'a> {
             menus,
             entry: 1,
             resume: 1,
+            opening: None,
             looks: Vec::new(),
+            store: None,
+            geometry: None,
+            transitions: Vec::new(),
         }
+    }
+
+    /// Adds a chain that plays `clips`, then runs `post`, with a button over the whole
+    /// picture that runs `post` at once if one of them is long, and returns its number,
+    /// counted from 1.
+    fn clip_chain(&mut self, clips: &[ld_ir::Clip], post: Command) -> usize {
+        let scene = self.scene;
+        let mut menu = commands_only(scene, self.store.into_iter().collect());
+        menu.clips = clips.to_vec();
+        menu.post = vec![post];
+        if clips.iter().any(|c| c.millis > SKIP_AFTER_MILLIS) {
+            let size = scene.source_size;
+            let whole = SourceRect {
+                left: 0,
+                top: 0,
+                right: i32::try_from(size.width).unwrap_or(i32::MAX),
+                bottom: i32::try_from(size.height).unwrap_or(i32::MAX),
+            };
+            let rect = self
+                .geometry
+                .expect("a scene of the disc's own has its geometry")
+                .button_rect(whole)
+                .expect("a still with pixels shows its whole");
+            menu.default_button = 1;
+            menu.buttons = vec![MenuButton {
+                number: 1,
+                source: SKIP,
+                rect,
+                up: 1,
+                down: 1,
+                left: 1,
+                right: 1,
+                before: Vec::new(),
+                command: post,
+            }];
+        }
+        self.menus.push(menu);
+        self.menus.len()
     }
 
     fn pgc(&self) -> Pgc {
@@ -314,9 +348,10 @@ impl<'a> SceneMenus<'a> {
 
     /// The commands of button `b`: its effects, the resets of the variables its move
     /// enters from outside, and the jump to its target's entry, or to `show` if it
-    /// has none. `entry` is the scene's own entry.
+    /// has none, or to a chain that plays its clips first. `entry` is the scene's own
+    /// entry.
     fn button(
-        &self,
+        &mut self,
         b: &Button,
         entry: usize,
         show: usize,
@@ -349,7 +384,23 @@ impl<'a> SceneMenus<'a> {
                 }
             }
         };
-        Ok((before, command))
+        if b.action.clips.is_empty() {
+            return Ok((before, command));
+        }
+        let known = self
+            .transitions
+            .iter()
+            .find(|(clips, after, _)| *clips == b.action.clips && *after == command);
+        let chain = match known {
+            Some(&(_, _, chain)) => chain,
+            None => {
+                let chain = self.clip_chain(&b.action.clips, command);
+                self.transitions
+                    .push((b.action.clips.clone(), command, chain));
+                chain
+            }
+        };
+        Ok((before, local(chain)))
     }
 
     /// Whether the condition numbered `j` (the variants' conditions, then those of

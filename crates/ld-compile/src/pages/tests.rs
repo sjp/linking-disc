@@ -70,6 +70,7 @@ fn disc() -> Disc {
         ],
         checkpoints: None,
         pages: Some(pages()),
+        opening: Vec::new(),
     }
 }
 

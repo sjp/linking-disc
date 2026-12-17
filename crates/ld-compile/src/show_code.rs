@@ -83,6 +83,7 @@ pub fn symbol_screens(codes: &SaveCodes) -> Vec<Vec<(Scene, ScreenStill)>> {
                     action: Action {
                         effects: Vec::new(),
                         go_to,
+                        clips: Vec::new(),
                     },
                     hint: ButtonHint::Other,
                     when: None,

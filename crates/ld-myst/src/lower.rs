@@ -268,6 +268,7 @@ pub fn lower_stack<R: Read + Seek>(
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     disc.sort_by_id();
     Ok(Lowering {

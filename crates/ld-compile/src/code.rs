@@ -334,6 +334,7 @@ mod tests {
             variables,
             checkpoints: None,
             pages: None,
+            opening: Vec::new(),
         }
     }
 

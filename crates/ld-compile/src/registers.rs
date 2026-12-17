@@ -758,6 +758,7 @@ mod tests {
             action: Action {
                 effects,
                 go_to: Some(SceneId(to)),
+                clips: Vec::new(),
             },
             hint: ButtonHint::Other,
             when,
@@ -784,6 +785,7 @@ mod tests {
             variables,
             checkpoints: None,
             pages: None,
+            opening: Vec::new(),
         }
     }
 

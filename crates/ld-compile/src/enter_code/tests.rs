@@ -84,6 +84,7 @@ fn one_scene_disc() -> Disc {
         }],
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 

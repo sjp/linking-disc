@@ -68,6 +68,7 @@ fn two_scenes() -> Disc {
         entry: SceneId(1),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     }
 }
 
@@ -111,6 +112,7 @@ fn exact_text() {
         variables: Vec::new(),
         checkpoints: None,
         pages: None,
+        opening: Vec::new(),
     };
     let hash = "0f".repeat(32);
     let expected = format!(
