@@ -33,7 +33,7 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_compile::{AdjacencyOverrides, Limits, allocate, compile};
 use ld_ir::{Button, Disc, Effect, Life, SceneId, VariableId, VideoStandard};
 use ld_mohawk::Archive;
-use ld_myst::{Age, BUTTON_ID_STEP, NavGraph, Stack, lower_game, start_card};
+use ld_myst::{Age, BUTTON_ID_STEP, NavGraph, Stack, lower_game_with_movies, start_card};
 use ld_vm::Vm;
 
 /// The ages in the order the build lowers them, Myst Island first.
@@ -348,7 +348,11 @@ fn game() -> Option<Disc> {
             archive,
         })
         .collect();
-    Some(lower_game(&mut ages).unwrap().disc)
+    // The movies the engine plays itself (the opening, the fly-bys), from the movies
+    // extracted beside the archives.
+    let qtw = paths[0].parent().unwrap().join("qtw");
+    let has_movie = |movie: &str| qtw.join(format!("{movie}.mov")).is_file();
+    Some(lower_game_with_movies(&mut ages, &has_movie).unwrap().disc)
 }
 
 fn hotspot(button: &Button) -> u32 {

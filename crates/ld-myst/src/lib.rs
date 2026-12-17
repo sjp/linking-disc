@@ -65,11 +65,14 @@ mod water;
 pub use actions::end_screens;
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
 pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
-pub use clips::{CLIP_MOVIES, ClipMovie, ClipSource};
+pub use clips::{
+    CARD_SIZE, CLIP_MOVIES, ClipBackdrop, ClipMovie, ClipPlace, ClipSound, ClipSource, FLY_BYS,
+    OPENING, OpeningPlace, wave_millis,
+};
 pub use copies::original_scene;
 pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
-pub use links::{Age, Game, LINKS, lower_game};
+pub use links::{Age, Game, LINKS, lower_game, lower_game_with_movies};
 pub use lower::{
     ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, lower_stack,
 };

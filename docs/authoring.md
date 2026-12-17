@@ -496,12 +496,17 @@ ffmpeg and ffprobe versions.
 
 The build runs the stage, after the stills, for every clip the compiled program plays
 (the IR's clips, [lowering.md › Clips](lowering.md#clips)): the movie
-`qtw/<movie>.mov` of the extracted files over the look the lowering names, rendered as a
-still is, at the quantiser of decision 0004, in a pool of `--jobs` threads gathered in
-order, with the movie's own sound, if it has an audio stream, from the sound stage. The
+`qtw/<movie>.mov` of the extracted files over the backdrop the lowering names (a look,
+rendered as a still is; an archive's image; or a black card of 544×333), at its place or
+in the middle, at the quantiser of decision 0004, in a pool of `--jobs` threads gathered
+in order, with the sound resource the clip names or else the movie's own sound, if it
+has an audio stream, from the sound stage. A clip with no movie (a linking sound over
+black) is the backdrop held still for as many frames as its sound lasts, rounded up
+(`ld_media::encode_held`, in the same stage, keyed on the picture's pixels, the frame
+count, the standard and the encoder's settings). The
 manifest's `clips` stage has one key and one output hash for them all, as `stills` has,
 in clip order, each clip's sound after it; a disc that plays no clips has no `clips`
-stage, so the real game's stages stay as they were until its movies are lowered. The
+stage. The
 native backend muxes each clip as a motion VOB ([motion VOBs](#the-native-motion-vob-muxer)),
 the menus' cells; the dvdauthor backend authors stills only and refuses a program with
 clips, so `build --backend dvdauthor` (and `--stills-only` with either backend) compiles
@@ -529,9 +534,9 @@ each audio stream, so stereo would take a stream of its own for two movies. The 
 frame of silence is mono at 128 kbit/s too, so that every menu's audio stream has one
 format; both backends declare it as one channel (dvdauthor reads it from the frame).
 
-The build runs the stage for the soundtrack of every clip whose movie has one (the
-`clips` stage, above); sounds of their own (the cards' and the clicks') are not on the
-disc yet. A sound plays only while its clip's pictures do: the muxer leaves out the
+The build runs the stage for the soundtrack of every clip whose movie has one, and for
+the linking sounds that links play (the `clips` stage, above); the other sounds (the
+cards' and the clicks') are not on the disc yet. A sound plays only while its clip's pictures do: the muxer leaves out the
 frames that would start after the last picture. `linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the

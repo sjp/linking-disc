@@ -32,13 +32,13 @@ use ld_compile::{AdjacencyOverrides, Limits, allocate};
 use ld_dvd::{Backend, ClipMedia, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{
-    Backdrop, Layer, Line, MOVIE_QUANTISER, Screen, Sound, composite, draw_lines, encode_clip,
-    encode_sound, encode_still,
+    Backdrop, Held, Layer, Line, MOVIE_QUANTISER, Screen, Sound, composite, draw_lines,
+    encode_clip, encode_held, encode_sound, encode_still,
 };
-use ld_mohawk::{Archive, decode_image};
+use ld_mohawk::{Archive, Tag, decode_image};
 use ld_myst::{
-    Age, Game, ImageRef, NavGraph, Stack, Still, end_screens, lower_game, lower_stack_with_state,
-    start_card,
+    Age, CARD_SIZE, ClipBackdrop, ClipPlace, Game, ImageRef, NavGraph, Stack, Still, end_screens,
+    lower_game_with_movies, lower_stack_with_state, start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
@@ -330,7 +330,9 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
                     archive,
                 })
                 .collect();
-            lower_game(&mut ages).context("cannot lower the game")?
+            let qtw = extracted.entry.files_dir().join("qtw");
+            let has_movie = |movie: &str| qtw.join(format!("{movie}.mov")).is_file();
+            lower_game_with_movies(&mut ages, &has_movie).context("cannot lower the game")?
         }
     };
     let ir = &game.disc;
@@ -840,41 +842,103 @@ fn make_clips(
         || (),
         |(), (clip, age, source)| {
             let lowering = &game.ages[*age];
-            let recipe = lowering
-                .stills
-                .get(&source.still)
-                .with_context(|| format!("clip {}: no still {}", clip.hash, source.still))?;
-            let mut archive = extract::open_archive(extracted, &lowering.report.stack)?;
-            let look = render_still(&mut archive, recipe)?;
-            let movie = files.join("qtw").join(format!("{}.mov", source.movie));
-            let encoded = encode_clip(
-                cache,
-                &ffmpeg,
-                &ffprobe,
-                &ld_media::Clip {
-                    movie: &movie,
-                    backdrop: Backdrop::Card {
-                        look: &look,
-                        left: source.left,
-                        top: source.top,
-                    },
-                    standard,
-                    quantiser: MOVIE_QUANTISER,
-                },
-            )
-            .with_context(|| format!("cannot encode clip {} of {}", clip.hash, source.movie))?;
-            let info = ld_media::probe(&ffprobe, &movie)?;
-            let sound = if info
-                .streams
-                .iter()
-                .any(|s| matches!(s.kind, ld_media::StreamKind::Audio(_)))
-            {
-                Some(
-                    encode_sound(cache, &ffmpeg, Sound::Movie(&movie))
-                        .with_context(|| format!("cannot encode the sound of {}", source.movie))?,
-                )
-            } else {
-                None
+            let look = match &source.backdrop {
+                ClipBackdrop::Still(still) => {
+                    let recipe = lowering
+                        .stills
+                        .get(still)
+                        .with_context(|| format!("clip {}: no still {still}", clip.hash))?;
+                    let mut archive = extract::open_archive(extracted, &lowering.report.stack)?;
+                    render_still(&mut archive, recipe)?
+                }
+                ClipBackdrop::Image { stack, image } => {
+                    let mut archive = extract::open_archive(extracted, stack)?;
+                    let tag = [Tag(*b"PICT"), Tag(*b"WDIB")]
+                        .into_iter()
+                        .find(|&tag| archive.resources(tag).iter().any(|r| r.id() == *image))
+                        .with_context(|| format!("{stack} has no image {image}"))?;
+                    render_still(&mut archive, &Still::image(ImageRef { tag, id: *image }))?
+                }
+                ClipBackdrop::Black => RgbImage::new(CARD_SIZE.0, CARD_SIZE.1),
+            };
+            // The sound: the resource the clip names, or the movie's own.
+            let sound = match (&source.sound, &source.movie) {
+                (Some(sound), _) => {
+                    let mut archive = extract::open_archive(extracted, &sound.stack)?;
+                    let bytes = archive.read(Tag(*b"MSND"), sound.id).with_context(|| {
+                        format!("cannot read {} MSND {}", sound.stack, sound.id)
+                    })?;
+                    Some(
+                        encode_sound(cache, &ffmpeg, Sound::Wave(&bytes)).with_context(|| {
+                            format!("cannot encode {} MSND {}", sound.stack, sound.id)
+                        })?,
+                    )
+                }
+                (None, Some(movie)) => {
+                    let path = files.join("qtw").join(format!("{movie}.mov"));
+                    let info = ld_media::probe(&ffprobe, &path)?;
+                    let audio = info
+                        .streams
+                        .iter()
+                        .any(|s| matches!(s.kind, ld_media::StreamKind::Audio(_)));
+                    if audio {
+                        Some(
+                            encode_sound(cache, &ffmpeg, Sound::Movie(&path))
+                                .with_context(|| format!("cannot encode the sound of {movie}"))?,
+                        )
+                    } else {
+                        None
+                    }
+                }
+                (None, None) => None,
+            };
+            let encoded = match &source.movie {
+                Some(movie) => {
+                    let path = files.join("qtw").join(format!("{movie}.mov"));
+                    let (left, top) = match source.place {
+                        ClipPlace::At { left, top } => (left, top),
+                        ClipPlace::Centred => {
+                            let (width, height) = picture_size(&ffprobe, &path)?;
+                            (
+                                (i64::from(look.width()) - i64::from(width)) as i32 / 2,
+                                (i64::from(look.height()) - i64::from(height)) as i32 / 2,
+                            )
+                        }
+                    };
+                    encode_clip(
+                        cache,
+                        &ffmpeg,
+                        &ffprobe,
+                        &ld_media::Clip {
+                            movie: &path,
+                            backdrop: Backdrop::Card {
+                                look: &look,
+                                left,
+                                top,
+                            },
+                            standard,
+                            quantiser: MOVIE_QUANTISER,
+                        },
+                    )
+                    .with_context(|| format!("cannot encode clip {} of {movie}", clip.hash))?
+                }
+                None => {
+                    // The look held for as long as the sound plays.
+                    let seconds = sound.as_ref().map_or(0.0, |s| s.seconds());
+                    let rate = standard.frame_rate();
+                    let frames = (seconds * rate.num as f64 / rate.den as f64).ceil() as u32;
+                    encode_held(
+                        cache,
+                        &ffmpeg,
+                        &Held {
+                            picture: &look,
+                            frames: frames.max(1),
+                            standard,
+                            quantiser: MOVIE_QUANTISER,
+                        },
+                    )
+                    .with_context(|| format!("cannot encode clip {}", clip.hash))?
+                }
             };
             Ok((encoded, sound))
         },
@@ -951,6 +1015,18 @@ fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Resu
         .collect();
     draw_lines(&mut picture, &lines);
     Ok(picture)
+}
+
+/// The picture size of the first video stream of the movie at `path`.
+fn picture_size(ffprobe: &ld_cache::ExternalTool, path: &Path) -> Result<(u32, u32)> {
+    let info = ld_media::probe(ffprobe, path)?;
+    info.streams
+        .iter()
+        .find_map(|s| match &s.kind {
+            ld_media::StreamKind::Video(v) => Some((v.width?, v.height?)),
+            _ => None,
+        })
+        .with_context(|| format!("{}: no video stream of known size", path.display()))
 }
 
 /// The SHA-256 of the file at `path`.

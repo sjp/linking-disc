@@ -73,6 +73,19 @@ pub struct Game {
 ///
 /// [`lower_stack_with_state`]: crate::lower_stack_with_state
 pub fn lower_game<R: Read + Seek>(ages: &mut [Age<'_, R>]) -> Result<Game, Error> {
+    lower_game_with_movies(ages, &|_| false)
+}
+
+/// Lowers every age of `ages` into one disc as [`lower_game`] does, with the movies the
+/// engine plays itself where `has_movie` says the source has them (by
+/// [`movie_name`](crate::movie_name)): the opening on first play, and the fly-bys on
+/// linking. Every link between the ages plays the linking sound of the age it goes to
+/// first, and the opening and the fly-bys play only if their movies are there
+/// (`docs/lowering.md`, Clips).
+pub fn lower_game_with_movies<R: Read + Seek>(
+    ages: &mut [Age<'_, R>],
+    has_movie: &dyn Fn(&str) -> bool,
+) -> Result<Game, Error> {
     let names: Vec<&str> = ages.iter().map(|a| a.stack.name.as_str()).collect();
     let mut lowered = Vec::new();
     for age in ages.iter_mut() {
@@ -115,6 +128,8 @@ pub fn lower_game<R: Read + Seek>(ages: &mut [Age<'_, R>]) -> Result<Game, Error
             .buttons
             .retain(|b| b.action.go_to.is_none_or(|to| seen.contains(&to)));
     }
+    let mut opening = Vec::new();
+    crate::clips::lower_links_and_opening(ages, &mut lowered, &mut scenes, &mut opening, has_movie);
     let variables: Vec<Variable> = variables.into_values().collect();
     let by_age: Vec<(&str, BTreeSet<SceneId>)> = names
         .iter()
@@ -130,7 +145,7 @@ pub fn lower_game<R: Read + Seek>(ages: &mut [Age<'_, R>]) -> Result<Game, Error
         variables,
         checkpoints,
         pages,
-        opening: Vec::new(),
+        opening,
     };
     disc.sort_by_id();
     Ok(Game {

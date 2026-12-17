@@ -666,10 +666,38 @@ time play arrives on the card (`Scene::clips`). It goes where the hotspot's firs
 words put it (a signed left edge and the top edge less one, less 10,000 where it is
 more; [formats/scripts.md](formats/scripts.md#a-movies-seven-words)), and lasts as long
 as the table says. The lowering lists how each clip is made, the movie, the still and
-the place, by the hash of a text of the three (`Lowering::clips`). The game's movies are
-added to the table kind by kind as their rules are written; until then it lists only
-the synthetic test disc's two movies, under `qtw/synth/`, which no edition has, so the
-real disc's IR has no clips.
+the place, by the hash of a text of the three (`Lowering::clips`). The table lists the
+synthetic test disc's two movies, under `qtw/synth/`, which no edition has, and of the
+game's movie hotspots the linking books' panels (Myst Island's three library books and
+each age's book back to Myst Island), which loop while the book is open, so each book's
+card shows its panel moving. The game's other movies are added kind by kind as their
+rules are written.
+
+The whole game (`lower_game_with_movies`) adds the movies and sounds of linking, and the
+opening, which no hotspot plays:
+
+- **Linking.** A button that goes to a scene of another age is a link. It plays
+  (`Action::clips`) the linking sound of the age it goes to, over a black picture the
+  size of a card, then that age's fly-by (`ld_myst::FLY_BYS`), in the middle of a black
+  card, then arrives. An age's linking sound is the sound that the links into it
+  (opcode 40, third argument) name, an `MSND` of its own archive or the `MSND` an `MJMP`
+  of that ID names; the clip lasts as long as the sound, from its `WAVE` header. The
+  game's trigger for the fly-bys is not in the archives: the disc plays them on every
+  link into their age ([decision 0004](decisions/0004-media-on-disc.md)); D'ni has
+  none. Enter skips the fly-by, and with it what is left of the sound.
+- **The opening** (`Disc::opening`, `ld_myst::OPENING`), on first play: the
+  publisher's and the developer's logos and the intro, each in the middle of a black
+  card, then the opening book's panel over the intro's card of the open book (image 3
+  of `intro.dat`), where its movie hotspot puts it; then play lands on the first card,
+  Myst Island's dock. Enter skips the rest of it.
+
+The opening and the fly-bys play only where the source has their movies (the build
+checks the extracted files), so the synthetic test disc, which has none, and has no
+linking sound, has no linking clips or opening. Their lengths are in `CLIP_MOVIES`.
+How each is made is a `ClipSource`: a movie or none (a picture held for as long as the
+sound plays), over a still of the lowering, an image of an archive or black, at a place
+or in the middle, with the movie's own sound or a sound resource. A clip made as the
+first clips were (a movie over a still at a place) keeps its name.
 
 ## State variants
 

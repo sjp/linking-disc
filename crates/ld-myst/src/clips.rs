@@ -1,21 +1,28 @@
 //! The movies played as clips: a movie hotspot whose movie is listed here becomes a
-//! clip of its card's scene.
+//! clip of its card's scene; links play their linking sound and fly-by, and the disc its
+//! opening.
 //!
 //! A movie hotspot that starts its movie when the card is shown (its sixth word 1,
 //! `docs/formats/scripts.md`) plays it as the card's motion if it loops (its third word
 //! 1), over each of the card's looks; otherwise once, over the card's own look, each
 //! time play arrives on the card. The movie goes where the hotspot's first two words
 //! put it. The kinds of the game's movies are lowered one at a time, each as its rules
-//! are written (`docs/lowering.md`, Clips); until then only the synthetic test disc's
-//! own movies, under `qtw/synth/`, which no edition of the game has, are listed.
+//! are written (`docs/lowering.md`, Clips): so far the linking books' panels, besides
+//! the synthetic test disc's own movies, under `qtw/synth/`, which no edition of the
+//! game has.
 
 use std::collections::BTreeMap;
+use std::io::{Read, Seek};
 
 use ld_cache::Digest;
-use ld_ir::{Clip, ContentHash, Disc, MediaKind, MediaRef, Scene};
-use ld_mohawk::Action;
+use ld_ir::{Clip, ContentHash, Disc, MediaKind, MediaRef, Scene, SceneId};
+use ld_mohawk::{Action, Archive, Opcode, Tag};
 
-use crate::{Stack, movie_name};
+use crate::links::LINKS;
+use crate::{Age, Lowering, Stack, movie_name};
+
+const MSND: Tag = Tag(*b"MSND");
+const MJMP: Tag = Tag(*b"MJMP");
 
 /// A movie that plays as a clip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,41 +33,206 @@ pub struct ClipMovie {
     pub millis: u32,
 }
 
+const fn movie(movie: &'static str, millis: u32) -> ClipMovie {
+    ClipMovie { movie, millis }
+}
+
 /// The movies played as clips.
 pub const CLIP_MOVIES: &[ClipMovie] = &[
     // The synthetic test disc's: a 2 s movie played on arriving at a card, and a 1 s
     // loop.
-    ClipMovie {
-        movie: "synth/blink",
-        millis: 2000,
-    },
-    ClipMovie {
-        movie: "synth/spin",
-        millis: 1000,
-    },
+    movie("synth/blink", 2000),
+    movie("synth/spin", 1000),
+    // The linking books' panels, looping while the book is open: Myst Island's library
+    // books and each age's book back to Myst Island.
+    movie("myst/flystone", 104_375),
+    movie("myst/flygear", 38_000),
+    movie("myst/flychan", 16_800),
+    movie("channel/mystlib", 4000),
+    movie("mech/mystlib", 4000),
+    movie("selen/mystlib", 4000),
+    movie("stone/mystlib", 4000),
+    movie("dunny/mystlib", 4000),
+    // The opening ([`OPENING`]).
+    movie("intro/cyanlogo", 26_830),
+    movie("intro/broder", 14_100),
+    movie("intro/intro", 51_167),
+    movie("intro/intro2", 28_958),
+    // The fly-bys ([`FLY_BYS`]).
+    movie("myst flyby", 19_067),
+    movie("channelwood flyby", 21_000),
+    movie("selenitic flyby", 19_932),
+    movie("stoneship flyby", 21_000),
+    movie("mech age flyby", 19_067),
 ];
 
-/// How the media stage makes a clip: a movie composited over a still at a place.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct ClipSource {
-    /// The movie, as [`movie_name`] names it: `qtw/<movie>.mov` in any case.
-    pub movie: String,
-    /// The still it plays over, as the lowering's stills name it.
-    pub still: ContentHash,
-    /// The movie's left edge on the still, in the still's pixels.
-    pub left: i32,
-    /// The movie's top edge.
-    pub top: i32,
+/// The movie's length in milliseconds, if [`CLIP_MOVIES`] lists it.
+fn millis(movie: &str) -> Option<u32> {
+    CLIP_MOVIES
+        .iter()
+        .find(|m| m.movie == movie)
+        .map(|m| m.millis)
 }
 
+/// The opening, played on first play before the disc's entry scene: the publisher's and
+/// the developer's logos and the intro, each in the middle of a black card, then the
+/// book's panel over the intro's card of the open book (image 3), at the place its movie
+/// hotspot gives (312, 70, and the top less one as for every movie hotspot).
+pub const OPENING: [(&str, OpeningPlace); 4] = [
+    ("intro/cyanlogo", OpeningPlace::Centred),
+    ("intro/broder", OpeningPlace::Centred),
+    ("intro/intro", OpeningPlace::Centred),
+    (
+        "intro/intro2",
+        OpeningPlace::OnCard {
+            image: 3,
+            left: 312,
+            top: 71,
+        },
+    ),
+];
+
+/// Where a movie of the opening plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpeningPlace {
+    /// In the middle of a black card.
+    Centred,
+    /// Over an image of the intro's archive, at a place.
+    OnCard {
+        /// The image.
+        image: u16,
+        /// The movie's left edge.
+        left: i32,
+        /// The movie's top edge.
+        top: i32,
+    },
+}
+
+/// The fly-bys: the movie each age's links play once its linking sound has played, by
+/// the age's archive. Each plays in the middle of a black card. The game's own trigger
+/// for them is not in the archives; the disc plays them on linking into the age.
+pub const FLY_BYS: [(&str, &str); 5] = [
+    ("myst", "myst flyby"),
+    ("channel", "channelwood flyby"),
+    ("selen", "selenitic flyby"),
+    ("stone", "stoneship flyby"),
+    ("mechan", "mech age flyby"),
+];
+
+/// How the media stage makes a clip: a movie over a backdrop at a place, or a backdrop
+/// held still while a sound plays, with the movie's own sound or a sound resource.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ClipSource {
+    /// The movie, as [`movie_name`] names it: `qtw/<movie>.mov` in any case; none for a
+    /// backdrop held still for as long as `sound` plays.
+    pub movie: Option<String>,
+    /// What it plays over.
+    pub backdrop: ClipBackdrop,
+    /// Where the movie goes on the backdrop.
+    pub place: ClipPlace,
+    /// A sound resource played with it, in place of the movie's own sound.
+    pub sound: Option<ClipSound>,
+}
+
+/// What a clip plays over.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ClipBackdrop {
+    /// A still, as the stills of the lowering that lists the clip name it.
+    Still(ContentHash),
+    /// A card's picture, whole: image `image` of archive `stack` (its `PICT`, or its
+    /// `WDIB` if it has none), for a card no scene shows.
+    Image {
+        /// The archive, by file name without `.dat`.
+        stack: String,
+        /// The image's ID.
+        image: u16,
+    },
+    /// Black, the size of a card's picture ([`CARD_SIZE`]).
+    Black,
+}
+
+/// Where a clip's movie goes on its backdrop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ClipPlace {
+    /// Its top left corner at `left`, `top`, in the backdrop's pixels.
+    At {
+        /// The movie's left edge.
+        left: i32,
+        /// The movie's top edge.
+        top: i32,
+    },
+    /// In the middle of the backdrop, rounded up and left.
+    Centred,
+}
+
+/// A sound resource a clip plays.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ClipSound {
+    /// The archive, by file name without `.dat`.
+    pub stack: String,
+    /// The `MSND` resource's ID.
+    pub id: u16,
+}
+
+/// The size of a card's picture, in pixels: the backdrop of the opening and the fly-bys.
+pub const CARD_SIZE: (u32, u32) = (544, 333);
+
 impl ClipSource {
+    /// A movie over a still of the lowering, at a place.
+    pub fn over_still(movie: &str, still: ContentHash, left: i32, top: i32) -> Self {
+        ClipSource {
+            movie: Some(movie.to_owned()),
+            backdrop: ClipBackdrop::Still(still),
+            place: ClipPlace::At { left, top },
+            sound: None,
+        }
+    }
+
     /// The clip's name: the SHA-256 of a text listing what it is made from.
     pub fn hash(&self) -> ContentHash {
-        let text = format!(
-            "clip\nmovie {}\nstill {}\nat {} {}\n",
-            self.movie, self.still, self.left, self.top
-        );
+        let text = match self {
+            // A movie over a still, as the first clips were named.
+            ClipSource {
+                movie: Some(movie),
+                backdrop: ClipBackdrop::Still(still),
+                place: ClipPlace::At { left, top },
+                sound: None,
+            } => format!("clip\nmovie {movie}\nstill {still}\nat {left} {top}\n"),
+            _ => {
+                let mut text = String::from("clip\n");
+                match &self.movie {
+                    Some(movie) => text += &format!("movie {movie}\n"),
+                    None => text += "held\n",
+                }
+                match &self.backdrop {
+                    ClipBackdrop::Still(still) => text += &format!("still {still}\n"),
+                    ClipBackdrop::Image { stack, image } => {
+                        text += &format!("image {stack} {image}\n");
+                    }
+                    ClipBackdrop::Black => text += "black\n",
+                }
+                match self.place {
+                    ClipPlace::At { left, top } => text += &format!("at {left} {top}\n"),
+                    ClipPlace::Centred => text += "centred\n",
+                }
+                if let Some(sound) = &self.sound {
+                    text += &format!("sound {} {}\n", sound.stack, sound.id);
+                }
+                text
+            }
+        };
         ContentHash(Digest::of_bytes(text.as_bytes()).0)
+    }
+
+    /// The clip of the IR that plays it, lasting `millis`.
+    pub fn clip(&self, millis: u32) -> Clip {
+        Clip {
+            media: MediaRef {
+                hash: self.hash(),
+                kind: MediaKind::Clip,
+            },
+            millis,
+        }
     }
 }
 
@@ -96,21 +268,10 @@ pub(crate) fn lower_clips(stack: &Stack, disc: &mut Disc) -> BTreeMap<ContentHas
             }
             let (left, top) = (edge(words[0]), edge(words[1]) + 1);
             let mut clip = |still: MediaRef| {
-                let source = ClipSource {
-                    movie: movie.clone(),
-                    still: still.hash,
-                    left,
-                    top,
-                };
-                let hash = source.hash();
-                sources.insert(hash, source);
-                Clip {
-                    media: MediaRef {
-                        hash,
-                        kind: MediaKind::Clip,
-                    },
-                    millis: listed.millis,
-                }
+                let source = ClipSource::over_still(&movie, still.hash, left, top);
+                let clip = source.clip(listed.millis);
+                sources.insert(clip.media.hash, source);
+                clip
             };
             if words[2] == 1 {
                 let Scene {
@@ -131,6 +292,164 @@ pub(crate) fn lower_clips(stack: &Stack, disc: &mut Disc) -> BTreeMap<ContentHas
     sources
 }
 
+/// The milliseconds a sound resource (RIFF WAVE, PCM) plays, if it is one.
+pub fn wave_millis(bytes: &[u8]) -> Option<u32> {
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut per_second, mut data) = (12, None, None);
+    while at + 8 <= bytes.len() {
+        let size = usize::try_from(word(at + 4)?).ok()?;
+        match bytes.get(at..at + 4)? {
+            // Bytes per second, from the format chunk.
+            b"fmt " => per_second = word(at + 16),
+            b"data" => data = Some(u64::try_from(size.min(bytes.len() - at - 8)).ok()?),
+            _ => {}
+        }
+        at += 8 + size + size % 2;
+    }
+    let per_second = u64::from(per_second.filter(|&b| b > 0)?);
+    u32::try_from(data? * 1000 / per_second).ok()
+}
+
+/// The sound resource `id` of `archive`: its `MSND`, or the `MSND` its `MJMP` names.
+fn sound_resource<R: Read + Seek>(archive: &mut Archive<R>, id: u16) -> Option<(u16, Vec<u8>)> {
+    let has =
+        |archive: &Archive<R>, tag: Tag, id| archive.resources(tag).iter().any(|r| r.id() == id);
+    let id = if has(archive, MSND, id) {
+        id
+    } else if has(archive, MJMP, id) {
+        let jump = archive.read(MJMP, id).ok()?;
+        u16::from_be_bytes(jump.get(..2)?.try_into().ok()?)
+    } else {
+        return None;
+    };
+    Some((id, archive.read(MSND, id).ok()?))
+}
+
+/// Gives the links between `ages` (buttons that go to a scene of another age) their
+/// clips, the linking sound of the age they go to, held over black, then its fly-by if
+/// `has_movie` says the source has it, and `disc` its opening if the source has its
+/// movies; adds how to make each clip to the lowering of the age the clip goes with
+/// (the first age for the opening). Each age's linking sound is the sound its links
+/// (opcode 40) name, in its own archive; an age with none has no linking sound.
+pub(crate) fn lower_links_and_opening<R: Read + Seek>(
+    ages: &mut [Age<'_, R>],
+    lowered: &mut [Lowering],
+    scenes: &mut [Scene],
+    disc_opening: &mut Vec<Clip>,
+    has_movie: &dyn Fn(&str) -> bool,
+) {
+    // The sound each age's links name, by the archive they go to.
+    let mut named: BTreeMap<&str, u16> = BTreeMap::new();
+    for age in ages.iter() {
+        for card in age.stack.cards.values() {
+            let scripts = card
+                .hotspots
+                .iter()
+                .filter_map(|h| h.action.as_ref().ok())
+                .flat_map(|a| a.scripts())
+                .chain(card.init.iter())
+                .chain(card.exit.iter());
+            for script in scripts {
+                for entry in &script.entries {
+                    if entry.opcode != Opcode::ChangeStack {
+                        continue;
+                    }
+                    let (Some(&to), Some(&sound)) = (entry.args.first(), entry.args.get(2)) else {
+                        continue;
+                    };
+                    if let Some(&(_, stack, _, _)) = LINKS.iter().find(|l| l.0 == to) {
+                        named.entry(stack).or_insert(sound);
+                    }
+                }
+            }
+        }
+    }
+    // Each age's clips on linking into it.
+    let mut arriving: Vec<Vec<Clip>> = Vec::new();
+    for (index, age) in ages.iter_mut().enumerate() {
+        let name = age.stack.name.as_str();
+        let mut clips = Vec::new();
+        let sound = named
+            .get(name)
+            .and_then(|&id| sound_resource(age.archive, id));
+        if let Some((id, bytes)) = sound
+            && let Some(millis) = wave_millis(&bytes).filter(|&m| m > 0)
+        {
+            let source = ClipSource {
+                movie: None,
+                backdrop: ClipBackdrop::Black,
+                place: ClipPlace::Centred,
+                sound: Some(ClipSound {
+                    stack: name.to_owned(),
+                    id,
+                }),
+            };
+            clips.push(source.clip(millis));
+            lowered[index].clips.insert(source.hash(), source);
+        }
+        let fly_by = FLY_BYS.iter().find(|(stack, _)| *stack == name);
+        if let Some(&(_, movie)) = fly_by
+            && has_movie(movie)
+            && let Some(millis) = millis(movie)
+        {
+            let source = ClipSource {
+                movie: Some(movie.to_owned()),
+                backdrop: ClipBackdrop::Black,
+                place: ClipPlace::Centred,
+                sound: None,
+            };
+            clips.push(source.clip(millis));
+            lowered[index].clips.insert(source.hash(), source);
+        }
+        arriving.push(clips);
+    }
+    let age_of: BTreeMap<SceneId, usize> = lowered
+        .iter()
+        .enumerate()
+        .flat_map(|(i, l)| l.disc.scenes.iter().map(move |s| (s.id, i)))
+        .collect();
+    for scene in scenes.iter_mut() {
+        let here = age_of.get(&scene.id).copied();
+        for button in &mut scene.buttons {
+            let to = button.action.go_to.and_then(|to| age_of.get(&to).copied());
+            if let Some(to) = to
+                && Some(to) != here
+            {
+                button.action.clips = arriving[to].clone();
+            }
+        }
+    }
+    // The opening, if the source has all of it.
+    if lowered.is_empty() || !OPENING.iter().all(|(movie, _)| has_movie(movie)) {
+        return;
+    }
+    for (movie, place) in OPENING {
+        let (backdrop, place) = match place {
+            OpeningPlace::Centred => (ClipBackdrop::Black, ClipPlace::Centred),
+            OpeningPlace::OnCard { image, left, top } => (
+                ClipBackdrop::Image {
+                    stack: "intro".to_owned(),
+                    image,
+                },
+                ClipPlace::At { left, top },
+            ),
+        };
+        let source = ClipSource {
+            movie: Some(movie.to_owned()),
+            backdrop,
+            place,
+            sound: None,
+        };
+        disc_opening.push(source.clip(millis(movie).expect("the opening's movies are listed")));
+        lowered[0].clips.insert(source.hash(), source);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +459,63 @@ mod tests {
         assert_eq!(edge(12), 12);
         assert_eq!(edge(65_535), -1);
         assert_eq!(edge(10_216), 216);
+    }
+
+    #[test]
+    fn a_movie_over_a_still_keeps_the_name_it_had() {
+        let still = ContentHash([7; 32]);
+        let text = format!("clip\nmovie synth/blink\nstill {still}\nat 12 34\n");
+        assert_eq!(
+            ClipSource::over_still("synth/blink", still, 12, 34).hash(),
+            ContentHash(Digest::of_bytes(text.as_bytes()).0)
+        );
+        // Every other kind is named by all it is made from.
+        let held = ClipSource {
+            movie: None,
+            backdrop: ClipBackdrop::Black,
+            place: ClipPlace::Centred,
+            sound: Some(ClipSound {
+                stack: "stone".to_owned(),
+                id: 3029,
+            }),
+        };
+        let other_sound = ClipSource {
+            sound: Some(ClipSound {
+                stack: "stone".to_owned(),
+                id: 3030,
+            }),
+            ..held.clone()
+        };
+        assert_ne!(held.hash(), other_sound.hash());
+        let image = ClipSource {
+            movie: Some("intro/intro2".to_owned()),
+            backdrop: ClipBackdrop::Image {
+                stack: "intro".to_owned(),
+                image: 3,
+            },
+            place: ClipPlace::At { left: 312, top: 71 },
+            sound: None,
+        };
+        assert_ne!(image.hash(), held.hash());
+    }
+
+    #[test]
+    fn a_wave_lasts_its_data_at_its_byte_rate() {
+        // 22,050 samples a second, 16-bit mono: 44,100 bytes a second.
+        let mut wave = Vec::new();
+        wave.extend(b"RIFF");
+        wave.extend(0u32.to_le_bytes());
+        wave.extend(b"WAVEfmt ");
+        wave.extend(16u32.to_le_bytes());
+        wave.extend([1, 0, 1, 0]);
+        wave.extend(22_050u32.to_le_bytes());
+        wave.extend(44_100u32.to_le_bytes());
+        wave.extend([2, 0, 16, 0]);
+        wave.extend(b"data");
+        wave.extend(66_150u32.to_le_bytes());
+        wave.extend(vec![0; 66_150]);
+        assert_eq!(wave_millis(&wave), Some(1500));
+        assert_eq!(wave_millis(b"RIFF\0\0\0\0WAVE"), None);
+        assert_eq!(wave_millis(b"not a wave"), None);
     }
 }
