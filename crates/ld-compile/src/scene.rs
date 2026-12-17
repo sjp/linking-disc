@@ -81,7 +81,7 @@ pub struct SceneMenus<'a> {
     geometry: Option<FrameGeometry>,
     /// The chains of clips that buttons play before their move, by the clips and the
     /// command after them.
-    transitions: Vec<(Vec<ld_ir::Clip>, Command, usize)>,
+    transitions: Vec<(Vec<ld_ir::Clip>, Vec<Command>, usize)>,
 }
 
 impl<'a> SceneMenus<'a> {
@@ -207,11 +207,11 @@ impl<'a> SceneMenus<'a> {
         let entry = if scene.clips.is_empty() {
             entry
         } else {
-            built.clip_chain(&scene.clips, local(entry))
+            built.clip_chain(&scene.clips, vec![local(entry)])
         };
         // The disc's opening plays on first play, before the entry scene's entry.
         if disc.entry == scene.id && !disc.opening.is_empty() {
-            built.opening = Some(built.clip_chain(&disc.opening, local(entry)));
+            built.opening = Some(built.clip_chain(&disc.opening, vec![local(entry)]));
         }
         built.entry = entry;
         built.resume = resume;
@@ -304,14 +304,15 @@ impl<'a> SceneMenus<'a> {
         }
     }
 
-    /// Adds a chain that plays `clips`, then runs `post`, with a button over the whole
-    /// picture that runs `post` at once if one of them is long, and returns its number,
-    /// counted from 1.
-    fn clip_chain(&mut self, clips: &[ld_ir::Clip], post: Command) -> usize {
+    /// Adds a chain that plays `clips`, then runs `post`, the last of which is a jump,
+    /// with a button over the whole picture that runs `post` at once if one of them is
+    /// long, and returns its number, counted from 1.
+    fn clip_chain(&mut self, clips: &[ld_ir::Clip], post: Vec<Command>) -> usize {
         let scene = self.scene;
         let mut menu = commands_only(scene, self.store.into_iter().collect());
         menu.clips = clips.to_vec();
-        menu.post = vec![post];
+        menu.post.clone_from(&post);
+        let (&command, before) = post.split_last().expect("a chain ends in a jump");
         if clips.iter().any(|c| c.millis > SKIP_AFTER_MILLIS) {
             let size = scene.source_size;
             let whole = SourceRect {
@@ -334,8 +335,8 @@ impl<'a> SceneMenus<'a> {
                 down: 1,
                 left: 1,
                 right: 1,
-                before: Vec::new(),
-                command: post,
+                before: before.to_vec(),
+                command,
             }];
         }
         self.menus.push(menu);
@@ -360,6 +361,9 @@ impl<'a> SceneMenus<'a> {
             Some(code) => code.effects(&b.action.effects)?,
             None => Vec::new(),
         };
+        // The resets of the variables the move enters, which a chain of the button's
+        // clips runs after them, as play leaves the scene.
+        let mut resets = Vec::new();
         let here = self.scene.id;
         let command = match b.action.go_to {
             None => local(show),
@@ -370,7 +374,7 @@ impl<'a> SceneMenus<'a> {
                             && list.contains(&to)
                             && !list.contains(&here)
                         {
-                            before.extend(code.reset(v.id));
+                            resets.extend(code.reset(v.id));
                         }
                     }
                 }
@@ -385,18 +389,21 @@ impl<'a> SceneMenus<'a> {
             }
         };
         if b.action.clips.is_empty() {
+            before.extend(resets);
             return Ok((before, command));
         }
+        let mut after = resets;
+        after.push(command);
         let known = self
             .transitions
             .iter()
-            .find(|(clips, after, _)| *clips == b.action.clips && *after == command);
+            .find(|(clips, post, _)| *clips == b.action.clips && *post == after);
         let chain = match known {
             Some(&(_, _, chain)) => chain,
             None => {
-                let chain = self.clip_chain(&b.action.clips, command);
+                let chain = self.clip_chain(&b.action.clips, after.clone());
                 self.transitions
-                    .push((b.action.clips.clone(), command, chain));
+                    .push((b.action.clips.clone(), after, chain));
                 chain
             }
         };
