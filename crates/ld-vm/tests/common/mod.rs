@@ -165,8 +165,19 @@ impl Player {
             return false;
         };
         keys.push(Key::Enter);
-        self.press(keys);
+        self.press_through(keys);
         true
+    }
+
+    /// Presses `keys`, the last of them Enter on a button, then waits for the button's
+    /// own clips (a transition, such as a link's), which play in its scene before its
+    /// move; the clips of the scene it leads to are left to play.
+    fn press_through(&mut self, keys: Vec<Key>) {
+        let here = self.scene();
+        self.press(keys);
+        while self.plays_clips() && self.scene() == here {
+            self.wait();
+        }
     }
 
     /// Whether the scene shown has a button that the card's hotspot `index` gives.
@@ -188,7 +199,7 @@ impl Player {
             return false;
         };
         keys.push(Key::Enter);
-        self.press(keys);
+        self.press_through(keys);
         true
     }
 
