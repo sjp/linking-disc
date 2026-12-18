@@ -193,6 +193,14 @@ enum DebugCommand {
         #[arg(long, value_name = "N", value_parser = parse_jobs)]
         jobs: Option<NonZeroUsize>,
     },
+    /// Write a trial disc of synthetic media, a still held over 20 s of a tone in VOBUs
+    /// of sound only with two buttons, to work/debug/sound-trial/<standard>/ (VIDEO_TS
+    /// and trial.iso), to try on players. Needs no source disc image.
+    SoundTrial {
+        /// The video standard [default: both].
+        #[arg(long)]
+        standard: Option<VideoStandard>,
+    },
 }
 
 impl Command {
@@ -212,6 +220,13 @@ fn run(cli: Cli) -> Result<()> {
     let tools = tools::Tools::new(&cli.tools, cli.allow_tool_mismatch)?;
     if let Command::Tools { names } = &cli.command {
         return tools.check(names);
+    }
+    if let Command::Debug(DebugCommand::SoundTrial { standard }) = &cli.command {
+        let standards = match standard {
+            Some(standard) => vec![*standard],
+            None => vec![VideoStandard::Pal, VideoStandard::Ntsc],
+        };
+        return debug::sound_trial(&tools, Path::new(WORK_DIR), &standards);
     }
     let source = source::open(cli.source.as_deref(), cli.allow_unknown_input)?;
     match cli.command {

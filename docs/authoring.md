@@ -327,6 +327,12 @@ test file encodes a one-picture still and 10 s of sine and checks the VOB likewi
 then plays a menu of it in libdvdnav: every NAV pack with both buttons and VOBU times
 that follow each other for the sound's length, then the cell's still of 2 s and its
 post command; a button pressed half way through or near the end leads to its target.
+`linking-disc debug sound-trial [--standard pal|ntsc]` writes a trial disc of
+synthetic media for hardware players to `work/debug/sound-trial/<standard>/`
+(`VIDEO_TS` and `trial.iso`): its first menu holds a test picture over 20 s of a tone
+with two buttons, one to a second menu (a plain still with a button back) and one that
+starts the first again; after the tone the first menu stays on its picture with the
+buttons live.
 
 ## The native backend
 
