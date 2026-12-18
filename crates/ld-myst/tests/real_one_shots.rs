@@ -1,7 +1,7 @@
 //! Lowers the whole game from the archives extracted from the real source disc and checks
 //! that every one-shot movie a hotspot plays is played by a button, and every story
 //! movie where the game plays it, by the lowering reports, and that where a button became copies, one for each set of clips, the copies
-//! do what it did and are never shown together. The archives are not in the repository,
+//! do what it did and are never shown together, and that every card that starts music cues it. The archives are not in the repository,
 //! so the test is ignored by default; run it with
 //! `cargo test --release -p ld-myst --test real_one_shots -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -491,4 +491,55 @@ fn clicks_play_their_sounds() {
         let first = sources[&b.action.clips[0].media.hash];
         !b.action.effects.is_empty() && first.movie.is_none() && b.action.clips.len() >= 2
     }));
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn cards_that_start_music_play_its_cue() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    let mut music = BTreeSet::new();
+    let mut cued_cards = BTreeSet::new();
+    for scene in &game.disc.scenes {
+        for cue in scene.cues() {
+            if cue.music != 0 {
+                let clip = cue.clip.expect("a cue of music has its clip");
+                assert!(clip.millis >= 1000, "{}", scene.id);
+                music.insert(cue.music);
+                cued_cards.insert(scene.id.0 & 0xffff);
+            } else {
+                assert!(cue.clip.is_none(), "{}", scene.id);
+            }
+        }
+    }
+    for lowering in &game.ages {
+        let state = lowering.report.state.as_ref().unwrap();
+        eprintln!(
+            "{}: {} looks start music",
+            lowering.report.stack, state.cues
+        );
+    }
+    eprintln!(
+        "{} pieces of music, {} cards: {cued_cards:?}",
+        music.len(),
+        cued_cards.len()
+    );
+    // One variable holds the music playing, a value for each piece and one for none.
+    let variable = game
+        .disc
+        .variables
+        .iter()
+        .find(|v| v.id == VariableId(0xFFFF))
+        .unwrap();
+    assert_eq!(usize::from(variable.values), music.len() + 1);
+    // Every card that starts music by its sound field has a cue: the Mechanical age's
+    // middle, Stoneship's compass rooms with the power on, the clock tower with the
+    // gears up, the ending in D'ni, and the other 49.
+    for card in [
+        6119, 6123, 6175, 2099, 2111, 4113, 4304, 4676, 5038, 1060, 3333,
+    ] {
+        assert!(cued_cards.contains(&card), "{card}");
+    }
+    assert_eq!(cued_cards.len(), 60);
 }

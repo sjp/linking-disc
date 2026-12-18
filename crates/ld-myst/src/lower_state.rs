@@ -34,6 +34,7 @@ use crate::imager;
 use crate::links::link_target;
 use crate::loops::{self, CardLoop, LoopMovie};
 use crate::lower::{hint, read_still, source_rect};
+use crate::music::{self, Background};
 use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
 };
@@ -350,6 +351,8 @@ pub struct StateReport {
     /// The buttons whose clicks' sounds were left out, as the looks they are held over
     /// depend on too much state.
     pub click_sounds_left: usize,
+    /// The looks that start music on arrival: those with a cue of music.
+    pub cues: usize,
 }
 
 /// The movies `disc`'s scenes play, by name, each with the number of places that play
@@ -1501,6 +1504,11 @@ enum LookPlace {
     /// A movie that loops on the look, picked by a read's value as a switch picks its
     /// branch.
     Loop(CardLoop),
+    /// What the card's sound field does to the music, by a read's value or always.
+    Sound {
+        number: Option<u16>,
+        by_value: Vec<Background>,
+    },
 }
 
 /// The place of a slider of `panel`, on `variable`, whose image list has `entries` and
@@ -1631,8 +1639,9 @@ struct CardLooks {
     size: SourceSize,
 }
 
-/// A still and the movies that loop on it.
-type Look = (ContentHash, Vec<LoopMovie>);
+/// A still, the movies that loop on it, and what showing it on arrival does to the
+/// music.
+type Look = (ContentHash, Vec<LoopMovie>, Background);
 
 impl<R: Read + Seek> Lowerer<'_, R> {
     /// The looks a card's state can give it.
@@ -1767,6 +1776,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 .into_iter()
                 .map(LookPlace::Loop),
         );
+        if let Some((number, by_value)) = music::card_background(self.archive, &card.view.sound) {
+            places.push(LookPlace::Sound { number, by_value });
+        }
         // The reads, in order of first use, that are not fixed.
         let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();
         let mut place_values: Vec<Option<usize>> = Vec::new();
@@ -1777,7 +1789,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 | LookPlace::Line { number, .. }
                 | LookPlace::Slider { number, .. }
                 | LookPlace::Movie { number, .. } => Some(*number),
-                LookPlace::List { number, .. } => *number,
+                LookPlace::List { number, .. } | LookPlace::Sound { number, .. } => *number,
                 LookPlace::Loop(card_loop) => card_loop.number,
             };
             let Some(number) = number else {
@@ -1920,6 +1932,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let mut movies = Vec::new();
             let mut looping = Vec::new();
             let mut held = Vec::new();
+            let mut sound = Background::Keep;
             for (i, place) in places.iter().enumerate() {
                 match place {
                     LookPlace::Base { images, .. } => {
@@ -1960,6 +1973,9 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         Some(m) => looping.push(m.clone()),
                         None => {}
                     },
+                    LookPlace::Sound { number, by_value } => {
+                        sound = music::pick(*number, by_value, value(i));
+                    }
                 }
             }
             // Movies are held over the card's own picture only: its others show the
@@ -1974,7 +1990,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),
                 Some(_) => {}
             }
-            let look = (hash, looping);
+            let look = (hash, looping, sound);
             if combination == initial {
                 default = Some(look.clone());
             }
@@ -2721,7 +2737,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             report_state.varying_scenes += 1;
         }
         report_state.variants += look.variants.len();
-        let mut motion = |(hash, looping): &Look| {
+        let mut motion = |(hash, looping, _): &Look| {
             let (source, millis) = loops::motion_source(*hash, looping)?;
             let clip = source.clip(millis);
             motions.insert(clip.media.hash, source);
@@ -2737,7 +2753,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                     when: when.clone(),
                     still: media(look.0),
                     motion: motion(look),
-                    cue: None,
+                    cue: look.2.cue(),
                 })
                 .collect(),
             on_enter: on_enter[scene].to_vec(),
@@ -2745,7 +2761,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             source_size: look.size,
             clips: Vec::new(),
             motion: motion(&look.still),
-            cue: None,
+            cue: look.still.2.cue(),
         });
     }
 
@@ -2833,6 +2849,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let sounded = click_sounds::lower_click_sounds(stack, &mut disc, &marked, &lengths, &mut clips);
     report_state.click_sounds = sounded.buttons;
     report_state.click_sounds_left = sounded.left;
+    // The music the cards start, once every look's motion is in place.
+    report_state.cues = music::lower_cues(&stack.name, lowerer.archive, &mut disc, &mut clips);
     report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();

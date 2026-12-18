@@ -47,6 +47,7 @@ mod lower;
 mod lower_state;
 mod maze;
 mod movies;
+mod music;
 mod nav;
 mod observatory;
 mod one_shots;
@@ -83,6 +84,7 @@ pub use lower::{
 };
 pub use lower_state::{BUTTON_ID_STEP, MAX_STATES, StateReport, lower_stack_with_state};
 pub use movies::{MOVIE_POSITIONS, MoviePlace, MoviePosition, movie_name};
+pub use music::CUE_MILLIS;
 pub use nav::{Edge, HotspotClass, NavGraph, NavHotspot, start_card};
 pub use stack::{Card, Hotspot, Stack};
 pub use variables::{Access, Place, ScriptPlace, Summary, Use, VariableIndex};

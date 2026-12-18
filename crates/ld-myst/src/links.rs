@@ -95,14 +95,28 @@ pub fn lower_game_with_movies<R: Read + Seek>(
     let mut scenes = Vec::new();
     let mut seen = BTreeSet::new();
     let mut variables: BTreeMap<_, Variable> = BTreeMap::new();
+    // Each age numbers its music from 1; the disc numbers every age's after the last.
+    let mut music = None;
     for lowering in &lowered {
         for scene in &lowering.disc.scenes {
             if !seen.insert(scene.id) {
                 return Err(Error::SceneClash(scene.id));
             }
-            scenes.push(scene.clone());
+            let mut scene = scene.clone();
+            let cues = scene
+                .cue
+                .iter_mut()
+                .chain(scene.variants.iter_mut().filter_map(|v| v.cue.as_mut()));
+            for cue in cues.filter(|c| c.music != 0) {
+                cue.music += music.unwrap_or(0);
+            }
+            scenes.push(scene);
         }
         for v in &lowering.disc.variables {
+            if v.id == crate::music::MUSIC {
+                music = Some(music.unwrap_or(0) + v.values - 1);
+                continue;
+            }
             match variables.get_mut(&v.id) {
                 None => {
                     variables.insert(v.id, v.clone());
@@ -127,6 +141,17 @@ pub fn lower_game_with_movies<R: Read + Seek>(
         scene
             .buttons
             .retain(|b| b.action.go_to.is_none_or(|to| seen.contains(&to)));
+    }
+    if let Some(music) = music {
+        variables.insert(
+            crate::music::MUSIC,
+            Variable {
+                id: crate::music::MUSIC,
+                values: music + 1,
+                initial: 0,
+                life: Life::Game,
+            },
+        );
     }
     let mut opening = Vec::new();
     crate::clips::lower_links_and_opening(ages, &mut lowered, &mut scenes, &mut opening, has_movie);

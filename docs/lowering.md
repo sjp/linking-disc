@@ -959,6 +959,42 @@ same still are one. The lowering report counts the buttons that play a click's s
 (`StateReport::click_sounds`) and those whose sounds were all left out
 (`click_sounds_left`).
 
+### Music cues
+
+A card's sound field ([formats/cards.md › Sound](formats/cards.md#sound)) starts the
+game's background sound, which plays on across the cards that leave it; the engine
+starts a card's sound only when it is not the one playing. Of the background sounds the
+disc plays only the music (`music.rs`; sounds named `mu…`, [decision
+0004](decisions/0004-media-on-disc.md)), as *cues*: the start of the music held over the
+look of the card that starts it, played once as play arrives with the look's buttons
+live (`ld_ir::Cue`, [dvd-limits.md › Clips in the menu
+program](dvd-limits.md#clips-in-the-menu-program)).
+
+- **What a card does to the music**, from its sound field: a sound that is music starts
+  it; stopping the sound, or starting one that is not music, stops it (a cue of no
+  music); leaving the sound or changing its volume leaves it (no cue). A sound named
+  through an `MJMP` is the one it names. A field chosen by a variable is followed per
+  value where the music differs between values, so the card's looks are told apart by
+  that value as by a variable its picture reads; where the values differ only in leaving
+  or stopping the music, the card stops it, so a later cue may play again where the
+  game would play the music on.
+- **The music playing** is a game variable (number `0xFFFF`, which no age's variable
+  has): 0 for none, then each piece of music the cues start, numbered from 1 per age
+  in `MSND` order and across the ages in the order they are lowered. It is not in save
+  codes: after loading one, the next card with music plays its cue.
+- **A cue's clip** is the music's first 10 s (`CUE_MILLIS`), faded out over its last
+  2 s if the music is longer, or the whole music if shorter, over the look's still; on
+  a look in motion, the motion's movies are played again and again with it until a whole
+  number of the motion's plays has covered the music, so that the motion goes on from
+  its start when the cue ends.
+
+All 60 cards that start music by their sound field (33 pieces of music, mostly in
+Mechanical, Stoneship and Myst Island) have their cues: 92 looks. Not played: the music
+that hotspots start with opcode 30 (on cards 4028 and 4730 of Myst Island, 2013, 2111,
+2226, 2255 and 2294 of Stoneship, 3492 and 3503 of Channelwood), which leaves the
+variable as it was, and every background sound that is not music, which waits for a trial of players ([media.md › Background
+sound](media.md#background-sound)).
+
 ## State variants
 
 Every look a card can have is its own still, and since a DVD menu cannot hide a
