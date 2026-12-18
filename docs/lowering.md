@@ -759,7 +759,8 @@ plays it and chosen by the state the game chooses it by:
 
 - **By a hotspot's buttons** (`STORY`, and the imager's play button in `ONE_SHOTS`):
   the imager's Atrus recording (var 51 = 3); the monitor's four buttons (card 3012,
-  handler 117, its argument 0 to 3: `monalgh`, `monamth`, `monasirs`, `monsmsg`); the
+  handler 117, its argument 0 to 3: `monalgh`, `monamth`, `monasirs`, `monsmsg`, in the
+  order of their names, as the holograms' are; *likely*); the
   hologram (card 3531 hotspot 3, handler 119), by the recording the monitor last chose
   (var 17), over the picture of the projector its script draws first (image 3334);
   the one button of each trapped ending, which plays the brother's last message again.
