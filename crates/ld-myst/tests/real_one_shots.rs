@@ -443,3 +443,52 @@ fn every_maze_movie_the_engine_plays_is_played_by_the_cockpit() {
         assert!(!movies.contains_key(unplayed), "{unplayed}");
     }
 }
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn clicks_play_their_sounds() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    // Every age with sounds on its clicks plays them; none is left out.
+    for lowering in &game.ages {
+        let state = lowering.report.state.as_ref().unwrap();
+        eprintln!(
+            "{}: {} buttons play their clicks' sounds, {} left out",
+            lowering.report.stack, state.click_sounds, state.click_sounds_left
+        );
+        if lowering.report.stack != "dunny" {
+            assert!(state.click_sounds > 0, "{}", lowering.report.stack);
+        }
+        assert_eq!(state.click_sounds_left, 0, "{}", lowering.report.stack);
+    }
+    let sources: BTreeMap<_, _> = game.ages.iter().flat_map(|a| &a.clips).collect();
+    let scene = |id: u32| game.disc.scene(ld_ir::SceneId(id)).unwrap();
+    let hotspot = |id: u32, hotspot: u32| {
+        scene(id)
+            .buttons
+            .iter()
+            .filter(move |b| b.id.0 % BUTTON_ID_STEP == hotspot)
+    };
+    // The clock tower's button raises the gears with its handler's sound mixed into
+    // their movie, and a press that changes nothing plays its click alone.
+    assert!(hotspot(4006, 0).any(|b| {
+        let source = sources[&b.action.clips[0].media.hash];
+        source.movie.as_deref() == Some("myst/gears") && !source.mixed.is_empty()
+    }));
+    assert!(hotspot(4006, 0).any(|b| {
+        b.action.effects.is_empty()
+            && b.action.clips.len() == 1
+            && sources[&b.action.clips[0].media.hash].movie.is_none()
+    }));
+    // A switch sounds over its new position; the maze runner's buttons click before
+    // the move's movies, and its forward button with the light off only sounds.
+    assert!(hotspot(4018, 3).all(|b| !b.action.clips.is_empty()));
+    assert!(hotspot(1191, 4).any(|b| {
+        b.action.effects.is_empty() && b.action.go_to.is_none() && b.action.clips.len() == 2
+    }));
+    assert!(hotspot(1191, 4).any(|b| {
+        let first = sources[&b.action.clips[0].media.hash];
+        !b.action.effects.is_empty() && first.movie.is_none() && b.action.clips.len() >= 2
+    }));
+}

@@ -21,6 +21,7 @@ use crate::actions::{
 };
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
+use crate::click_sounds::{self, ClickSound, Hearing, Plays, chosen, handler_sound};
 use crate::clock;
 use crate::code_lock;
 use crate::copies;
@@ -234,15 +235,25 @@ struct Planned {
     effects: Vec<Effect>,
     to: To,
     guard: Vec<(ReadKey, BTreeSet<u16>)>,
+    /// The sounds the click plays.
+    sounds: Vec<ClickSound>,
+}
+
+impl Planned {
+    /// Whether the button only plays sounds: it changes nothing and stays on its card.
+    fn idle(&self) -> bool {
+        self.to == To::Stay && self.effects.is_empty()
+    }
 }
 
 /// What clicking does in the states where a guard holds: the effects, in order, then
-/// the move.
+/// the move, and the sounds it plays.
 #[derive(Clone, Debug)]
 struct Branch {
     guard: Vec<(ReadKey, BTreeSet<u16>)>,
     effects: Vec<Effect>,
     to: To,
+    sounds: Vec<ClickSound>,
 }
 
 /// A branch while a script's entries are run: the move is known once an entry makes it.
@@ -251,6 +262,7 @@ struct Partial {
     guard: Vec<(ReadKey, BTreeSet<u16>)>,
     effects: Vec<Effect>,
     to: Option<To>,
+    hearing: Hearing,
 }
 
 impl Partial {
@@ -260,6 +272,7 @@ impl Partial {
             guard: Vec::new(),
             effects: Vec::new(),
             to: None,
+            hearing: Hearing::default(),
         }
     }
 }
@@ -332,6 +345,11 @@ pub struct StateReport {
     /// that play it: a scene that plays it on arrival or as a look's motion, or a
     /// button.
     pub movies: BTreeMap<String, usize>,
+    /// The buttons that play the sounds of their clicks.
+    pub click_sounds: usize,
+    /// The buttons whose clicks' sounds were left out, as the looks they are held over
+    /// depend on too much state.
+    pub click_sounds_left: usize,
 }
 
 /// The movies `disc`'s scenes play, by name, each with the number of places that play
@@ -558,6 +576,45 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         })
     }
 
+    /// The partial branches after what `entry` does to their sounds: a sound chosen by a
+    /// variable (opcode 31) splits them by the value it has there.
+    fn hear(&mut self, card: &Card, partials: Vec<Partial>, entry: &ScriptEntry) -> Vec<Partial> {
+        if entry.opcode != Opcode::PlaySoundForVariable {
+            return partials
+                .into_iter()
+                .map(|mut p| {
+                    p.hearing.hear(entry);
+                    p
+                })
+                .collect();
+        }
+        let (_, read) = self.read(card, entry.var);
+        let mut next = Vec::new();
+        'partials: for partial in partials {
+            let mut split = Vec::new();
+            for value in read.domain() {
+                let when: When = vec![(entry.var, BTreeSet::from([value]))];
+                let Ok(before) = self.before(card, &when, &partial.effects) else {
+                    // A variable the lowering cannot follow chooses no sound.
+                    next.push(partial);
+                    continue 'partials;
+                };
+                let Some(guard) = and(&Some(partial.guard.clone()), &before) else {
+                    continue;
+                };
+                let mut hearing = partial.hearing.clone();
+                hearing.start(chosen(entry, value));
+                split.push(Partial {
+                    guard,
+                    hearing,
+                    ..partial.clone()
+                });
+            }
+            next.extend(split);
+        }
+        next
+    }
+
     /// The parts of `guard` where none of `cases` holds, as guards that do not overlap.
     fn rest(&mut self, guard: &[(ReadKey, BTreeSet<u16>)], cases: &[Guard]) -> Vec<Guard> {
         let mut rest: Vec<Guard> = vec![Some(guard.to_vec())];
@@ -611,6 +668,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         partials: &[Partial],
         cases: &[Case],
     ) -> Result<Vec<Partial>, Left> {
+        self.step_with(card, partials, cases, None)
+    }
+
+    /// [`step`](Self::step), where a case that changes something plays `sound`.
+    fn step_with(
+        &mut self,
+        card: &Card,
+        partials: &[Partial],
+        cases: &[Case],
+        sound: Option<u16>,
+    ) -> Result<Vec<Partial>, Left> {
         let mut next = Vec::new();
         for partial in partials {
             let mut guards = Vec::new();
@@ -628,7 +696,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         .filter(|c| self.stack.cards.contains_key(c))
                         .map(To::Card)
                 });
-                next.push(Partial { guard, effects, to });
+                let mut hearing = partial.hearing.clone();
+                if let Some(id) = sound.filter(|_| !case.writes.is_empty() || case.to.is_some()) {
+                    hearing.start(id);
+                }
+                next.push(Partial {
+                    guard,
+                    effects,
+                    to,
+                    hearing,
+                });
             }
             for guard in self.rest(&partial.guard, &guards).into_iter().flatten() {
                 next.push(Partial {
@@ -650,6 +727,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 guard: p.guard,
                 effects: p.effects,
                 to: p.to.unwrap_or(To::Stay),
+                sounds: Vec::new(),
             })
             .collect();
         branches.retain(|b| b.to != To::Stay || !b.effects.is_empty());
@@ -664,6 +742,20 @@ impl<R: Read + Seek> Lowerer<'_, R> {
     ) -> Result<Vec<Branch>, Left> {
         let mut partials = vec![Partial::start()];
         for entry in entries {
+            // A handler plays its own sound, if any, then its movie.
+            let handler = matches!(entry.opcode, Opcode::Handler(_));
+            let sound = match entry.opcode {
+                Opcode::Handler(n) => handler_sound(&self.stack.name, n, entry),
+                _ => None,
+            };
+            if !handler {
+                partials = self.hear(card, partials, entry);
+            }
+            if let Some((id, Plays::Always)) = sound {
+                for partial in &mut partials {
+                    partial.hearing.start(id);
+                }
+            }
             if entry.opcode == Opcode::ChangeStack {
                 let to = entry
                     .args
@@ -675,24 +767,33 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 }
                 continue;
             }
-            let Some(cases) = self.cases(card, entry)? else {
-                continue;
-            };
-            partials = self.step(card, &partials, &cases)?;
+            if let Some(cases) = self.cases(card, entry)? {
+                let on_change =
+                    sound.and_then(|(id, plays)| (plays == Plays::OnChange).then_some(id));
+                partials = self.step_with(card, &partials, &cases, on_change)?;
+            }
+            if handler {
+                for partial in &mut partials {
+                    partial.hearing.movie();
+                }
+            }
         }
         let moves = self.moves(card, destination, entries);
         let mut branches = Vec::new();
         for partial in partials {
+            let sounds = partial.hearing.sounds();
             match partial.to {
                 Some(to) => branches.push(Branch {
                     guard: partial.guard,
                     effects: partial.effects,
                     to,
+                    sounds,
                 }),
                 None if moves.is_empty() => branches.push(Branch {
                     guard: partial.guard,
                     effects: partial.effects,
                     to: To::Stay,
+                    sounds,
                 }),
                 None => {
                     for (guard, to) in &moves {
@@ -701,13 +802,14 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                                 guard,
                                 effects: partial.effects.clone(),
                                 to: *to,
+                                sounds: sounds.clone(),
                             });
                         }
                     }
                 }
             }
         }
-        branches.retain(|b| b.to != To::Stay || !b.effects.is_empty());
+        branches.retain(|b| b.to != To::Stay || !b.effects.is_empty() || !b.sounds.is_empty());
         Ok(branches)
     }
 
@@ -756,6 +858,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             guard: branch.guard,
             effects: branch.effects,
             to: Some(to),
+            hearing: Hearing::default(),
         }];
         for cases in on_exit {
             partials = self.step(card, &partials, cases)?;
@@ -766,6 +869,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 guard: p.guard,
                 effects: p.effects,
                 to,
+                sounds: branch.sounds.clone(),
             })
             .collect())
     }
@@ -807,6 +911,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             guard: branch.guard,
             effects: branch.effects,
             to: Some(branch.to),
+            hearing: Hearing::default(),
         }];
         for cases in &on_arrival {
             partials = self.step(to, &partials, cases)?;
@@ -817,6 +922,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 guard: p.guard,
                 effects: p.effects,
                 to: branch.to,
+                sounds: branch.sounds.clone(),
             })
             .collect())
     }
@@ -1170,6 +1276,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                             guard: Vec::new(),
                             effects: Vec::new(),
                             to: To::Card(to),
+                            sounds: Vec::new(),
                         })
                         .into_iter()
                         .collect(),
@@ -1257,6 +1364,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         effects,
                         to: branch.to,
                         guard,
+                        sounds: branch.sounds,
                     });
                 }
             }
@@ -1275,6 +1383,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 effects: Vec::new(),
                 to: To::Card(card.id),
                 guard: Vec::new(),
+                sounds: Vec::new(),
             });
         }
         plan
@@ -2138,7 +2247,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                 .retain(|e| read_variables.contains(&e.variable()));
         }
         plan.buttons
-            .retain(|b| b.to != To::Stay || !b.effects.is_empty());
+            .retain(|b| b.to != To::Stay || !b.effects.is_empty() || !b.sounds.is_empty());
     }
 
     // The cards each card is zoomed into from.
@@ -2419,15 +2528,17 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                 .collect()
         })
         .collect();
-    // A link to another age always leads on: that age's lowering takes it from there.
+    // A link to another age always leads on: that age's lowering takes it from there. A
+    // button that only plays sounds leads nowhere new.
     let leads = |scene: usize, bi: usize, s: usize, live: &[Vec<bool>]| {
         let b = &buttons[scene][bi];
-        moves[scene][bi][s]
-            .as_ref()
-            .is_some_and(|to| match b.target {
-                Target::Here(target) => to.iter().any(|&t| live[target][t]),
-                Target::Away(_) => true,
-            })
+        !b.planned.idle()
+            && moves[scene][bi][s]
+                .as_ref()
+                .is_some_and(|to| match b.target {
+                    Target::Here(target) => to.iter().any(|&t| live[target][t]),
+                    Target::Away(_) => true,
+                })
     };
     // States with no button that leads to a live state are taken out until none are
     // left.
@@ -2497,6 +2608,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let mut max_buttons = 0;
     let mut lowered_buttons: BTreeSet<(u16, u16)> = BTreeSet::new();
     let mut motions = BTreeMap::new();
+    let mut marked = BTreeMap::new();
     for &scene in &kept {
         let (card_id, origin) = keys[scene];
         let look = &looks[&card_id];
@@ -2510,15 +2622,23 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             {
                 continue;
             }
+            // A button that only plays sounds is shown wherever it is enabled, in the
+            // states play can stay in.
             let rows: Vec<usize> = (0..states[scene].len())
-                .filter(|&s| leads(scene, bi, s, &live))
+                .filter(|&s| match b.planned.idle() {
+                    true => live[scene][s] && shown(scene, b, &states[scene][s]),
+                    false => leads(scene, bi, s, &live),
+                })
                 .collect();
-            with_button.extend(rows.iter().copied());
+            if !b.planned.idle() {
+                with_button.extend(rows.iter().copied());
+            }
             let rows = rows.into_iter().map(|s| states[scene][s].clone());
             match groups.iter_mut().find(|(g, _)| {
                 g.planned.index == b.planned.index
                     && g.planned.rect == b.planned.rect
                     && g.planned.effects == b.planned.effects
+                    && g.planned.sounds == b.planned.sounds
                     && g.target == b.target
                     && (g.planned.to == To::Stay) == (b.planned.to == To::Stay)
             }) {
@@ -2554,11 +2674,17 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                         Target::Here(target) => Some(scene_id(keys[target])),
                         Target::Away(to) => Some(to),
                     },
-                    clips: Vec::new(),
+                    clips: b
+                        .planned
+                        .sounds
+                        .iter()
+                        .map(|&s| click_sounds::mark(s))
+                        .collect(),
                 },
                 hint: b.planned.hint,
                 when,
             });
+            marked.extend(click_sounds::marks(&b.planned.sounds));
         }
         if used_ids.len() > MAX_BUTTONS {
             return Err(Error::TooManyButtons {
@@ -2693,6 +2819,18 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         crate::one_shots::lower_one_shots(stack, &mut lowerer.model, &mut disc, &sounds).sources,
     );
     clips.extend(crate::story::lower_look_motions(stack, &mut disc, &stills));
+    // The clicks' sounds, once every other clip is in place.
+    let mut lengths = BTreeMap::new();
+    for id in marked.values().map(|s| s.id).collect::<BTreeSet<u16>>() {
+        if let Some((resource, bytes)) = crate::clips::sound_resource(lowerer.archive, id)
+            && let Some(millis) = crate::clips::wave_millis(&bytes)
+        {
+            lengths.insert(id, (resource, millis));
+        }
+    }
+    let sounded = click_sounds::lower_click_sounds(stack, &mut disc, &marked, &lengths, &mut clips);
+    report_state.click_sounds = sounded.buttons;
+    report_state.click_sounds_left = sounded.left;
     report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();

@@ -176,7 +176,10 @@ fn the_clock_raises_the_bridge_and_the_gears_open_the_way_to_the_stairs() {
     };
     p.walk_to(WHEELS);
     println!("to the wheels: {} keys", p.keys.len());
-    assert!(!p.try_use(BUTTON), "nothing to do at twelve o'clock");
+    // At twelve o'clock the button only clicks.
+    let state = p.progress();
+    p.use_hotspot(BUTTON);
+    assert_eq!((p.scene(), p.progress()), (WHEELS, state));
     p.raise_bridge();
     // A step off the time and the button lowers it again; back, it raises it.
     p.press_wheel(MINUTE_WHEEL);

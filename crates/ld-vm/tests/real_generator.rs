@@ -235,7 +235,7 @@ fn every_combination_is_set_and_the_rocket_is_entered_only_at_the_right_voltage(
         let down = p.value_in(&state, DOWN);
         assert_eq!(p.value_in(&state, VOLTAGE), voltage(down));
         reached.insert((down, p.value_in(&state, TRIPPED)));
-        for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+        for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
             let next = vm.press(state, key).unwrap();
             if scenes.contains(&p.scene_in(&next)) && seen.insert(next) {
                 queue.push_back(next);
@@ -260,7 +260,7 @@ fn every_combination_is_set_and_the_rocket_is_entered_only_at_the_right_voltage(
             let mut seen = BTreeSet::from([start]);
             let mut queue = VecDeque::from([start]);
             while let Some(state) = queue.pop_front() {
-                for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+                for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
                     let next = vm.press(state, key).unwrap();
                     let there = p.scene_in(&next);
                     if there == ROCKET {

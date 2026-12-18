@@ -17,6 +17,12 @@ use ld_ir::{Button, ButtonId, Disc, Life, MediaRef, Scene, SceneId, VariableId, 
 use ld_myst::{BUTTON_ID_STEP, original_scene};
 use ld_vm::{Key, State, Vm};
 
+/// Whether `button` is one of the card's hotspot `index` that changes state or moves.
+fn does_something(button: &Button, index: u32) -> bool {
+    button.id.0 % BUTTON_ID_STEP == index
+        && (!button.action.effects.is_empty() || button.action.go_to.is_some())
+}
+
 /// A lowered stack, compiled, with the keys played so far.
 pub struct Player {
     pub disc: Disc,
@@ -200,6 +206,29 @@ impl Player {
             .is_some()
     }
 
+    /// Whether the scene shown has a button of the card's hotspot `index` that does
+    /// something: changes state or moves. One that only plays clips, a click's sounds,
+    /// does not.
+    pub fn works(&self, index: u32) -> bool {
+        self.shows_where(|b| does_something(b, index))
+    }
+
+    /// As [`try_use`](Self::try_use), but only on a button that does something.
+    pub fn try_work(&mut self, index: u32) -> bool {
+        self.try_use_where(|b| does_something(b, index))
+    }
+
+    /// Whether the scene shown has a button for which `wanted` holds.
+    pub fn shows_where(&self, wanted: impl Fn(&Button) -> bool) -> bool {
+        self.select(self.state, |s| {
+            let menu = self.program.menu(s.menu).unwrap();
+            let source = menu.button(s.button).unwrap().source;
+            let scene = self.disc.scene(menu.scene).unwrap();
+            scene.buttons.iter().any(|b| b.id == source && wanted(b))
+        })
+        .is_some()
+    }
+
     /// Selects a button of the scene shown for which `wanted` holds, and presses Enter;
     /// `false`, with nothing pressed, if the scene shows none.
     pub fn try_use_where(&mut self, wanted: impl Fn(&Button) -> bool) -> bool {
@@ -364,9 +393,21 @@ impl Player {
                 {
                     continue;
                 }
-                let next = vm.press(state, key).unwrap();
+                // A button's own clips, such as a click's sound, play through in its
+                // scene before the next key, as `press_through` lets them.
+                let mut next = vm.press(state, key).unwrap();
+                let mut keys = vec![key];
+                if key == Key::Enter {
+                    let here = self.scene_in(&state);
+                    while self.program.menu(next.menu).unwrap().plays_clips()
+                        && self.scene_in(&next) == here
+                    {
+                        next = vm.press(next, Key::Wait).unwrap();
+                        keys.push(Key::Wait);
+                    }
+                }
                 if let Entry::Vacant(e) = seen.entry(next) {
-                    e.insert(Some((state, key)));
+                    e.insert(Some((state, keys)));
                     queue.push_back(next);
                 }
             }
@@ -375,9 +416,9 @@ impl Player {
             return false;
         };
         let mut keys = Vec::new();
-        while let Some((before, key)) = seen[&at] {
-            keys.push(key);
-            at = before;
+        while let Some((before, more)) = &seen[&at] {
+            keys.extend(more.iter().rev());
+            at = *before;
         }
         keys.reverse();
         self.press(keys);

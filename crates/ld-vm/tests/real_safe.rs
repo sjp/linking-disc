@@ -147,7 +147,7 @@ fn every_combination_is_set_and_only_one_opens() {
         let here = p.scene_in(&state);
         let dials = DIALS.map(|d| p.value_in(&state, d));
         combinations.insert(dials);
-        for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+        for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
             let next = vm.press(state, key).unwrap();
             let there = p.scene_in(&next);
             if there == MATCHES {

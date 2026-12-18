@@ -1032,6 +1032,13 @@ pub(crate) fn lower_one_shots(
                 })
             });
             for button in mine {
+                // A button that only plays its click's sounds changes nothing, so the
+                // hotspot's movie plays only if the hotspot is one that only moves.
+                let idle = button.action.effects.is_empty() && button.action.go_to.is_none();
+                if idle && !entry.own_button {
+                    kept.push(button);
+                    continue;
+                }
                 kept.extend(split(
                     stack, entry, &reads, model, disc, scene, button, &mut fresh, sounds, &mut made,
                 ));

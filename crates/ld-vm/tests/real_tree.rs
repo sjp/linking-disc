@@ -43,6 +43,8 @@ const MATCH: u32 = 70;
 const TREE: u32 = 72;
 const PILOT: u32 = 98;
 const VALVE: u32 = 1118;
+/// The rows of the fireplace's grid.
+const FIREPLACE_GRID: [u32; 6] = [1101, 1102, 1103, 1104, 1105, 1106];
 
 const MATCH_HELD: u16 = 0;
 const MATCH_LIT: u16 = 1;
@@ -129,7 +131,9 @@ impl Player {
 
     /// Opens the safe, takes a match from it, strikes it and lights the pilot with it.
     fn light_pilot(&mut self) {
-        self.walk_to(MATCHES);
+        // The walk sets the safe's dials; it leaves the fireplace's grid, whose patterns
+        // are too many to walk through.
+        assert!(self.try_walk_keeping(MATCHES, &FIREPLACE_GRID));
         self.use_hotspot(TAKE_MATCH);
         assert_eq!(self.value(MATCH), MATCH_HELD);
         self.use_hotspot(STRIKE);
@@ -175,8 +179,8 @@ fn the_tree_takes_the_player_to_the_book_room_and_back() {
             .any(|v| v.id == ld_ir::VariableId(PILOT) && v.life == ld_ir::Life::Progress)
     );
     p.walk_to(TREE_OUTSIDE);
-    assert!(!p.try_use(INTO_ALCOVE), "the tree is at the bottom");
-    assert!(!p.try_use(TREE_PICTURE), "and stays there");
+    assert!(!p.works(INTO_ALCOVE), "the tree is at the bottom");
+    assert!(!p.works(TREE_PICTURE), "and stays there");
     p.light_pilot();
     p.set_valve(SHUT_WHEEL, OPEN_WHEEL, VALVE_OPEN);
     println!("pilot lit, valve open: {} keys", p.keys.len());
@@ -209,7 +213,7 @@ fn the_tree_takes_the_player_to_the_book_room_and_back() {
     p.use_hotspot(TO_LOOKOUT);
     assert_eq!(p.scene(), LOOKOUT);
     p.walk_to(ALCOVE);
-    while p.try_use(RELEASE) {}
+    while p.try_work(RELEASE) {}
     assert_eq!(p.tree(), ISLAND);
     p.use_hotspot(WAY_OUT);
     assert_eq!(p.scene(), ISLAND_SIDE);

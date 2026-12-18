@@ -188,13 +188,13 @@ fn each_lever_works_only_with_the_water_sent_to_it() {
     let Some(mut p) = player() else { return };
     // Each lever, the pump's first: checked with the water at it, and without.
     let mut checked = [[0; 2]; 4];
-    // With the tank shut, no lever works.
+    // With the tank shut, no lever works: it only sounds.
     p.walk_dry(PUMP);
-    assert!(!p.shows(PUMP_LEVER));
+    assert!(!p.works(PUMP_LEVER));
     checked[0][0] += 1;
     for (n, (bottom, lever, _)) in ELEVATORS.into_iter().enumerate() {
         if p.try_walk_dry(bottom) {
-            assert!(!p.shows(lever), "{bottom}");
+            assert!(!p.works(lever), "{bottom}");
             checked[n + 1][0] += 1;
         }
     }
@@ -202,7 +202,7 @@ fn each_lever_works_only_with_the_water_sent_to_it() {
         p.route(pipes, bridge);
         p.walk_dry(PUMP);
         let works = end == End::Pump;
-        assert_eq!(p.shows(PUMP_LEVER), works, "{pipes:?}");
+        assert_eq!(p.works(PUMP_LEVER), works, "{pipes:?}");
         checked[0][usize::from(works)] += 1;
         if works {
             let raised = p.channel(PUMP_BRIDGE);
@@ -215,7 +215,7 @@ fn each_lever_works_only_with_the_water_sent_to_it() {
                 continue;
             }
             let works = end == End::Elevator(n);
-            assert_eq!(p.shows(lever), works, "{bottom} with {pipes:?}, {bridge}");
+            assert_eq!(p.works(lever), works, "{bottom} with {pipes:?}, {bridge}");
             checked[n + 1][usize::from(works)] += 1;
             if works {
                 p.use_hotspot(lever);

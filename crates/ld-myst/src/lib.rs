@@ -25,6 +25,7 @@ mod atrus;
 mod book;
 mod catalogue;
 mod checkpoints;
+mod click_sounds;
 mod clips;
 mod clock;
 mod code_lock;

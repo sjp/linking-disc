@@ -133,10 +133,11 @@ impl Player {
         );
     }
 
-    /// Makes a move in the cockpit, if it shows the move's button; where it leads.
+    /// Makes a move in the cockpit, if it shows the move's button; where it leads. A
+    /// button that only sounds is no move.
     fn try_move(&mut self, hotspot: u32) -> Option<u16> {
         assert_eq!(self.scene(), COCKPIT);
-        self.try_use(hotspot).then(|| {
+        self.try_work(hotspot).then(|| {
             assert_eq!(self.scene(), COCKPIT);
             self.position()
         })

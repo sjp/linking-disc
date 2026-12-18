@@ -132,9 +132,10 @@ impl Player {
         assert_eq!(self.value(POWER), ON);
     }
 
-    /// The compass rose's buttons shown.
+    /// The compass rose's buttons shown that do something: without the power they
+    /// only click.
     fn rose_buttons(&self) -> usize {
-        (0..ROSE_BUTTONS).filter(|&n| self.shows(n)).count()
+        (0..ROSE_BUTTONS).filter(|&n| self.works(n)).count()
     }
 
     /// Reaches the generator from the arrival: drains the lighthouse, empties the chest
@@ -220,7 +221,12 @@ fn the_cabin_s_book_needs_the_chamber_lit() {
 #[ignore = "needs the real game data: run `linking-disc extract` first"]
 fn the_compass_rose_has_a_few_looks() {
     let Some(p) = player() else { return };
-    let menus = p.program.menus().filter(|(_, m)| m.scene == ROSE).count();
+    // The chains that play the buttons' clicks are not looks.
+    let menus = p
+        .program
+        .menus()
+        .filter(|(_, m)| m.scene == ROSE && !m.plays_clips())
+        .count();
     println!("compass rose: {menus} menus");
     assert!(menus <= 6, "{menus}");
 }
