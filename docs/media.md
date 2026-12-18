@@ -439,6 +439,21 @@ Of these, the audio is 12 KB/s. The cheaper way, one I-frame and then VOBUs with
 sound and no video, would cost the still plus the sound (about 13 KB/s), but players'
 handling of VOBUs without video is not known to us and would have to be tried.
 
+The trial: `MuxedVob::mux_held` muxes one I-frame and then VOBUs of sound only, about
+0.5 s each, and `linking-disc debug sound-trial` writes a small disc of them
+([authoring.md › The native motion VOB muxer](authoring.md#the-native-motion-vob-muxer)).
+Results so far:
+
+| Player | Result |
+|---|---|
+| libdvdnav 6.1 (tests, and the trial disc by hand) | Passes: every NAV pack read with its buttons, VOBU times following each other for the sound's length (20.0 s on the trial disc), a button pressed during the sound taken, the cell's still and post command after it |
+| ffmpeg / ffprobe | Passes: one picture and every audio frame decoded, the sound's whole length |
+| mpv 0.40 | Passes as far as it goes: the VOB alone plays the first picture and then all 20.0 s of the sound; `dvdnav://` plays the menu cell's NAV packs with no gap in the sound (mpv has no menus, so buttons are not tried) |
+| VLC | Not tried (not installed here) |
+| A hardware player | Not tried: the trial disc is to be burnt and played |
+
+Until a hardware player has played it, no menu uses it.
+
 ## Carrying them to the disc
 
 ### What the DVD allows
@@ -511,7 +526,8 @@ that loop on the look, with the look's buttons live; the look's menu follows whe
 ends. All 60 cards that start music by their sound field have their cues (92 looks,
 33 pieces of music). The music that 9 hotspots start (opcode 30) and every other
 background sound are not played; the maze cockpit's, which the engine changes after
-the first move forward, is not music, so it waits with them.
+the first move forward, is not music, so it waits with them: A2, for every menu, waits
+on the trial on hardware (above).
 
 ## Size budget
 
