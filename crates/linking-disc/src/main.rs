@@ -11,6 +11,7 @@ mod debug;
 mod extract;
 mod inventory;
 mod pipeline;
+mod sizes;
 mod source;
 mod tools;
 mod verify;
@@ -249,6 +250,7 @@ fn run(cli: Cli) -> Result<()> {
                 authoring,
                 jobs: jobs.unwrap_or_else(default_jobs),
                 stills_only,
+                medium: sizes::Medium::DVD5,
             },
         ),
         Command::Verify { standard, jobs } => {

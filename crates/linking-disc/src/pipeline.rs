@@ -49,6 +49,7 @@ use rayon::prelude::*;
 use crate::PIPELINE_VERSION;
 use crate::extract;
 use crate::inventory::identity_json;
+use crate::sizes::{self, Medium, SizeReport};
 use crate::source::Source;
 use crate::tools::Tools;
 
@@ -101,6 +102,8 @@ pub struct Options {
     pub jobs: NonZeroUsize,
     /// Whether to leave the clips out, as the dvdauthor backend always does.
     pub stills_only: bool,
+    /// The medium the image must fit.
+    pub medium: Medium,
 }
 
 /// The base name of the output files of a build: of the whole game, or of one age.
@@ -596,12 +599,41 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         Some(tree_digest(&video_ts.dir)?),
     ));
     progress.done("author", format!("VIDEO_TS in {}", video_ts.dir.display()));
+    // The image holds more than VIDEO_TS: one too large for the medium is not written.
+    let video_ts_size = ld_dvd::video_ts_size(&video_ts.dir).context("cannot measure VIDEO_TS")?;
+    sizes::check("VIDEO_TS", video_ts_size, options.medium)?;
 
     let writer = GenisoimageWriter::new(cache, tools.genisoimage.clone(), SOURCE_DATE_EPOCH)?;
     let image = writer
         .write_image(&video_ts.dir)
         .context("cannot write the disc image")?;
     progress.done("image", format!("{}", image.path.display()));
+    let image_size = fs::metadata(&image.path)
+        .with_context(|| format!("cannot read {}", image.path.display()))?
+        .len();
+    sizes::check("image", image_size, options.medium)?;
+    let video_ts_bytes =
+        ld_dvd::video_ts_bytes(&video_ts.dir).context("cannot measure VIDEO_TS")?;
+    let age_scenes: Vec<(&str, BTreeSet<SceneId>)> = game
+        .ages
+        .iter()
+        .map(|l| {
+            (
+                l.report.stack.as_str(),
+                l.disc.scenes.iter().map(|s| s.id).collect(),
+            )
+        })
+        .collect();
+    let size_report = SizeReport::new(
+        &video_ts_bytes,
+        program,
+        &age_scenes,
+        image_size,
+        options.medium,
+    );
+    for line in size_report.lines() {
+        progress.done("size", line);
+    }
 
     let base = output_name(single.as_deref(), standard);
     let iso_name = format!("{base}.iso");
@@ -638,6 +670,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
                 .with("check_bounded", bounded)
                 .with("titlesets", program.titlesets.len() as u64),
         )
+        .with("sizes", size_report.to_json())
         .with(
             "output",
             Json::object()
@@ -1231,6 +1264,7 @@ fn copy_out(from: &Path, out: &Path, name: &str) -> Result<(u64, Digest)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sizes::TooLarge;
 
     #[test]
     fn epoch_is_the_start_of_2000_and_genisoimage_accepts_it() {
@@ -1283,5 +1317,94 @@ mod tests {
             "linking-disc-myst-ntsc"
         );
         assert_eq!(output_name(None, VideoStandard::Pal), "linking-disc-pal");
+    }
+
+    /// Builds the synthetic game disc for PAL in `dir` for `medium`.
+    fn build_synthetic(dir: &Path, medium: Medium) -> Result<Built> {
+        let iso = dir.join("synthetic.iso");
+        if !iso.exists() {
+            fs::write(&iso, ld_testkit::game::game_iso())?;
+        }
+        let source = crate::source::open(Some(&iso), true)?;
+        let tools = Tools::new(&[], false)?;
+        let options = Options {
+            stack: None,
+            standard: VideoStandard::Pal,
+            out: dir.join("out"),
+            authoring: Authoring::Native,
+            jobs: NonZeroUsize::new(2).unwrap(),
+            stills_only: false,
+            medium,
+        };
+        build(&source, &tools, &dir.join("work"), &options)
+    }
+
+    #[test]
+    fn a_disc_larger_than_its_medium_fails_and_its_bytes_are_reported() {
+        let tools = Tools::new(&[], false).unwrap();
+        for tool in ["ffmpeg", "ffprobe", "genisoimage"] {
+            if let Err(err) = tools.get(tool) {
+                eprintln!("skipped: {err}");
+                return;
+            }
+        }
+        let dir = ld_testkit::ScratchDir::new("linking-disc-sizes");
+        let built = build_synthetic(&dir, Medium::DVD5).unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&built.manifest).unwrap()).unwrap();
+        let image = manifest["output"]["size"].as_u64().unwrap();
+        let sizes = &manifest["sizes"];
+        assert_eq!(sizes["medium"]["name"], "DVD-5");
+        assert_eq!(sizes["parts"]["total"], image);
+        // Myst Island's stills, clips and sound, and the disc's own screens and files.
+        let myst = &sizes["ages"][0];
+        assert_eq!(myst["stack"], "myst");
+        for part in ["stills", "clips", "sound"] {
+            assert!(myst[part].as_u64().unwrap() > 0, "{part}: {sizes}");
+        }
+        assert_eq!(myst["other"], 0);
+        assert!(sizes["disc"]["stills"].as_u64().unwrap() > 0, "{sizes}");
+        assert!(sizes["disc"]["other"].as_u64().unwrap() > 0, "{sizes}");
+        let total = |part: &str| -> u64 {
+            sizes["ages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .chain([&sizes["disc"]])
+                .map(|p| p[part].as_u64().unwrap())
+                .sum()
+        };
+        for part in ["stills", "clips", "sound", "other", "total"] {
+            assert_eq!(sizes["parts"][part], total(part), "{part}");
+        }
+        assert_eq!(sizes["largest_menu_vob"]["titleset"], 1);
+
+        // A medium of the image's bytes holds it; one a byte smaller holds VIDEO_TS,
+        // but not the image; one of a sector does not hold VIDEO_TS, and no image is
+        // written.
+        let medium = |bytes| Medium {
+            name: "test medium",
+            bytes,
+        };
+        fs::remove_dir_all(dir.join("out")).unwrap();
+        build_synthetic(&dir, medium(image)).unwrap();
+        let too_large = |bytes| -> TooLarge {
+            let err = build_synthetic(&dir, medium(bytes)).unwrap_err();
+            err.downcast_ref::<TooLarge>()
+                .unwrap_or_else(|| panic!("{err:#}"))
+                .clone()
+        };
+        let err = too_large(image - 1);
+        assert_eq!((err.what, err.bytes), ("image", image));
+        fs::remove_dir_all(dir.join("out")).unwrap();
+        let err = too_large(2048);
+        assert_eq!(err.what, "VIDEO_TS");
+        assert!(err.bytes < image, "{err}");
+        assert!(
+            err.to_string()
+                .starts_with("the disc does not fit a test medium: its VIDEO_TS is "),
+            "{err}"
+        );
+        assert!(!dir.join("out").exists());
     }
 }

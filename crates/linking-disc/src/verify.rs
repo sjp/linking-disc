@@ -214,6 +214,7 @@ pub fn run(
             authoring: pipeline::Authoring::Native,
             jobs,
             stills_only: false,
+            medium: crate::sizes::Medium::DVD5,
         };
         let build = pipeline::build(source, tools, &dir, &options)?;
         let built = rows(known.id, standard, ARCH, &build.stages);
