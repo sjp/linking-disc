@@ -1352,6 +1352,9 @@ look for each step, with the cog always drawn at rest (var 12 reads as 5, `FIXED
 its formula, a condition on var 11, wherever a card reads it, so the door's pictures
 and the step into the car follow the step without any recomputing. The movies and
 sounds of the cog and the turning elevator are left for later.
+The lever's button plays the cog turning and running down (`lwrgear2`), over the room
+as the step leaves it ([lowering.md › One-shot clips](lowering.md#one-shot-clips)); the
+elevator's turning and the step's sound are not played.
 
 A pull that turns the cog several times turns the elevator as many steps, and every
 step is reached one press at a time, so the door opens at exactly the step it opens at
@@ -1420,11 +1423,13 @@ gears to the next stop. The brake has no button, as it only slows what the speed
 starts. Every direction is reached one press at a time, in the game's order, so the
 stairs lead to exactly the islands they lead to in the game. Var 6 is read through
 its formula, a condition on var 5, wherever a card reads it, so the doorways' pictures
-follow the direction without any recomputing. The room has one look: the direction is
-shown in the game only by the gears' movie, which is left for later with the
-direction's sound; the stairs and the views of the fortress show it in the meantime.
-The simulator keeps nothing, so its levers have no button either, and it is to show
-only its start-up movie, also for later; until then it shows its still.
+follow the direction without any recomputing. The room has a look for each picture of the gears' movie the
+directions are held at: the movie holds two directions 3 s apart and loops round, so the
+gears are drawn at its start for the first and third and 3 s in for the second and
+fourth. The speed lever's button plays the gears turning on to the next direction, those
+3 s of the movie; the direction's sound is not played. The simulator keeps nothing, so
+its levers have no button either; it shows its start-up movie as its card is shown,
+then its still.
 
 On the disc as on the original, play reaches the rotation room only through the
 escape from the elevator: at the top of the shaft the way to the room is open only
@@ -1994,7 +1999,8 @@ reset whenever the age is entered, as decided for every age but Myst Island; the
 battery takes none.
 
 **On the disc.** *Redesign.* The handle is one button, shown while the power is off or
-failed, that charges the battery fully: the power comes on. Nothing times it, so the
+failed, that charges the battery fully: the power comes on, as the handle turns once
+(its movie, `generatr`, as a clip). Nothing times it, so the
 battery never runs down, and the power ends only by a game event: a wrong button of the
 compass rose makes it fail, as in the game, and shutting the side doors at the pump then
 turns it off, as there. It does not end after a fixed number of moves: that would need a
@@ -2229,10 +2235,12 @@ page's button is there only while it can be seen. Sirrus's bed drawer opens by i
 button and shuts by the button the data gives it, and is shut again on coming back to
 his room, as the room's entry does in the game. The holoprojector's buttons set the
 recording, which the monitor's picture shows, and play it; the projector plays the one
-chosen as its hologram ([lowering.md › Story clips](lowering.md#story-clips)). The
-telescope's views, the hologram's slider, the cloud orbs'
-movies and the bird's song are left for later; the disc gives them no button (nothing they keep is read
-again). The crystals are shown unlit (vars 20 to 22 fixed at 0). Each throne's way
+chosen as its hologram ([lowering.md › Story clips](lowering.md#story-clips)). The cloud
+orbs, the bird's crank (card 6220) and Achenar's hologram's own button play their movies
+as clips: each orb spins once, the crank turns once and the bird sings, the hologram
+rises or sinks ([lowering.md › One-shot clips](lowering.md#one-shot-clips)). The
+telescope's views and the hologram's slider are left for later; the disc gives them no
+button (nothing they keep is read again). The crystals are shown unlit (vars 20 to 22 fixed at 0). Each throne's way
 through is a button while its panel's variable is set, whether or not the data
 enables it, as the throne's entry handler does. Nothing the game lets the player take
 is lost: every page is taken and put back where the game allows, and nothing new is

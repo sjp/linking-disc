@@ -664,23 +664,20 @@ or entries that draw the same.
 
 ### Clips
 
-A movie hotspot (kind 6) whose movie is listed in `ld_myst::CLIP_MOVIES` becomes a clip
-of its card's scenes, if its sixth word says that it starts when the card is shown: a
-movie that loops (third word 1) is the motion of each of the card's looks, composited
-over that look's still; one that does not is played once over the card's own still each
-time play arrives on the card (`Scene::clips`). It goes where the hotspot's first two
+A movie record whose movie is listed in `ld_myst::CLIP_MOVIES` becomes a clip of its
+card's scenes. One that loops (third word 1) is the motion of the looks it is shown on
+([Looping movies](#looping-movies)). A movie hotspot (kind 6) that does not loop, and
+that its sixth word says starts when the card is shown, is played once over the card's
+own still each time play arrives on the card (`Scene::clips`), unless a button plays it
+(the engine holds those paused at their first picture until a handler plays them: the
+bird's crank, the generator's handle, the orbs). It goes where the record's first two
 words put it (a signed left edge and the top edge less one, less 10,000 where it is
 more; [formats/scripts.md](formats/scripts.md#a-movies-seven-words)), and lasts as long
 as the table says. The lowering lists how each clip is made, the movie, the still and
 the place, by the hash of a text of the three (`Lowering::clips`). The table lists the
-synthetic test disc's two movies, under `qtw/synth/`, which no edition has, and of the
-game's movie hotspots the linking books' panels (Myst Island's three library books and
-each age's book back to Myst Island), which loop while the book is open, so each book's
-card shows its panel moving, and the fires on Selenitic's cards 1088 and 1089
-([media.md](media.md) counted them as one-shot; their words and pictures say they
-loop). The movies played once as a hotspot is used are given to its buttons ([One-shot
-clips](#one-shot-clips)); the game's other movies are added kind by kind as their rules
-are written.
+synthetic test disc's two movies, under `qtw/synth/`, which no edition has, and every
+movie of the game that the disc plays. The movies played once as a hotspot is used are
+given to its buttons ([One-shot clips](#one-shot-clips)).
 
 The whole game (`lower_game_with_movies`) adds the movies and sounds of linking, and the
 opening, which no hotspot plays:
@@ -707,6 +704,56 @@ How each is made is a `ClipSource`: a movie or none (a picture held for as long 
 sound plays), over a still of the lowering, an image of an archive or black, at a place
 or in the middle, with the movie's own sound or a sound resource. A clip made as the
 first clips were (a movie over a still at a place) keeps its name.
+
+### Looping movies
+
+The movies that loop while a card is shown are the motion of its looks (a motion menu,
+with the look's buttons live), composited over each look's still (`loops.rs`). Every
+movie record that loops (third word 1) loops on the looks it is shown on: a movie
+hotspot on all of its card's looks, a branch of a switch on the looks in which the
+switch's variable picks it, as a switch picks a branch. These are Channelwood's
+windmills and the water in its pipes (37 movies, one a card), Selenitic's fountain and
+its two fires, the linking books' panels (Myst Island's three library books and each
+age's book back to Myst Island, D'ni's only after the good ending), the water the
+imager shows, seen on the way to it (var 45), Atrus at his desk seen from elsewhere in
+D'ni (var 0: not while he is away; and by the ending on card 5010), and the brothers'
+messages and endings: a brother's book loops the message of its page count (var 46 or
+47), and each trapped ending its brother's last message, as the game does while the
+card is shown. A look is a still and the movies that loop on it, so a card whose
+movie changes with a value the still does not show has a look for each (a brother's
+book has seven, all of one still).
+
+The engine loops some movies itself, named by no record; `loops.rs` lists them with
+the `INIT` handler that plays them and the value that picks them:
+
+- **The gulls** over three cards of Myst Island while the ship is sunk (var 10 at 0;
+  handlers 213, 215, 222), at the top of the picture: on the dock at the engine's fixed
+  place on the right, on the other two in the middle of the range it picks from at
+  random. The engine waits 13 to 30 seconds between gulls, at random; the disc flies
+  them one after another.
+- **The cabin boiler's fire** (handler 218), close up (4098) and from the door (4097),
+  while it burns (var 305: the pilot lit and the valve open), its part from 201 to
+  1,900 of the game's 600ths of a second. With the valve shut the engine loops only a
+  sixth of a second of the pilot's flame, which the disc leaves out. **The gauge** is
+  held at its last picture while the pressure is over the tree's balance (var 307), as
+  the engine draws it; it is drawn into the still. The engine moves it over time as
+  the tree moves, which the disc's tree, moved a press at a time, has no time for.
+- **The imager's water** (`vltwater`, handler 208) while the imager shows it (var 45).
+- **The end of Atrus's message in the green book** (handler 221): after the message
+  that plays as the book is opened ([Story clips](#story-clips)), its last part
+  loops, of the first message (var 302 at 0, 113,200 to 116,400 of the game's 600ths
+  of a second) or of the later one (8,800 to 9,700); after the good ending, only the
+  loop.
+
+A movie held at a picture the state chooses is drawn into the look's still, as the
+clock's gears are ([Looks](#looks)): Mechanical's fortress gears at the direction the
+fortress faces (var 5; their movie holds two directions 3 s apart, and loops round),
+Achenar's hologram where it has risen while it is on (Stoneship, var 29), and the
+boiler's gauge.
+
+Where several movies loop on one look, they play together as one clip of several
+(`ClipSource::layers`), each again until the longest has played. A motion plays its
+movie whole each time the look's menu is entered, also after the pause menu.
 
 ### One-shot clips
 
@@ -782,6 +829,23 @@ positions that play the same movies would have a long condition. Outside the ran
 the cockpit's copy it is in, a position shows as the copy reads it
 ([dvd-limits.md](dvd-limits.md#scenes-split-into-copies)).
 
+The movies the engine scrubs or simulates are played as a clip per step of their
+redesigns ([puzzles.md](puzzles.md)): Mechanical's fortress gears turning on to the
+next direction (`hcgears`, the part from the direction the fortress faced), the
+elevator rotation's cog turning and running down (`lwrgear2`), the bird's crank turned
+once and its song (`birdcrnk`, `s_bird`), and the simulator's start-up movie as its card
+is shown (`holoon`; its simulation changes nothing, and its levers have no button);
+Stoneship's generator handle cranked once (`generatr`), Achenar's hologram rising as it
+is turned on and sinking as it is turned off (`achholo`, 0 to 400 and 1,800 to 2,000 of
+the game's 600ths of a second, as its button's script gives them; the slider that scrubs
+it has no button), and the cloud orbs spinning once (`sirsphee`, `sirsphww`; the game
+spins them while the pointer is over them). The elevator's cog movie `lwrgears`, a turn
+of the cog that the engine repeats while the lever is held, is not played: the disc's
+press plays the cog running down. The garden's butterflies (`gar4wbf2`, card 4256),
+which handler 206 plays from the card's record the first time the card is shown in a
+session, play on every arrival at the card (the disc keeps no session); `gar4wbf1`, of
+the same place and size, is named by no record and no handler, and is not played.
+
 Not played: the library elevator's `libelev`. No script or handler of the archives names
 it (the movies the engine plays are named only in the engine); the library elevator's
 rides, the only place it could belong, play `libup` and `libdown`, and its first
@@ -803,21 +867,22 @@ plays it and chosen by the state the game chooses it by:
   handler 117, its argument 0 to 3: `monalgh`, `monamth`, `monasirs`, `monsmsg`, in the
   order of their names, as the holograms' are; *likely*); the
   hologram (card 3531 hotspot 3, handler 119), by the recording the monitor last chose
-  (var 17), over the picture of the projector its script draws first (image 3334);
-  the one button of each trapped ending, which plays the brother's last message again.
+  (var 17), over the picture of the projector its script draws first (image 3334).
+- **As the looks' motion** ([Looping movies](#looping-movies)), for the movies whose
+  records loop and that the game starts as the card is shown: a brother's book (4363,
+  4371) loops its movie by the pages in it (var 46 or 47): static for none, one message
+  for each of one to five, the last once the book is complete; the book's movie
+  hotspots are a switch on the count. The two trapped endings (4739, 4741) loop the
+  freed brother's last message; their one button shows the card again, and with it
+  the message from its start.
 - **On arriving at a card** (`ARRIVALS`), for the movies the game starts as the card is
   shown: every button of another card that goes to it plays the case that holds before
   it is pressed, over the card's look or an image, as copies where the cases differ
-  (as for one-shots). A brother's book (4363, 4371) plays its movie by the pages in it
-  (var 46 or 47): static for none, one message for each of one to five, the last once
-  the book is complete; the book's movie hotspots are a switch on the count that the
-  game starts on showing the card. The two trapped endings (4739, 4741) play the
-  freed brother's message. The green book (4168, handler 221) plays Atrus's message the
-  first time (var 302 at 0) and the shorter one after; after the good ending, nothing.
-  Var 302, set as the green book's card is left (its `EXIT`), is kept because it
-  chooses the clip: the lowering keeps the effects on every variable that chooses
-  clips (`one_shots::chosen_by`). The game loops each of these movies, or its last
-  part, while the card is shown; the disc plays it once.
+  (as for one-shots). The green book (4168, handler 221) plays Atrus's message the
+  first time (var 302 at 0) and the shorter one after, then its last part loops as the
+  look's motion; after the good ending, only the loop. Var 302, set as the green book's
+  card is left (its `EXIT`), is kept because it chooses the clip: the lowering keeps
+  the effects on every variable that chooses clips (`one_shots::chosen_by`).
 - **Atrus in D'ni** (card 5014; [puzzles.md](puzzles.md#dni-the-ending-with-atrus)).
   Entering the room before the ending is decided plays, with the white page held, his
   first movie (`atr1page`) up to where he holds out his hand and has stopped talking

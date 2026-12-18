@@ -113,6 +113,17 @@ Observations:
   play together as one clip of several movies. The library elevator's `libelev` is
   unused: no script or handler of the archives names it, and the rides play `libup`
   and `libdown`; so 46 of the 47 one-shot movies are played.
+- **Loops and continuous movies on the disc.** Every loop plays as the motion of the
+  looks it is shown on, by the state that shows it, with the brothers' messages and
+  the end of Atrus's message in the green book, which the game loops too
+  ([lowering.md › Looping movies](lowering.md#looping-movies)); the garden's butterflies
+  play as their card is shown (`gar4wbf1`, named by nothing, is not played). Of the
+  continuous movies, the fortress gears, the elevator's cog (`lwrgear2`), the bird's
+  crank and song, the simulator's start-up (`holoon`), Achenar's hologram, the
+  generator's handle and the orbs play as a clip per step of their redesign; the
+  simulator's own hologram (`holo`), the cog's turn (`lwrgears`) and the hologram's
+  slider (`acholocn`) are not played ([lowering.md › One-shot
+  clips](lowering.md#one-shot-clips)).
 
 ### Movie positions
 
