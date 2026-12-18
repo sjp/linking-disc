@@ -1193,13 +1193,17 @@ are reported as allowed, since states may be missing. `build` compiles a disc wi
 state this way.
 
 A disc whose menus fit the limits only once pruned (under `Limits::DVDAUTHOR`, the
-whole game: before pruning some scenes have more than 98 menus) is compiled for the
-exploration under the native writer's titleset sizes, which change only where the
-menus are placed, not what they are or how many commands they hold. Once a round
-prunes nothing more, the disc is compiled under the real limits and checked again,
-and that round's report is the one returned; if it still does not fit, the error is
-the limits' (`TooManyMenus`, or `SceneTooLarge`, which names a scene with more menus
-than a titleset has room for). Placement fills each titleset up to an even share of
+whole game: before pruning some scenes have more than 98 menus; under either, a scene
+with a clip for each of many states that play mostly does not reach, such as the clock
+tower's gears, may have more looks than a titleset holds and clips that could take more
+bytes than its menus hold) is compiled for the exploration with titlesets as large as a
+menu domain can be (32,767 program chains) and no bound on their bytes, which change
+only where the menus are placed, not what they are or how many commands they hold. Once
+a round prunes nothing more, the disc is compiled under the real limits and checked
+again, and that round's report is the one returned; if it still does not fit, the error
+is the limits' (`TooManyMenus`; `SceneTooLarge`, which names a scene with more menus than
+a titleset has room for; or `ClipsTooLarge`, one whose clips could take more bytes than
+it holds). Placement fills each titleset up to an even share of
 the menus, or less where the next scene would not fit, which it leaves to the next
 titleset. Each kind can be allowed,
 which reports its findings apart without failing the checks. The report also gives the

@@ -958,6 +958,10 @@ fn groups(
     groups
 }
 
+/// The most program chains a titleset's menu domain holds: the menus of a titleset
+/// while the disc is explored before it is pruned.
+const MAX_MENU_CHAINS: usize = 32_767;
+
 /// Compiles `disc` as [`ld_compile::compile`] does and checks the program with
 /// `options`, the codes of [`checkpoint_codes`] added to those it types and the state
 /// taken apart by components as [`component_options`] says, then compiles it again
@@ -983,9 +987,10 @@ fn groups(
 /// be missing.
 ///
 /// A disc whose menus fit `limits` only once pruned (a scene with more looks than a
-/// titleset holds, before the looks no play shows are left out) is compiled for the
-/// exploration under the native writer's titleset sizes, which change only where the
-/// menus are placed, and its last round compiles it under `limits`. If no round can
+/// titleset holds, or whose clips could take more bytes than a titleset's menus hold,
+/// before the looks no play shows are left out) is compiled for the exploration with
+/// titlesets as large as a menu domain can be and no bound on their bytes, which change
+/// only where the menus are placed, and its last round compiles it under `limits`. If no round can
 /// prune more and it still does not fit, the error is `limits`'.
 pub fn compile_pruned(
     disc: &Disc,
@@ -1007,26 +1012,26 @@ pub fn compile_pruned(
     let mut menus_before = BTreeMap::new();
     let mut rounds = 0;
     let exploring = Limits {
-        menus_per_titleset: limits
-            .menus_per_titleset
-            .max(Limits::NATIVE.menus_per_titleset),
+        menus_per_titleset: limits.menus_per_titleset.max(MAX_MENU_CHAINS),
         titlesets: limits.titlesets.max(Limits::NATIVE.titlesets),
+        menu_vob_bytes: u64::MAX,
         ..*limits
     };
     loop {
         rounds += 1;
         // Under `limits` if the menus fit, else under `exploring`, keeping why not.
-        let (program, too_many) =
-            match compile_keeping(&disc, overrides, standard, limits, &keep) {
-                Ok(program) => (program, None),
-                Err(
-                    e @ (CompileError::TooManyMenus { .. } | CompileError::SceneTooLarge { .. }),
-                ) if exploring != *limits => (
-                    compile_keeping(&disc, overrides, standard, &exploring, &keep)?,
-                    Some(e),
-                ),
-                Err(e) => return Err(e),
-            };
+        let (program, too_many) = match compile_keeping(&disc, overrides, standard, limits, &keep) {
+            Ok(program) => (program, None),
+            Err(
+                e @ (CompileError::TooManyMenus { .. }
+                | CompileError::SceneTooLarge { .. }
+                | CompileError::ClipsTooLarge { .. }),
+            ) if exploring != *limits => (
+                compile_keeping(&disc, overrides, standard, &exploring, &keep)?,
+                Some(e),
+            ),
+            Err(e) => return Err(e),
+        };
         // A round under `exploring` is never the last while it prunes something.
         let ends = |p: &Plan| {
             p.bounded || p.prunes_nothing(&keep) || (too_many.is_none() && rounds >= MAX_ROUNDS)
