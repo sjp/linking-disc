@@ -82,6 +82,9 @@ pub struct SceneMenus<'a> {
     /// The chains of clips that buttons play before their move, by the clips and the
     /// command after them.
     transitions: Vec<(Vec<ld_ir::Clip>, Vec<Command>, usize)>,
+    /// The menu of each look that plays its cue's clip with the look's buttons, then
+    /// shows the look, counted from 1; none for a look without one.
+    cue_menus: Vec<Option<usize>>,
 }
 
 impl<'a> SceneMenus<'a> {
@@ -155,6 +158,7 @@ impl<'a> SceneMenus<'a> {
             store: None,
             geometry: Some(*geometry),
             transitions: Vec::new(),
+            cue_menus: Vec::new(),
         };
         let store = number
             .map(|n| Command::Set(Set::constant(ProgramRegister::Scene.gprm(), SetOp::Mov, n)));
@@ -172,30 +176,57 @@ impl<'a> SceneMenus<'a> {
             }
             built.menus.push(menu);
         }
+        // A look whose cue has a clip has a menu more, which plays the clip over the
+        // look with its buttons (given below) and then shows the look.
+        for index in 0..built.looks.len() {
+            let cue = built.cue(index);
+            let menu = cue.and_then(|c| c.clip).map(|clip| {
+                let mut menu = commands_only(scene, store.into_iter().collect());
+                menu.still = built.menus[index].still;
+                menu.clips = vec![clip];
+                menu.post = vec![local(index + 1)];
+                menu
+            });
+            let number = menu.map(|m| {
+                built.menus.push(m);
+                built.menus.len()
+            });
+            built.cue_menus.push(number);
+        }
+        let cues = built.cue_menus.iter().any(Option::is_some)
+            || (0..built.looks.len()).any(|l| built.cue(l).is_some());
 
         let on_enter = match &built.code {
             Some(code) => code.effects(&scene.on_enter)?,
             None => Vec::new(),
         };
         let resumes = number.is_some();
-        let (entry, show, resume) = if built.looks.len() == 1 && on_enter.is_empty() {
+        let (entry, show, resume) = if built.looks.len() == 1 && on_enter.is_empty() && !cues {
             (1, 1, 1)
         } else {
+            let all: Vec<usize> = (0..built.looks.len()).collect();
             let select = if built.looks.len() > 1 {
-                let all: Vec<usize> = (0..built.looks.len()).collect();
-                built.select(all, 0)?
+                built.select(all.clone(), 0, false)?
             } else {
                 vec![local(1)]
             };
+            // Entering the scene starts the music of the look it shows.
+            let arrive = if !cues {
+                select.clone()
+            } else if built.looks.len() > 1 {
+                built.select(all, 0, true)?
+            } else {
+                built.arrive(0)?
+            };
             let mut first = on_enter.clone();
-            first.extend(select.iter().copied());
+            first.extend(arrive.iter().copied());
             let entry = built.chain(first)?;
             let effects_only = scene.buttons.iter().any(|b| b.action.go_to.is_none());
-            if on_enter.is_empty() {
+            if on_enter.is_empty() && !cues {
                 (entry, entry, entry)
             } else if built.looks.len() == 1 {
                 (entry, 1, 1)
-            } else if effects_only || resumes {
+            } else if effects_only || resumes || cues {
                 let picks = built.chain(select)?;
                 (entry, if effects_only { picks } else { entry }, picks)
             } else {
@@ -261,8 +292,14 @@ impl<'a> SceneMenus<'a> {
                     command,
                 });
             }
+            let default_button = adjacency.map_or(0, |a| numbers[&a.default]);
+            if let Some(cue) = built.cue_menus[index] {
+                let menu = &mut built.menus[cue - 1];
+                menu.default_button = default_button;
+                menu.buttons.clone_from(&buttons);
+            }
             let menu = &mut built.menus[index];
-            menu.default_button = adjacency.map_or(0, |a| numbers[&a.default]);
+            menu.default_button = default_button;
             menu.buttons = buttons;
         }
         Ok(built)
@@ -301,6 +338,7 @@ impl<'a> SceneMenus<'a> {
             store: None,
             geometry: None,
             transitions: Vec::new(),
+            cue_menus: Vec::new(),
         }
     }
 
@@ -453,9 +491,49 @@ impl<'a> SceneMenus<'a> {
         }
     }
 
+    /// The cue of look `index`: its variant's, or the scene's own still's.
+    fn cue(&self, index: usize) -> Option<ld_ir::Cue> {
+        match self.looks[index].variant {
+            Some(v) => self.scene.variants[v].cue,
+            None => self.scene.cue,
+        }
+    }
+
+    /// The commands that show look `index` on entering the scene: if its cue's music is
+    /// not the music playing, they set it and jump to the menu that plays the cue's clip
+    /// over the look (if it has one); otherwise, or with no cue, to the look's menu.
+    fn arrive(&mut self, index: usize) -> Result<Vec<Command>, CompileError> {
+        let Some(cue) = self.cue(index) else {
+            return Ok(vec![local(index + 1)]);
+        };
+        let code = self.code.expect("a scene with a cue has state");
+        let set = code.effects(&[ld_ir::Effect::Set {
+            variable: cue.variable,
+            value: cue.music,
+        }])?;
+        let Some(menu) = self.cue_menus[index] else {
+            let mut out = set;
+            out.push(local(index + 1));
+            return Ok(out);
+        };
+        let playing = Condition::equals(cue.variable, cue.music);
+        let mut out = code.when(&playing, vec![local(index + 1)], &mut |long| {
+            Ok(local(self.chain(long)?))
+        })?;
+        out.extend(set);
+        out.push(local(menu));
+        Ok(out)
+    }
+
     /// The commands that jump to the menu of whichever of `looks` the state shows,
-    /// testing the conditions from the one numbered `j` on.
-    fn select(&mut self, looks: Vec<usize>, j: usize) -> Result<Vec<Command>, CompileError> {
+    /// testing the conditions from the one numbered `j` on; on `entering` the scene,
+    /// starting the look's music as [`arrive`](Self::arrive) does.
+    fn select(
+        &mut self,
+        looks: Vec<usize>,
+        j: usize,
+        entering: bool,
+    ) -> Result<Vec<Command>, CompileError> {
         let conditions = self.scene.variants.len() + self.guarded().len();
         let split = (j..conditions).find(|&k| {
             let says = |want| {
@@ -468,6 +546,9 @@ impl<'a> SceneMenus<'a> {
         let Some(k) = split else {
             // The looks differ in some condition, so only one is left.
             debug_assert_eq!(looks.len(), 1, "looks that no condition tells apart");
+            if entering {
+                return self.arrive(looks[0]);
+            }
             return Ok(vec![local(looks[0] + 1)]);
         };
         let (yes, no): (Vec<usize>, Vec<usize>) = (
@@ -482,8 +563,8 @@ impl<'a> SceneMenus<'a> {
                 .filter(|&l| self.holds_in(&self.looks[l], k) != Some(true))
                 .collect(),
         );
-        let body = self.select(yes, k + 1)?;
-        let rest = self.select(no, k + 1)?;
+        let body = self.select(yes, k + 1, entering)?;
+        let rest = self.select(no, k + 1, entering)?;
         let code = self.code.expect("a scene with several looks has state");
         let condition = self.condition(k);
         let mut out = code.when(condition, body, &mut |long| Ok(local(self.chain(long)?)))?;

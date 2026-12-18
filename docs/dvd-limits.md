@@ -114,12 +114,13 @@ A cell has to start on a closed GOP. Each clip is a VOB and a cell of its own, a
 first GOP is closed; the later GOPs are open, which needs nothing more as long as no
 cell starts inside a clip. A loop therefore always plays a whole clip, from its start.
 
-The compiler makes two kinds of menus that play clips
+The compiler makes three kinds of menus that play clips
 ([the menu program](#clips-in-the-menu-program)): a chain of clips (a scene's, a
 button's or the disc's opening), a cell each with no still time, whose post commands go
-on to where play goes next; and a look in
+on to where play goes next; a look in
 motion, one cell with no still time over the look's buttons, whose post commands jump
-back to the menu itself. Each counts as a menu of its titleset, and its clips' bytes
+back to the menu itself; and a look's cue, as a look in motion but played once, its
+post commands jumping to the look's menu. Each counts as a menu of its titleset, and its clips' bytes
 against the titleset's menu VOBs ([limits](#limits)). A clip's sound plays only while
 its pictures do: the muxer leaves out the audio frames that would start after the last
 picture, so a sound longer than its clip is cut there.
@@ -218,6 +219,19 @@ chain's own post commands (`LinkTailPGC`), whatever they are, so that it is the 
 instruction in every chain. A look with motion (`Scene::motion`, or a variant's)
 is the look's menu playing its clip in place of the still, the look's buttons live, its
 post commands jumping back to it, so that it loops.
+
+A look with a cue (`Scene::cue`, or a variant's: music it starts, held in a game
+variable, `ld_ir::Cue`) is shown on entering its scene through the entry chain, which
+for that look tests the variable: if it holds the cue's music already, the chain jumps
+to the look's menu; if not, it sets the variable to the music and jumps to the look's
+*cue menu*, which plays the cue's clip in place of the still with the look's buttons
+live (its own copy of them), and whose post commands jump to the look's menu. A cue of
+no music (0) only sets the variable. Showing the look again without entering the
+scene (a button that only changes state, the pause menu's *Resume*) goes to the look's
+menu, so the cue plays only as play arrives with other music playing, as the game
+starts a card's music only when it is not the one playing. A scene with a cue has an
+entry chain even with one look and no `on_enter` effects, and a chain that only picks
+the look besides.
 
 A button's clips (`Action::clips`, a transition such as a link to another age) play
 before its effects and its move: the button's command jumps to a chain of the
