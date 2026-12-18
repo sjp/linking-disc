@@ -20,8 +20,12 @@
 //! natively, with the NAV pack that holds its buttons, and [`MuxedVob::mux_motion`] a
 //! clip, its sound and the buttons into a VOB of many VOBUs; [`author_native`] writes a
 //! whole `VIDEO_TS` of still menus with both.
+//!
+//! [`video_ts_bytes`] reads a `VIDEO_TS` back and counts its bytes by menu and kind of
+//! pack, for the build's size report.
 
 mod backend;
+mod bytes;
 mod error;
 pub mod ifo;
 mod menu;
@@ -34,6 +38,7 @@ pub use backend::{
     Backend, ClipMedia, DVDAUTHOR_XML, DiscMedia, DvdauthorBackend, DvdauthorTools, NATIVE_STAGE,
     NativeBackend, STAGE as DVDAUTHOR_STAGE, VIDEO_TS, VideoTs, menu_overlay,
 };
+pub use bytes::{PackBytes, PackKind, VideoTsBytes, video_ts_bytes, video_ts_size};
 pub use error::{Error, Result};
 pub use menu::{
     MENU_VOB, MenuVob, OVERLAY_FILES, SPUMUX_ARGS, SPUMUX_XML, STAGE as MENU_STAGE, STILL_VOB,

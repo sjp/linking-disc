@@ -87,6 +87,10 @@ pub enum Error {
     #[error("the IFOs cannot be written: {0}")]
     Layout(#[from] LayoutError),
 
+    /// IFOs written earlier cannot be read back.
+    #[error("the IFOs cannot be read: {0}")]
+    Ifo(#[from] crate::ifo::ReadError),
+
     /// A tool could not be started.
     #[error("{tool} could not be started in {dir}: {source}")]
     Spawn {

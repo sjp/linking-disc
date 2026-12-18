@@ -3,7 +3,8 @@
 //! and with ffmpeg; then a motion menu with sound and buttons, authored with the native
 //! IFO writer, built twice and played in libdvdnav through a small C program
 //! (`tests/dvdnav/motion.c`). Then a still held over 10 s of sound in VOBUs of sound
-//! only, read back the same way and played as a menu in libdvdnav. Skipped, with a
+//! only, read back the same way and played as a menu in libdvdnav, its bytes counted as
+//! sound. Skipped, with a
 //! message, where ffmpeg, ffprobe, a C compiler or libdvdnav's development files are
 //! missing.
 
@@ -17,12 +18,12 @@ use image::{Rgb, RgbImage};
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_compile::nav::{CallTarget, Instruction, Link, MenuKind, Target};
-use ld_compile::{NavCommand, Operand};
+use ld_compile::{MenuRef, NavCommand, Operand};
 use ld_dvd::ifo::{
     Cell, Domain, PROVIDER, Pgc, SECTOR, STILL_FOREVER, Streams, TitlesetLayout, VideoTsLayout,
     read, write,
 };
-use ld_dvd::{MotionStreams, MuxError, MuxedVob};
+use ld_dvd::{MotionStreams, MuxError, MuxedVob, PackKind, video_ts_bytes, video_ts_size};
 use ld_ir::{ButtonHint, VideoStandard};
 use ld_media::{
     Backdrop, Clip, Held, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, Span,
@@ -1347,4 +1348,64 @@ fn a_still_held_over_its_sound_plays_as_a_menu_in_libdvdnav() {
             "{standard}: {lines:?}"
         );
     }
+}
+
+#[test]
+fn the_bytes_of_a_still_held_over_its_sound_count_as_sound() {
+    let standard = VideoStandard::Pal;
+    let Some(m) = held_media("ld-dvd-held-bytes", standard) else {
+        return;
+    };
+    let root = m.dir.join("disc");
+    let held = held_disc(&root, standard, &m);
+    let bytes = video_ts_bytes(&root.join("VIDEO_TS")).unwrap();
+    let menu = |menu| MenuRef { titleset: 1, menu };
+
+    // Menu 1's cell is the held VOB: its sound in packs of their own, after one
+    // picture.
+    let held_bytes = &bytes.menus[&menu(1)];
+    assert_eq!(
+        held_bytes.total(),
+        u64::from(held.vob().sectors) * SECTOR as u64
+    );
+    assert_eq!(held_bytes.of(PackKind::Padding), 0, "{held_bytes:?}");
+    assert!(
+        held_bytes.of(PackKind::Audio) >= 10 * 16_000,
+        "{held_bytes:?}"
+    );
+    assert!(
+        held_bytes.of(PackKind::Audio) > held_bytes.total() / 2,
+        "{held_bytes:?}"
+    );
+    assert!(held_bytes.of(PackKind::Video) > 0, "{held_bytes:?}");
+    assert_eq!(
+        held_bytes.of(PackKind::Nav),
+        held.navs().len() as u64 * 2048
+    );
+    assert!(held_bytes.of(PackKind::Subpicture) > 0, "{held_bytes:?}");
+
+    // Menus 2 and 3 play the same VOB: it counts once, for menu 2. The title's VOB
+    // and the root menu's chain of commands are no menu's.
+    assert!(bytes.menus[&menu(2)].total() > 0);
+    assert!(!bytes.menus.contains_key(&menu(3)));
+    assert!(!bytes.menus.contains_key(&menu(4)));
+    assert_eq!(bytes.rest.total(), bytes.menus[&menu(2)].total());
+    let vob = |name: &str| {
+        fs::metadata(root.join("VIDEO_TS").join(name))
+            .unwrap()
+            .len()
+    };
+    assert_eq!(bytes.menu_vobs, [vob("VTS_01_0.VOB")]);
+    assert_eq!(bytes.vobs(), vob("VTS_01_0.VOB") + vob("VTS_01_1.VOB"));
+    let ifos = [
+        "VIDEO_TS.IFO",
+        "VIDEO_TS.BUP",
+        "VTS_01_0.IFO",
+        "VTS_01_0.BUP",
+    ];
+    assert_eq!(
+        bytes.files,
+        bytes.vobs() + ifos.iter().map(|f| vob(f)).sum::<u64>()
+    );
+    assert_eq!(video_ts_size(&root.join("VIDEO_TS")).unwrap(), bytes.files);
 }
