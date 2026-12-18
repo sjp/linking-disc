@@ -176,7 +176,7 @@ fn every_symbol_is_shown_and_only_the_answer_opens() {
             shown.insert((place, wheels[place]));
         }
         combinations.insert(wheels);
-        for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+        for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
             let next = vm.press(state, key).unwrap();
             if p.value_in(&next, variable(STAIRCASE)) == 1 {
                 assert_eq!(wheels, ANSWER, "from {here}");

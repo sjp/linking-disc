@@ -198,7 +198,7 @@ fn every_recording_is_selected_played_and_erased_only_by_a_second_press() {
         if here == PANEL {
             selections.insert(selection);
         }
-        for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+        for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
             let next = vm.press(state, key).unwrap();
             let there = p.scene_in(&next);
             let now = p.value_in(&next, ERASED);
