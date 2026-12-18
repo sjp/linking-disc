@@ -96,8 +96,22 @@ impl Player {
         self.program.menu(self.state.menu).unwrap().plays_clips()
     }
 
-    /// The clips of the menu shown play to their end.
+    /// The clips of the menu shown play to their end. Where the chain can be skipped,
+    /// skipping it first lands where its end does.
     pub fn wait(&mut self) {
+        let menu = self.program.menu(self.state.menu).unwrap();
+        if menu
+            .button(self.state.button)
+            .is_some_and(|b| b.source == SKIP)
+        {
+            let vm = self.vm();
+            assert_eq!(
+                vm.press(self.state, Key::Enter).unwrap(),
+                vm.press(self.state, Key::Wait).unwrap(),
+                "skipping the clips of {} lands elsewhere than their end",
+                self.scene()
+            );
+        }
         self.press_key(Key::Wait);
     }
 
