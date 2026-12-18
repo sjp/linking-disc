@@ -557,3 +557,33 @@ The estimate leaves out the variants that a clip's region may differ by beyond t
 counted, the save-code screens' growth (none expected), and a second set of stills if
 motion menus are coded at another quantiser than the stills; none of them is near the
 headroom.
+
+### The built disc
+
+`build` measures the disc and fails if it does not fit a DVD-5
+([authoring.md › The size check and report](authoring.md#the-size-check-and-report)).
+The native build of the whole game, with every movie, the clicks' sounds and the music
+cues (I1 + E1 + A3), in MB (sound is every pack of sound, each still menu's frame of
+silence included; the disc's own is its title, pause and save-code screens, the titles'
+VOBs, and the IFOs, BUPs and file system as "other"):
+
+| Age | PAL stills | PAL clips | PAL sound | PAL total | NTSC stills | NTSC clips | NTSC sound | NTSC total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Myst Island | 235.8 | 612.9 | 58.5 | 907.2 | 212.0 | 586.7 | 58.5 | 857.2 |
+| Stoneship | 28.9 | 52.8 | 8.0 | 89.7 | 25.8 | 50.0 | 8.0 | 83.8 |
+| Mechanical | 23.9 | 73.8 | 7.4 | 105.1 | 21.4 | 70.1 | 7.4 | 98.9 |
+| Selenitic | 50.2 | 188.4 | 25.2 | 263.8 | 44.9 | 179.3 | 25.2 | 249.4 |
+| Channelwood | 50.4 | 90.1 | 7.9 | 148.4 | 45.0 | 84.2 | 7.9 | 137.1 |
+| D'ni | 2.1 | 95.7 | 6.7 | 104.5 | 1.8 | 90.3 | 6.7 | 98.9 |
+| The disc's own (other 14.5) | 9.8 | 0 | 0.6 | 25.0 | 9.0 | 0 | 0.6 | 24.1 |
+| **Image** | 401.1 | 1,113.8 | 114.4 | **1,643.7** | 359.8 | 1,060.6 | 114.4 | **1,549.3** |
+
+The image takes 35.0 % of a DVD-5 in PAL and 33.0 % in NTSC, within the estimate for
+I1 + E1 + A3 (1.21–2.17 and 1.13–2.05 GB). Clips are two thirds of it and Myst Island
+over half. The largest titleset menu VOB is 157.6 MB (PAL; 151.6 NTSC) of the 1 GiB
+allowed. Sound in every menu (A2, 10 s) would add about 0.78 GB, which the report counts
+as sound under each menu's age wherever its VOBUs are, and still fit a DVD-5 (about
+2.4 GB in PAL). 10 s of sound alone takes 210 KiB with its NAV packs (the muxer's
+test of a held still), so a still menu held over it, with its picture, comes near or
+past the 256 KiB the compiler allows a still menu when it fills titlesets
+([dvd-limits.md › Limits](dvd-limits.md#limits)): that bound would have to grow with it.
