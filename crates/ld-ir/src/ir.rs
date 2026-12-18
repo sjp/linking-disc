@@ -237,7 +237,8 @@ impl Scene {
             .map_or(self.still, |v| v.still)
     }
 
-    /// The scene with no clips: its stills alone.
+    /// The scene with no clips: its stills alone. A button that only played clips
+    /// shows the scene again.
     pub fn without_clips(&self) -> Scene {
         let mut scene = self.clone();
         scene.clips.clear();
@@ -246,7 +247,13 @@ impl Scene {
             v.motion = None;
         }
         for b in &mut scene.buttons {
+            let only_clips = !b.action.clips.is_empty()
+                && b.action.effects.is_empty()
+                && b.action.go_to.is_none();
             b.action.clips.clear();
+            if only_clips {
+                b.action.go_to = Some(scene.id);
+            }
         }
         scene
     }
@@ -457,6 +464,66 @@ mod tests {
         let hex = hash.to_string();
         assert_eq!(hex.len(), 64);
         assert_eq!(ContentHash::from_hex(&hex), Some(hash));
+    }
+
+    #[test]
+    fn a_button_that_only_plays_clips_shows_its_scene_again_without_them() {
+        let media = |n| MediaRef {
+            hash: ContentHash([n; 32]),
+            kind: MediaKind::Clip,
+        };
+        let clip = Clip {
+            media: media(1),
+            millis: 1000,
+        };
+        let button = |id, action| Button {
+            id: ButtonId(id),
+            rect: SourceRect {
+                left: 0,
+                top: 0,
+                right: 10,
+                bottom: 10,
+            },
+            action,
+            hint: ButtonHint::Use,
+            when: None,
+        };
+        let scene = Scene {
+            id: SceneId(7),
+            still: MediaRef {
+                kind: MediaKind::Still,
+                ..media(2)
+            },
+            variants: Vec::new(),
+            on_enter: Vec::new(),
+            buttons: vec![
+                button(
+                    0,
+                    Action {
+                        effects: Vec::new(),
+                        go_to: None,
+                        clips: vec![clip],
+                    },
+                ),
+                button(
+                    1,
+                    Action {
+                        clips: vec![clip],
+                        ..Action::go_to(SceneId(8))
+                    },
+                ),
+            ],
+            source_size: SourceSize {
+                width: 10,
+                height: 10,
+            },
+            clips: vec![clip],
+            motion: Some(clip),
+        };
+        let stills = scene.without_clips();
+        assert_eq!(stills.every_clip().count(), 0);
+        assert_eq!(stills.buttons[0].action.go_to, Some(SceneId(7)));
+        assert_eq!(stills.buttons[1].action.go_to, Some(SceneId(8)));
     }
 
     #[test]

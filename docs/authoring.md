@@ -537,7 +537,8 @@ stage. The
 native backend muxes each clip as a motion VOB ([motion VOBs](#the-native-motion-vob-muxer)),
 the menus' cells; the dvdauthor backend authors stills only and refuses a program with
 clips, so `build --backend dvdauthor` (and `--stills-only` with either backend) compiles
-the IR without them. `linking-disc debug encode-movies [--movie <movie>]…
+the IR without them (`Disc::without_clips`); a button that only played clips then shows
+its scene again. `linking-disc debug encode-movies [--movie <movie>]…
 [--standard pal|ntsc] [--quantiser N] [--jobs N]` runs it, the clips in a pool of
 `--jobs` threads (gathered in order, so the count changes no output), for the trial
 samples of media.md by default, and writes each clip's size and rate to
