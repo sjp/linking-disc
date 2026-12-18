@@ -297,3 +297,37 @@ fn sounds_mixed_add_up_from_their_starts_for_as_long_as_the_longest() {
     assert_ne!(alone.key, mixed.key);
     check_part(&ffmpeg, &alone, 2.0);
 }
+
+#[test]
+fn a_cue_lasts_its_cut_and_fades_out() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-sound-cue");
+    let cache = Cache::new(dir.join("cache"));
+    let bytes = wave(SOURCE_RATE, &sine(SOURCE_RATE, 3.0, 0.25));
+    let cue = Sound::WaveCut {
+        bytes: &bytes,
+        millis: 2000,
+        fade_millis: 500,
+    };
+    let encoded = encode_sound(&cache, &ffmpeg, cue).unwrap();
+    check_part(&ffmpeg, &encoded, 2.0);
+    let decoded = decode(&ffmpeg, &encoded.path);
+    let rate = SAMPLE_RATE as usize;
+    // Full before the fade, and a fraction of it over its last tenth of a second.
+    let full = rms(&decoded[rate / 2..rate]);
+    let end = rms(&decoded[rate * 19 / 10..rate * 2]);
+    assert!(full > 0.15, "{full}");
+    assert!(end < full / 4.0, "{end} at the end, {full} before the fade");
+    // Another cut of the same sound is another encode.
+    let longer = Sound::WaveCut {
+        bytes: &bytes,
+        millis: 2500,
+        fade_millis: 500,
+    };
+    assert_ne!(
+        encode_sound(&cache, &ffmpeg, longer).unwrap().key,
+        encoded.key
+    );
+}

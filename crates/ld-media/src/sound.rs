@@ -85,6 +85,16 @@ pub enum Sound<'a> {
         /// Where it ends; the movie's end if none.
         to_millis: Option<u32>,
     },
+    /// The first `millis` milliseconds of a sound resource (a RIFF WAVE file), fading
+    /// out over the last `fade_millis` of them: a cue of a longer piece of music.
+    WaveCut {
+        /// The sound resource's bytes.
+        bytes: &'a [u8],
+        /// How much of it plays.
+        millis: u32,
+        /// How long the fade at its end lasts.
+        fade_millis: u32,
+    },
 }
 
 /// A sound encoded as an AC-3 elementary stream.
@@ -112,19 +122,57 @@ pub fn sound_args() -> Vec<String> {
     part_args(None)
 }
 
+/// Milliseconds as ffmpeg's seconds.
+fn seconds(millis: u32) -> String {
+    format!("{}.{:03}", millis / 1000, millis % 1000)
+}
+
+/// The ffmpeg filters that cut the part of a sound from `from` to `to` milliseconds
+/// (its end if `None`) and start it at time zero, then fade it out over the last
+/// `fade` milliseconds of the part if it has an end and a fade is asked.
+fn part_filters(from: u32, to: Option<u32>, fade: u32) -> String {
+    let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
+    let mut filters = format!("atrim=start={}{end},asetpts=PTS-STARTPTS", seconds(from));
+    if let Some(to) = to
+        && fade > 0
+    {
+        let length = to.saturating_sub(from);
+        let fade = fade.min(length);
+        filters += &format!(
+            ",afade=t=out:st={}:d={}",
+            seconds(length - fade),
+            seconds(fade)
+        );
+    }
+    filters
+}
+
+/// The part of `sound` to cut, and the fade at its end, if any.
+fn cut_of(sound: Sound<'_>) -> Option<(u32, Option<u32>, u32)> {
+    match sound {
+        Sound::MoviePart {
+            from_millis,
+            to_millis,
+            ..
+        } => Some((from_millis, to_millis, 0)),
+        Sound::WaveCut {
+            millis,
+            fade_millis,
+            ..
+        } => Some((0, Some(millis), fade_millis)),
+        Sound::Wave(_) | Sound::Movie(_) => None,
+    }
+}
+
 /// The ffmpeg arguments that encode the part of a sound from `from` to `to`
-/// milliseconds (its end if `None`), or the whole sound: the part is cut from the
-/// decoded samples and starts at time zero, before it is resampled.
-fn part_args(part: Option<(u32, Option<u32>)>) -> Vec<String> {
+/// milliseconds (its end if `None`), faded out over its last `fade`, or the whole
+/// sound: the part is cut from the decoded samples and starts at time zero, before it
+/// is resampled.
+fn part_args(part: Option<(u32, Option<u32>, u32)>) -> Vec<String> {
     let bitrate = SOUND_BITRATE.to_string();
     let mut resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
-    if let Some((from, to)) = part {
-        let seconds = |millis: u32| format!("{}.{:03}", millis / 1000, millis % 1000);
-        let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
-        resample = format!(
-            "atrim=start={}{end},asetpts=PTS-STARTPTS,{resample}",
-            seconds(from)
-        );
+    if let Some((from, to, fade)) = part {
+        resample = format!("{},{resample}", part_filters(from, to, fade));
     }
     [
         "-map",
@@ -167,17 +215,9 @@ pub fn encode_sound(
     ffmpeg: &ExternalTool,
     sound: Sound<'_>,
 ) -> Result<EncodedSound> {
-    let part = match sound {
-        Sound::MoviePart {
-            from_millis,
-            to_millis,
-            ..
-        } => Some((from_millis, to_millis)),
-        _ => None,
-    };
-    let args = part_args(part);
+    let args = part_args(cut_of(sound));
     let source = match sound {
-        Sound::Wave(bytes) => Digest::of_bytes(bytes),
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => Digest::of_bytes(bytes),
         Sound::Movie(path) | Sound::MoviePart { path, .. } => {
             let io = |source| Error::Io {
                 path: path.to_owned(),
@@ -197,7 +237,7 @@ pub fn encode_sound(
     let dir = pending.files_dir();
     let output = dir.join(SOUND_FILE);
     let (input, written) = match sound {
-        Sound::Wave(bytes) => {
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => {
             let path = dir.join(SOURCE_FILE);
             fs::write(&path, bytes).map_err(|source| Error::Io {
                 path: path.clone(),
@@ -241,20 +281,15 @@ pub fn encode_sound(
 /// resampled as [`sound_args`] does (the first cut to `part` first, if given), added
 /// together from their starts at full level, and encoded as one, for as long as the
 /// longest plays.
-fn mix_args(inputs: usize, part: Option<(u32, Option<u32>)>) -> Vec<String> {
+fn mix_args(inputs: usize, part: Option<(u32, Option<u32>, u32)>) -> Vec<String> {
     let resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
     let mut graph = String::new();
     for i in 0..inputs {
         let mut chain = resample.clone();
         if i == 0
-            && let Some((from, to)) = part
+            && let Some((from, to, fade)) = part
         {
-            let seconds = |millis: u32| format!("{}.{:03}", millis / 1000, millis % 1000);
-            let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
-            chain = format!(
-                "atrim=start={}{end},asetpts=PTS-STARTPTS,{chain}",
-                seconds(from)
-            );
+            chain = format!("{},{chain}", part_filters(from, to, fade));
         }
         graph += &format!("[{i}:a:0]{chain}[a{i}];");
     }
@@ -296,19 +331,14 @@ pub fn encode_mixed(
     base: Option<Sound<'_>>,
     added: &[&[u8]],
 ) -> Result<EncodedSound> {
-    let part = match base {
-        Some(Sound::MoviePart {
-            from_millis,
-            to_millis,
-            ..
-        }) => Some((from_millis, to_millis)),
-        _ => None,
-    };
+    let part = base.and_then(cut_of);
     let inputs = usize::from(base.is_some()) + added.len();
     let args = mix_args(inputs, part);
     let mut sources = Vec::new();
     match base {
-        Some(Sound::Wave(bytes)) => sources.push(Digest::of_bytes(bytes)),
+        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
+            sources.push(Digest::of_bytes(bytes));
+        }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => {
             let io = |source| Error::Io {
                 path: path.to_owned(),
@@ -348,7 +378,9 @@ pub fn encode_mixed(
         Ok(path)
     };
     match base {
-        Some(Sound::Wave(bytes)) => paths.push(write("base.wav".to_owned(), bytes)?),
+        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
+            paths.push(write("base.wav".to_owned(), bytes)?);
+        }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => paths.push(path.to_owned()),
         None => {}
     }
@@ -435,15 +467,23 @@ mod tests {
         );
         assert!(args.contains("-threads 1 -flags +bitexact -fflags +bitexact"));
         // A part is cut before it is resampled, and starts at time zero.
-        let part = part_args(Some((1500, Some(12_050)))).join(" ");
+        let part = part_args(Some((1500, Some(12_050), 0))).join(" ");
         assert!(
             part.contains(
                 "-af atrim=start=1.500:end=12.050,asetpts=PTS-STARTPTS,aresample=osr=48000"
             ),
             "{part}"
         );
-        let rest = part_args(Some((61_007, None))).join(" ");
+        let rest = part_args(Some((61_007, None, 0))).join(" ");
         assert!(rest.contains("-af atrim=start=61.007,asetpts"), "{rest}");
+        // A cue fades out over the end of its part.
+        let cue = part_args(Some((0, Some(10_000), 2000))).join(" ");
+        assert!(
+            cue.contains(
+                "-af atrim=start=0.000:end=10.000,asetpts=PTS-STARTPTS,afade=t=out:st=8.000:d=2.000,aresample"
+            ),
+            "{cue}"
+        );
         // 1536 samples at 48 kHz are 32 ms; 32 ms of 128 kbit/s are 512 bytes.
         assert_eq!(
             u64::from(SOUND_BITRATE) * u64::from(AC3_FRAME_SAMPLES) / u64::from(SAMPLE_RATE) / 8,
