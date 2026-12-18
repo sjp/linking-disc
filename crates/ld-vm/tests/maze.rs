@@ -429,3 +429,42 @@ fn the_cockpit_has_a_look_for_each_position() {
     assert!(most <= 8, "{most}");
     let _ = HINT_BUTTON;
 }
+
+#[test]
+fn every_move_plays_its_passage_s_movies_each_written_once() {
+    let p = player();
+    let copies = p.copies_of(scene(COCKPIT));
+    let moves: Vec<&ld_ir::Button> = copies
+        .iter()
+        .flat_map(|c| &c.buttons)
+        .filter(|b| [FORWARD, BACK, LEFT, RIGHT].contains(&(b.id.0 % ld_myst::BUTTON_ID_STEP)))
+        // Those shown at some position: splitting the cockpit leaves some parts shown
+        // at none.
+        .filter(|b| {
+            (0..POSITIONS as u16).any(|at| {
+                b.when
+                    .as_ref()
+                    .is_none_or(|c| c.holds(&|v| if v.0 == variable(POSITION) { at } else { 0 }))
+            })
+        })
+        .collect();
+    assert!(moves.len() > POSITIONS);
+    // Every move plays its movies in the window: a turn one, a move forward or back
+    // the passage's, after turning round for some moves back.
+    for b in &moves {
+        let hotspot = b.id.0 % ld_myst::BUTTON_ID_STEP;
+        let n = b.action.clips.len();
+        match hotspot {
+            LEFT | RIGHT => assert_eq!(n, 1, "{b:?}"),
+            _ => assert!((1..=5).contains(&n), "{b:?}"),
+        }
+    }
+    // The engine plays 33 of its 36 movies; each is one clip, however many moves play
+    // it.
+    let movies: BTreeSet<_> = moves
+        .iter()
+        .flat_map(|b| &b.action.clips)
+        .map(|c| c.media.hash)
+        .collect();
+    assert_eq!(movies.len(), 33);
+}

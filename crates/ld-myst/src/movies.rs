@@ -98,7 +98,7 @@ const fn fly_by(movie: &'static str, age: &'static str) -> MoviePosition {
 
 /// The Selenitic maze runner's window on the cockpit (card 1191), where every move's
 /// movie plays: the image list that draws the window's view puts it here.
-const MAZE_WINDOW: (i16, i16) = (200, 26);
+pub(crate) const MAZE_WINDOW: (i16, i16) = (200, 26);
 const MAZE: u16 = 1191;
 
 const fn maze(movie: &'static str) -> MoviePosition {

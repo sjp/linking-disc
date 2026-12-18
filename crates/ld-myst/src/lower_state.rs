@@ -2642,7 +2642,20 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     disc.sort_by_id();
     report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;
     let mut clips = crate::clips::lower_clips(stack, &mut disc);
-    clips.extend(crate::one_shots::lower_one_shots(stack, &mut lowerer.model, &mut disc).sources);
+    // The sounds held over looks: the maze runner's hints.
+    let mut sounds = BTreeMap::new();
+    if stack.name == "selen" {
+        for id in crate::maze::hint_sounds() {
+            if let Some((resource, bytes)) = crate::clips::sound_resource(lowerer.archive, id)
+                && let Some(millis) = crate::clips::wave_millis(&bytes)
+            {
+                sounds.insert(id, (resource, millis));
+            }
+        }
+    }
+    clips.extend(
+        crate::one_shots::lower_one_shots(stack, &mut lowerer.model, &mut disc, &sounds).sources,
+    );
     clips.extend(crate::story::lower_look_motions(stack, &mut disc, &stills));
     report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();

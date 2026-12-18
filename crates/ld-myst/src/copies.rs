@@ -50,6 +50,27 @@ const SPLITS: &[(&str, u16, By, &[u16])] = &[
     ("myst", CLOSE_UPS[4], By::Scratch, &[1]),
 ];
 
+/// The values of the state a scene split by a catalogued number is shown in, if it is
+/// one such scene or a copy of one: the number, and the range of its values (the
+/// scene itself keeps the first). Play is in the scene only while the number is in it.
+pub(crate) fn range_of(stack: &str, scene: SceneId) -> Option<(u16, std::ops::Range<u16>)> {
+    let card = (scene.0 & 0xFFFF) as u16;
+    let copy = if scene.0 & 0x8000_0000 != 0 && !scene.is_screen() {
+        usize::from((scene.0 >> 16 & 0x7FFF) as u16)
+    } else {
+        0
+    };
+    let &(_, _, by, starts) = SPLITS.iter().find(|s| s.0 == stack && s.1 == card)?;
+    let By::Number(number) = by else {
+        return None;
+    };
+    let low = copy
+        .checked_sub(1)
+        .map_or(Some(0), |k| starts.get(k).copied())?;
+    let high = starts.get(copy).copied().unwrap_or(u16::MAX);
+    Some((number, low..high))
+}
+
 /// The ID of copy `copy` (counted from 1) of card `card`'s scene: the card in the lower
 /// 16 bits, as for every scene, and above it a mark no card zoomed into from has.
 pub(crate) fn copy_id(card: u16, copy: u16) -> SceneId {

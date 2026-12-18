@@ -100,7 +100,9 @@ Observations:
   loops of 1 to 2.5 s. D'ni's six loops are long (23 to 39 s, Atrus at his desk seen
   from other places).
 - The maze's 36 movies cover all 290 positions: a move plays the movie of its kind of
-  passage, so each movie is used by many moves.
+  passage, so each movie is used by many moves. The engine's table plays 33 of them
+  (never `backf1`, `backl1` or `backr1`); on the disc each is one clip in the cockpit's
+  window ([puzzles.md](puzzles.md#selenitic-the-maze-runner)).
 - *Unclear:* the fly-bys' trigger (above; the disc plays them on linking); whether `calnorth`/`calsouth` (Selenitic)
   and `templalt` (Channelwood) loop or play once (counted as one-shot); `sirsdsk`
   (Stoneship) is a one-shot of unknown purpose. Together under 2 % of the seconds.

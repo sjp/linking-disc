@@ -17,10 +17,15 @@
 //! at the new position, and the hint button plays nothing. `docs/puzzles.md`
 //! (Selenitic: the maze runner) describes the design.
 
+use std::collections::BTreeSet;
+
 use ld_mohawk::ScriptEntry;
 
 use crate::actions::{Case, Write};
+use crate::clips::ClipSpan;
 use crate::clock::one;
+use crate::movies::MAZE_WINDOW as WINDOW;
+use crate::one_shots::{OneShot, Over, Piece, Shot, Values, pieces};
 
 /// The door open at the entry and at the exit, which the door button inside the car
 /// shows.
@@ -56,49 +61,61 @@ type Way = (u8, u8);
 const ENTRY_PLACE: u8 = 36;
 const EXIT_PLACE: u8 = 37;
 
-/// The ways forward from each place: the heading the car must face, and the place and
-/// heading it arrives at. A heading not listed has no way forward. The engine's table
+/// The ways forward from each place: the heading the car must face, the place and
+/// heading it arrives at, and the letter the engine's names of the passage's movies give
+/// it (`forw` and the letter for the way forward, `back` and the letter for the way
+/// back along it). A heading not listed has no way forward. The engine's table
 /// also has a way forward at heading 6 of places 26, 27, 29, 30, 31, 32, 34 and 35, to
 /// heading 0 of the same place; but its forward light, which reads whether the window
 /// shows a way on, is off there and it has no movie for it, so the game never makes
 /// that move, and it is left out.
-const WAYS_FORWARD: [&[(u8, u8, u8)]; PLACES as usize] = [
-    &[(0, 1, 0)],
-    &[(4, 0, 4), (6, 2, 6)],
-    &[(0, 3, 0), (2, 1, 2)],
-    &[(0, 14, 0), (2, 4, 2), (4, 2, 4)],
-    &[(0, 15, 0), (2, 5, 2), (6, 3, 6)],
-    &[(1, 17, 7), (4, 6, 4), (6, 4, 6)],
-    &[(0, 5, 0), (2, 18, 2), (4, 7, 4)],
-    &[(0, 6, 0), (3, 21, 3), (6, 8, 4)],
-    &[(0, 7, 2), (5, 9, 5)],
-    &[(1, 8, 1), (2, 23, 2), (4, 24, 4), (6, 10, 6)],
-    &[(2, 9, 2), (4, 26, 4), (5, 28, 5), (7, 11, 7)],
-    &[(1, 12, 1), (3, 10, 3), (6, 31, 6)],
-    &[(0, 13, 2), (5, 11, 5), (7, 33, 7)],
-    &[(3, EXIT_PLACE, 0), (6, 12, 4)],
-    &[(4, 3, 4)],
-    &[(4, 4, 4)],
-    &[(4, 17, 4)],
-    &[(0, 16, 0), (3, 5, 5)],
-    &[(5, 19, 5), (6, 6, 6)],
-    &[(1, 18, 1)],
-    &[(4, 21, 4)],
-    &[(0, 20, 0), (5, 22, 5), (7, 7, 7)],
-    &[(1, 21, 1)],
-    &[(6, 9, 6)],
-    &[(0, 9, 0)],
-    &[(6, 26, 0)],
-    &[(0, 10, 0), (4, 25, 2)],
-    &[(0, 28, 0)],
-    &[(1, 10, 1), (4, 27, 4), (6, 29, 6)],
-    &[(2, 28, 2)],
-    &[(2, 31, 0)],
-    &[(0, 32, 0), (2, 11, 2), (4, 30, 6)],
-    &[(4, 31, 4)],
-    &[(0, 35, 0), (3, 12, 3), (6, 34, 6)],
-    &[(2, 33, 2)],
-    &[(4, 33, 4)],
+const WAYS_FORWARD: [&[(u8, u8, u8, u8)]; PLACES as usize] = [
+    &[(0, 1, 0, b'f')],
+    &[(4, 0, 4, b'f'), (6, 2, 6, b'f')],
+    &[(0, 3, 0, b'o'), (2, 1, 2, b'f')],
+    &[(0, 14, 0, b's'), (2, 4, 2, b'p'), (4, 2, 4, b'o')],
+    &[(0, 15, 0, b'o'), (2, 5, 2, b'f'), (6, 3, 6, b'p')],
+    &[(1, 17, 7, b'l'), (4, 6, 4, b'o'), (6, 4, 6, b'f')],
+    &[(0, 5, 0, b'f'), (2, 18, 2, b'p'), (4, 7, 4, b's')],
+    &[(0, 6, 0, b's'), (3, 21, 3, b'f'), (6, 8, 4, b'l')],
+    &[(0, 7, 2, b'r'), (5, 9, 5, b's')],
+    &[
+        (1, 8, 1, b's'),
+        (2, 23, 2, b'o'),
+        (4, 24, 4, b'p'),
+        (6, 10, 6, b'f'),
+    ],
+    &[
+        (2, 9, 2, b'f'),
+        (4, 26, 4, b's'),
+        (5, 28, 5, b'f'),
+        (7, 11, 7, b's'),
+    ],
+    &[(1, 12, 1, b'f'), (3, 10, 3, b's'), (6, 31, 6, b'f')],
+    &[(0, 13, 2, b'r'), (5, 11, 5, b'f'), (7, 33, 7, b's')],
+    &[(3, EXIT_PLACE, 0, b'e'), (6, 12, 4, b'l')],
+    &[(4, 3, 4, b's')],
+    &[(4, 4, 4, b'o')],
+    &[(4, 17, 4, b'f')],
+    &[(0, 16, 0, b'f'), (3, 5, 5, b'r')],
+    &[(5, 19, 5, b'f'), (6, 6, 6, b'p')],
+    &[(1, 18, 1, b'f')],
+    &[(4, 21, 4, b's')],
+    &[(0, 20, 0, b's'), (5, 22, 5, b'f'), (7, 7, 7, b'f')],
+    &[(1, 21, 1, b'f')],
+    &[(6, 9, 6, b'o')],
+    &[(0, 9, 0, b'p')],
+    &[(6, 26, 0, b'r')],
+    &[(0, 10, 0, b's'), (4, 25, 2, b'l')],
+    &[(0, 28, 0, b'o')],
+    &[(1, 10, 1, b'f'), (4, 27, 4, b'o'), (6, 29, 6, b'f')],
+    &[(2, 28, 2, b'f')],
+    &[(2, 31, 0, b'l')],
+    &[(0, 32, 0, b's'), (2, 11, 2, b'f'), (4, 30, 6, b'r')],
+    &[(4, 31, 4, b's')],
+    &[(0, 35, 0, b'f'), (3, 12, 3, b's'), (6, 34, 6, b'p')],
+    &[(2, 33, 2, b'o')],
+    &[(4, 33, 4, b'f')],
 ];
 
 /// Where back leads from each place, whatever the heading: the place and heading it
@@ -142,9 +159,9 @@ const WAYS_BACK: [Way; PLACES as usize] = [
     (33, 0),
 ];
 
-/// From the entry the car goes forward to the first place; from the exit, back to the
-/// last place before it.
-const ENTRY_FORWARD: Way = (0, 0);
+/// From the entry the car goes forward to the first place, along a passage of its own;
+/// from the exit, back to the last place before it.
+const ENTRY_FORWARD: (Way, u8) = ((0, 0), b'a');
 const EXIT_BACK: Way = (13, 3);
 
 /// The position of a place and heading.
@@ -161,7 +178,7 @@ fn position((place, heading): Way) -> u16 {
 pub(crate) fn next(from: u16, step: u16) -> u16 {
     let at = match from {
         ENTRY => match step {
-            FORWARD => Some(ENTRY_FORWARD),
+            FORWARD => Some(ENTRY_FORWARD.0),
             _ => None,
         },
         EXIT => match step {
@@ -178,7 +195,7 @@ pub(crate) fn next(from: u16, step: u16) -> u16 {
                 _ => WAYS_FORWARD[usize::from(place)]
                     .iter()
                     .find(|w| u16::from(w.0) == heading)
-                    .map_or(from, |&(_, p, h)| position((p, h))),
+                    .map_or(from, |&(_, p, h, _)| position((p, h))),
             };
         }
     };
@@ -216,6 +233,276 @@ pub(crate) fn turns_allowed(values: &[u16]) -> u16 {
 }
 pub(crate) fn back_allowed(values: &[u16]) -> u16 {
     u16::from(next(values[0], BACK) != values[0])
+}
+
+/// The maze runner's movies, as [`movie_name`](crate::movie_name) names them: a
+/// passage's way forward (`forw`) and its way back (`back`), each by the passage's
+/// letter and a digit the engine picks by the forward light (for a way forward, where
+/// the car arrives; for a way back, where it stands once turned round), and the turns,
+/// by the forward light before and after.
+pub(crate) const MOVIES: [&str; 36] = [
+    "selen/forwa1",
+    "selen/forwe0",
+    "selen/forwf0",
+    "selen/forwf1",
+    "selen/forwo0",
+    "selen/forwo1",
+    "selen/forwp0",
+    "selen/forwp1",
+    "selen/forws0",
+    "selen/forws1",
+    "selen/forwr0",
+    "selen/forwr1",
+    "selen/forwl0",
+    "selen/forwl1",
+    "selen/backa1",
+    "selen/backe1",
+    "selen/backf0",
+    "selen/backf1",
+    "selen/backo0",
+    "selen/backo1",
+    "selen/backp0",
+    "selen/backp1",
+    "selen/backs0",
+    "selen/backs1",
+    "selen/backr0",
+    "selen/backr1",
+    "selen/backl0",
+    "selen/backl1",
+    "selen/left00",
+    "selen/left01",
+    "selen/left10",
+    "selen/left11",
+    "selen/right00",
+    "selen/right01",
+    "selen/right10",
+    "selen/right11",
+];
+
+/// The hint sound of each place, its `MSND` resource: the engine plays it once the car
+/// arrives at the place by a move forward or back, and again when the hint button is
+/// pressed. Most places, and the stations, have none.
+const HINTS: [Option<u16>; PLACES as usize] = [
+    Some(2191),
+    Some(8191),
+    Some(2191),
+    Some(1191),
+    Some(1191),
+    Some(5191),
+    Some(5191),
+    Some(8191),
+    Some(7191),
+    Some(8191),
+    Some(4191),
+    Some(3191),
+    Some(2191),
+    Some(6191),
+    None,
+    None,
+    None,
+    Some(2191),
+    Some(7191),
+    None,
+    None,
+    Some(7191),
+    None,
+    None,
+    None,
+    None,
+    Some(5191),
+    None,
+    Some(5191),
+    None,
+    None,
+    Some(5191),
+    None,
+    Some(8191),
+    None,
+    None,
+];
+
+/// The hint sound at a position, if its place has one.
+pub(crate) fn hint(at: u16) -> Option<u16> {
+    HINTS.get(usize::from(at / HEADINGS)).copied().flatten()
+}
+
+/// Whether the forward light is on at a position: the window shows a way on.
+fn lit(p: u16) -> bool {
+    next(p, FORWARD) != p
+}
+
+/// The way forward from `from`: the position it arrives at, and its passage's letter.
+fn way_forward(from: u16) -> Option<(u16, u8)> {
+    match from {
+        ENTRY => Some((position(ENTRY_FORWARD.0), ENTRY_FORWARD.1)),
+        EXIT => None,
+        _ => WAYS_FORWARD[usize::from(from / HEADINGS)]
+            .iter()
+            .find(|w| u16::from(w.0) == from % HEADINGS)
+            .map(|&(_, p, h, letter)| (position((p, h)), letter)),
+    }
+}
+
+/// The movie `name`, without its folder.
+fn named(name: &str) -> &'static str {
+    MOVIES
+        .iter()
+        .find(|m| m.strip_prefix("selen/") == Some(name))
+        .expect("one of the maze's movies")
+}
+
+/// The movie of a turn from `from` to `to`.
+fn turn(step: u16, from: u16, to: u16) -> &'static str {
+    let way = if step == LEFT { "left" } else { "right" };
+    named(&format!(
+        "{way}{}{}",
+        u8::from(lit(from)),
+        u8::from(lit(to))
+    ))
+}
+
+/// The movies a move from `from` plays, one after another, as the engine plays them in
+/// the window; none where the move leads nowhere. A turn plays its own; a move forward,
+/// its passage's way forward. A move back first turns the car, a step at a time and the
+/// shorter way round (right when both are as short), to face the heading it had on
+/// coming in along the passage that back leads along, then plays that passage's way
+/// back; from the exit the car goes back as it stands.
+pub(crate) fn movies(from: u16, step: u16) -> Vec<&'static str> {
+    let to = next(from, step);
+    if to == from {
+        return Vec::new();
+    }
+    match step {
+        LEFT | RIGHT => vec![turn(step, from, to)],
+        FORWARD => {
+            let (to, letter) = way_forward(from).expect("a move forward has a way");
+            vec![named(&format!(
+                "forw{}{}",
+                char::from(letter),
+                u8::from(lit(to))
+            ))]
+        }
+        _ if from == EXIT => vec![named("backe1")],
+        _ => {
+            let (arrives, letter) = way_forward(to).expect("back leads along a passage");
+            debug_assert_eq!(arrives / HEADINGS, from / HEADINGS);
+            let facing = arrives % HEADINGS;
+            let right = (facing + HEADINGS - from % HEADINGS) % HEADINGS;
+            let way = if right > HEADINGS / 2 { LEFT } else { RIGHT };
+            let mut list = Vec::new();
+            let mut at = from;
+            while at % HEADINGS != facing {
+                let then = next(at, way);
+                list.push(turn(way, at, then));
+                at = then;
+            }
+            list.push(named(&format!(
+                "back{}{}",
+                char::from(letter),
+                u8::from(lit(at))
+            )));
+            list
+        }
+    }
+}
+
+/// The cockpit's card, and its hotspots: the moves forward, back, left and right, and
+/// the hint button.
+const COCKPIT: u16 = 1191;
+const MOVE_HOTSPOTS: [(u16, u16); 4] = [(4, FORWARD), (5, BACK), (6, LEFT), (7, RIGHT)];
+const HINT_BUTTON: u16 = 8;
+
+/// The maze runner's movies and hint sounds, as the cockpit's buttons play them: each
+/// move its movies ([`movies`]) in the window, over the cockpit's own picture (the
+/// window dark, the compass blank as the engine blanks it while the car moves), then,
+/// after a move forward or back, the hint sound of the place arrived at over the look
+/// there; and the hint button the hint sound of the place over the look shown, which it
+/// shows again.
+pub(crate) const MAZE: [OneShot; 5] = [
+    pieces(
+        "selen",
+        COCKPIT,
+        MOVE_HOTSPOTS[0].0,
+        false,
+        &[POSITION],
+        |b, a| move_pieces(MOVE_HOTSPOTS[0].1, b, a),
+    ),
+    pieces(
+        "selen",
+        COCKPIT,
+        MOVE_HOTSPOTS[1].0,
+        false,
+        &[POSITION],
+        |b, a| move_pieces(MOVE_HOTSPOTS[1].1, b, a),
+    ),
+    pieces(
+        "selen",
+        COCKPIT,
+        MOVE_HOTSPOTS[2].0,
+        false,
+        &[POSITION],
+        |b, a| move_pieces(MOVE_HOTSPOTS[2].1, b, a),
+    ),
+    pieces(
+        "selen",
+        COCKPIT,
+        MOVE_HOTSPOTS[3].0,
+        false,
+        &[POSITION],
+        |b, a| move_pieces(MOVE_HOTSPOTS[3].1, b, a),
+    ),
+    pieces(
+        "selen",
+        COCKPIT,
+        HINT_BUTTON,
+        true,
+        &[POSITION],
+        |before, _| {
+            hint(before(POSITION))
+                .map(|id| Piece::Sound {
+                    id,
+                    over: Over::Arrival,
+                })
+                .into_iter()
+                .collect()
+        },
+    ),
+];
+
+/// What a move's button plays from the position `before` gives to the one `after`
+/// gives: nothing if the move does not lead there.
+fn move_pieces(step: u16, before: Values<'_>, after: Values<'_>) -> Vec<Piece> {
+    let (from, to) = (before(POSITION), after(POSITION));
+    if next(from, step) != to {
+        return Vec::new();
+    }
+    let mut list: Vec<Piece> = movies(from, step)
+        .into_iter()
+        .map(|movie| {
+            Piece::Shot(Shot {
+                movie,
+                left: i32::from(WINDOW.0),
+                top: i32::from(WINDOW.1),
+                over: Over::Picture,
+                span: ClipSpan::WHOLE,
+            })
+        })
+        .collect();
+    if matches!(step, FORWARD | BACK)
+        && !list.is_empty()
+        && let Some(id) = hint(to)
+    {
+        list.push(Piece::Sound {
+            id,
+            over: Over::Arrival,
+        });
+    }
+    list
+}
+
+/// The `MSND` resources of the hint sounds, as scripts name them.
+pub(crate) fn hint_sounds() -> BTreeSet<u16> {
+    HINTS.iter().flatten().copied().collect()
 }
 
 /// The cases of the maze runner's handlers: a move goes to the position the table
@@ -358,6 +645,47 @@ mod tests {
             assert_eq!((next(p, FORWARD), forward_allowed(&[p])), (p, 0));
             assert_eq!(display(&[p]), 2);
         }
+    }
+
+    #[test]
+    fn the_moves_play_33_of_the_engine_s_36_movies() {
+        let mut played = BTreeSet::new();
+        for (at, _) in reached() {
+            for step in MOVES {
+                let list = movies(at, step);
+                // A move plays something where it leads somewhere: a turn one movie, a
+                // move back up to four turns and its passage.
+                assert_eq!(list.is_empty(), next(at, step) == at, "{at} {step}");
+                match step {
+                    LEFT | RIGHT => assert!(list.len() <= 1),
+                    FORWARD => assert!(list.iter().all(|m| m.contains("/forw"))),
+                    _ => {
+                        assert!(list.len() <= 5 && list.last().is_none_or(|m| m.contains("/back")))
+                    }
+                }
+                played.extend(list);
+            }
+        }
+        let unplayed: Vec<&str> = MOVIES.into_iter().filter(|m| !played.contains(m)).collect();
+        assert_eq!(unplayed, ["selen/backf1", "selen/backr1", "selen/backl1"]);
+        // Every movie has a length the disc knows.
+        assert!(MOVIES.iter().all(|m| crate::clips::millis(m).is_some()));
+    }
+
+    #[test]
+    fn a_move_forward_or_back_ends_on_the_hint_of_the_place_it_arrives_at() {
+        let from = ENTRY;
+        let to = next(from, FORWARD);
+        let pieces = move_pieces(FORWARD, &|_| from, &|_| to);
+        assert!(matches!(
+            pieces.as_slice(),
+            [Piece::Shot(Shot { movie: "selen/forwa1", .. }), Piece::Sound { id, over: Over::Arrival }]
+                if Some(*id) == hint(to)
+        ));
+        // A turn plays no hint, and a button whose move does not lead to the value after
+        // plays nothing.
+        assert_eq!(move_pieces(LEFT, &|_| to, &|_| next(to, LEFT)).len(), 1);
+        assert!(move_pieces(FORWARD, &|_| from, &|_| from).is_empty());
     }
 
     #[test]

@@ -291,3 +291,31 @@ fn every_one_shot_movie_is_played_by_its_hotspot() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn every_maze_movie_the_engine_plays_is_played_by_the_cockpit() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    let selen = game
+        .ages
+        .iter()
+        .find(|l| l.report.stack == "selen")
+        .unwrap();
+    let movies = &selen.report.state.as_ref().unwrap().movies;
+    let maze: Vec<&String> = movies
+        .keys()
+        .filter(|m| {
+            ["selen/forw", "selen/back", "selen/left", "selen/right"]
+                .iter()
+                .any(|p| m.starts_with(p))
+        })
+        .collect();
+    // Of the 36 the engine's table plays 33: no move back ends lit along passages f,
+    // l or r.
+    assert_eq!(maze.len(), 33, "{maze:?}");
+    for unplayed in ["selen/backf1", "selen/backl1", "selen/backr1"] {
+        assert!(!movies.contains_key(unplayed), "{unplayed}");
+    }
+}

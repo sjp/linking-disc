@@ -366,7 +366,7 @@ listed in a book, as putting it in ends the game.
 | Selenitic 113, 112, 114 (the sound lock's sliders) | as [puzzles.md](puzzles.md#selenitic-the-sound-lock) gives them, a slider named by its image switch word; 204 (its `INIT`), which only places the sliders, and 115 (its button), whose hotspot has the redesign's buttons, none |
 | Selenitic 100 (the maze runner's moves, named by the variable word) | the engine's table's move from each position where it leads elsewhere: a turn as a step of the position (`Add` or `Subtract`) and a move forward or back as setting it, each for the positions it is made from ([puzzles.md](puzzles.md#selenitic-the-maze-runner)) |
 | Selenitic 110 (the maze runner's door button) | goes to its second card at the entry (1100 = 288) and to its first at the exit (289); elsewhere none |
-| Selenitic 101 (the maze runner's hint sound), 200–202, 205, 206 (the cockpit's `INIT`) | none: the sound is for later, and the entry only notes the cockpit's parts |
+| Selenitic 101 (the maze runner's hint sound), 200–202, 205, 206 (the cockpit's `INIT`) | none: the hint button plays the place's hint sound as a clip held over the look shown ([puzzles.md](puzzles.md#selenitic-the-maze-runner)), and the entry only notes the cockpit's parts |
 | Stoneship 118 (the lighthouse's stairs) | the key held (var 8 = 1): it falls to their foot (2) ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
 | Stoneship 207 (`INIT` of the chest's card) | the chest shut (var 7 = 0) |
 | Stoneship 101 (a brother's room's door) | the door open (var 18 = 1) |
@@ -767,6 +767,20 @@ lever's buttons are shown in has its own clip, so its buttons become a copy for 
 ([puzzles.md](puzzles.md#myst-island-the-clock-tower)); most of those states no play
 reaches, and the build leaves their looks and clips out
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
+
+Selenitic's maze runner (`maze.rs`, `MAZE`) works its clips out the same way, from the
+car's position before and after the press, but as clips one after another
+(`Compose::Pieces`): a move's movies, each in the cockpit's window over the card's own
+picture, then, after a move forward or back, the hint sound of the place arrived at,
+held over the cockpit's look there (`Piece::Sound`, a clip with no movie that holds the
+look's still for as long as the sound plays; the lowering gives the sounds, read from
+the archive). The hint button is a hotspot that changes nothing, so it gets a button of
+its own, which plays the place's hint sound over the look shown. The moves' and the hint's
+buttons are copied for each position they are shown at rather than for each set of clips
+(`Composed::apart`): a copy then names only its position, where one for the scattered
+positions that play the same movies would have a long condition. Outside the range of
+the cockpit's copy it is in, a position shows as the copy reads it
+([dvd-limits.md](dvd-limits.md#scenes-split-into-copies)).
 
 Not played: the library elevator's `libelev`. No script or handler of the archives names
 it (the movies the engine plays are named only in the engine); the library elevator's

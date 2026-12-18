@@ -112,6 +112,43 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     // The fires on Selenitic's two cards (movie hotspots that loop by themselves).
     movie("selen/calnorth", 3333),
     movie("selen/calsouth", 3333),
+    // The maze runner's moves ([`MAZE`](crate::maze::MAZE)), in the cockpit's window.
+    movie("selen/forwa1", 24_300),
+    movie("selen/forwe0", 24_767),
+    movie("selen/forwf0", 12_033),
+    movie("selen/forwf1", 14_033),
+    movie("selen/forwo0", 19_033),
+    movie("selen/forwo1", 19_033),
+    movie("selen/forwp0", 19_033),
+    movie("selen/forwp1", 19_033),
+    movie("selen/forws0", 20_567),
+    movie("selen/forws1", 20_567),
+    movie("selen/forwr0", 26_433),
+    movie("selen/forwr1", 26_433),
+    movie("selen/forwl0", 26_433),
+    movie("selen/forwl1", 26_433),
+    movie("selen/backa1", 24_300),
+    movie("selen/backe1", 24_067),
+    movie("selen/backf0", 11_733),
+    movie("selen/backf1", 14_033),
+    movie("selen/backo0", 19_033),
+    movie("selen/backo1", 18_967),
+    movie("selen/backp0", 19_033),
+    movie("selen/backp1", 18_833),
+    movie("selen/backs0", 20_567),
+    movie("selen/backs1", 20_567),
+    movie("selen/backr0", 26_367),
+    movie("selen/backr1", 26_367),
+    movie("selen/backl0", 26_367),
+    movie("selen/backl1", 26_367),
+    movie("selen/left00", 2600),
+    movie("selen/left01", 2600),
+    movie("selen/left10", 2600),
+    movie("selen/left11", 2600),
+    movie("selen/right00", 2600),
+    movie("selen/right01", 2600),
+    movie("selen/right10", 2600),
+    movie("selen/right11", 2600),
     // The story ([`story`](crate::story)): the brothers' messages by the pages in their
     // books and their endings, Atrus's green book, the imager's recording of him,
     // Channelwood's monitor and hologram, and Atrus in D'ni.
@@ -498,7 +535,10 @@ pub fn wave_millis(bytes: &[u8]) -> Option<u32> {
 }
 
 /// The sound resource `id` of `archive`: its `MSND`, or the `MSND` its `MJMP` names.
-fn sound_resource<R: Read + Seek>(archive: &mut Archive<R>, id: u16) -> Option<(u16, Vec<u8>)> {
+pub(crate) fn sound_resource<R: Read + Seek>(
+    archive: &mut Archive<R>,
+    id: u16,
+) -> Option<(u16, Vec<u8>)> {
     let has =
         |archive: &Archive<R>, tag: Tag, id| archive.resources(tag).iter().any(|r| r.id() == id);
     let id = if has(archive, MSND, id) {

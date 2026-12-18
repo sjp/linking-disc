@@ -1842,11 +1842,26 @@ look shows more than a menu holds. The cockpit takes 290 menus, one per position
 within one titleset. A move the game refuses (a dark button) gives no button, as the
 game's buzz changes nothing. The door's button goes to the door open at the entry or
 the exit and sets var 30 as the script does; elsewhere it only sets var 30, as in the
-game. The movies, the hint sounds and the hint button are left for later (the hint
-button changes nothing, so it has no button until then); until then each move simply
-shows the cockpit at the new position, and the window, the compass and the lights tell
-where the car can go. The position is the age's state, reset when the age is entered,
-which the original also does not save.
+game. The position is the age's state, reset when the age is entered, which the
+original also does not save.
+
+Each move plays its movies in the window as the engine does (`ld-myst/src/maze.rs`,
+from the engine's own code): a turn its own (`left` or `right`, then whether the
+forward light is on before and after); a move forward its passage's way forward
+(`forw`, the passage's letter, then the light at the arrival); from the exit `backe1`;
+and any other move back first turns the car a step at a time, the shorter way round
+(right when both are as short), to face the heading it had on coming in along the
+passage back leads along, then plays that passage's way back (`back`, its letter, the
+light). The engine's table plays 33 of the 36 movies (never `backf1`, `backl1` or
+`backr1`). The movies play over the cockpit's own picture, the window dark and the
+compass blank as the engine leaves them while the car moves; each is one clip on the
+disc, however many moves play it, since every chain of a titleset that plays a clip
+the same way shares its video ([authoring.md](authoring.md)). After a move forward or
+back the engine plays the hint sound of the place arrived at (21 of the 36 places have
+one, the `MSND` resources 1191 to 8191 of eight sounds), and the disc plays it held over
+the cockpit's look there; the hint button (hotspot 8) plays it again over the look
+shown, where the place has one. The buttons of the moves and the hint are copied for
+each position, so a copy's condition names only its position.
 
 Every position the game lets the car reach is reached by the same moves, and no other
 move is added, so the exit is reached from the entry only by the maze's route; and the
@@ -1865,10 +1880,13 @@ positions from the entry, turning stays at a place and goes round its headings, 
 always leads somewhere and forward only where the track goes; the fewest moves from the
 entry to the exit, played from the start, end at the exit, whose door opens onto the
 exit station, which walking alone never reaches; the door opens at the entry and the
-exit only; and the cockpit has a menu for each position, each with a few buttons. Unit
-tests in `maze.rs` check the table: every position reached from the entry, the exit
-only from the last place, turns going round, and each move's cases making the table's
-move once. `ld-vm/tests/real_maze.rs` (ignored) plays the same on Selenitic from the
+exit only; the cockpit has a menu for each position, each with a few buttons; and
+every move plays its movies, 33 clips in all. Unit tests in `maze.rs` check the table:
+every position reached from the entry, the exit only from the last place, turns going
+round, and each move's cases making the table's move once; and the movies: every move
+that leads somewhere plays some, the engine's 33 among them, and a move forward or back
+ends on the arrival's hint sound. `ld-myst/tests/real_one_shots.rs` (ignored) checks
+that the real cockpit plays those 33. `ld-vm/tests/real_maze.rs` (ignored) plays the same on Selenitic from the
 real disc: from the arrival, through the sound lock opened at the engine's notes, to
 the cockpit, whose 290 menus and buttons reach every position, turning, forward and
 back behaving as above; only the door's button leads to the door open at the exit, the
