@@ -221,11 +221,12 @@ fn the_cabin_s_book_needs_the_chamber_lit() {
 #[ignore = "needs the real game data: run `linking-disc extract` first"]
 fn the_compass_rose_has_a_few_looks() {
     let Some(p) = player() else { return };
-    // The chains that play the buttons' clicks are not looks.
+    // The chains that play the buttons' clicks are not looks, nor are the menus that
+    // play the music's cue over a look as play arrives (the rose has no motion).
     let menus = p
         .program
         .menus()
-        .filter(|(_, m)| m.scene == ROSE && !m.plays_clips())
+        .filter(|(_, m)| m.scene == ROSE && m.clips.is_empty())
         .count();
     println!("compass rose: {menus} menus");
     assert!(menus <= 6, "{menus}");
