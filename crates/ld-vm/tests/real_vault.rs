@@ -50,6 +50,11 @@ const WHEELS: SceneId = SceneId(4006);
 const HOUR_WHEEL: u32 = 2;
 const MINUTE_WHEEL: u32 = 1;
 const CLOCK_BUTTON: u32 = 0;
+/// The hands' close-ups a wheel shows, the hour's and the minute's, and the button over
+/// the face that steps the hand there.
+const HOUR_CLOSE_UP: SceneId = SceneId(40030);
+const MINUTE_CLOSE_UP: SceneId = SceneId(40031);
+const FACE_BUTTON: u32 = 10;
 const BRIDGE_TIME: (u16, u16) = (2, 8);
 
 /// The clock tower's switch: the variable, its card across the bridge and its hotspot.
@@ -117,13 +122,24 @@ impl Player {
         assert_eq!(self.value(DOCK_SWITCH), 1 - before);
     }
 
-    /// Steps the wheel of `hotspot` until `number` shows `value`.
+    /// Steps the wheel of `hotspot` until `number` shows `value`: the wheel shows its
+    /// hand's close-up, where the button over the face steps it.
     fn set_wheel(&mut self, hotspot: u32, number: u32, value: u16) {
+        let close_up = if hotspot == HOUR_WHEEL {
+            HOUR_CLOSE_UP
+        } else {
+            MINUTE_CLOSE_UP
+        };
         for _ in 0..12 {
             if self.value(number) == value {
                 return;
             }
-            self.use_hotspot(hotspot);
+            if self.scene() == close_up {
+                self.use_hotspot(FACE_BUTTON);
+            } else {
+                self.walk_to(WHEELS);
+                self.use_hotspot(hotspot);
+            }
         }
         panic!("the wheel never shows {value}");
     }
@@ -133,6 +149,7 @@ impl Player {
         self.walk_to(WHEELS);
         self.set_wheel(HOUR_WHEEL, HOUR, BRIDGE_TIME.0);
         self.set_wheel(MINUTE_WHEEL, MINUTE, BRIDGE_TIME.1);
+        self.walk_to(WHEELS);
         self.use_hotspot(CLOCK_BUTTON);
         assert_eq!(self.value(BRIDGE), 1);
     }
