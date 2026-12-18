@@ -63,11 +63,53 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("channelwood flyby", 21_000),
     movie("selenitic flyby", 19_932),
     movie("stoneship flyby", 21_000),
-    movie("mech age flyby", 19_067),
+    movie("mech age flyby", 19_067), // The movies played once as a hotspot is used ([`ONE_SHOTS`](crate::one_shots)).
+    movie("myst/libup", 13_967),
+    movie("myst/libdown", 15_567),
+    movie("myst/fpin", 5000),
+    movie("myst/fpout", 4800),
+    movie("myst/gears", 2250),
+    movie("myst/vltblnk", 4407),
+    movie("myst/vltwater", 10_200),
+    movie("myst/vltmrkr", 14_067),
+    movie("myst/vltmntn", 28_000),
+    movie("myst/libtwist", 2000),
+    movie("myst/libtwirl", 2000),
+    movie("myst/lstrsdwn", 4400),
+    movie("myst/lstrsup", 4600),
+    movie("channel/bridge", 10_250),
+    movie("channel/pipebrid", 10_167),
+    movie("channel/welev1dn", 7667),
+    movie("channel/welev1up", 7958),
+    movie("channel/welev2dn", 6833),
+    movie("channel/welev2up", 7167),
+    movie("channel/welev3dn", 8292),
+    movie("channel/welev3up", 7917),
+    movie("channel/templalt", 2167),
+    movie("channel/v19ndoor", 2000),
+    movie("stone/key", 750),
+    movie("stone/keydry", 750),
+    movie("stone/keychest", 2500),
+    movie("stone/sirsdsk", 4000),
+    movie("stone/bkroom", 11_333),
+    movie("stone/ligspig", 1600),
+    movie("stone/openloc", 2417),
+    movie("stone/tunadown", 3000),
+    movie("stone/tunaup", 2933),
+    movie("stone/tuncdown", 2500),
+    movie("stone/tuncup", 2933),
+    movie("mech/a_snake", 6667),
+    movie("mech/ewindow", 11_800),
+    movie("mech/hcelev", 3200),
+    movie("mech/hhstairs", 2800),
+    movie("mech/sstairs", 2500),
+    // The fires on Selenitic's two cards (movie hotspots that loop by themselves).
+    movie("selen/calnorth", 3333),
+    movie("selen/calsouth", 3333),
 ];
 
 /// The movie's length in milliseconds, if [`CLIP_MOVIES`] lists it.
-fn millis(movie: &str) -> Option<u32> {
+pub(crate) fn millis(movie: &str) -> Option<u32> {
     CLIP_MOVIES
         .iter()
         .find(|m| m.movie == movie)

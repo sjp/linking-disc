@@ -103,6 +103,9 @@ Observations:
 - *Unclear:* the fly-bys' trigger (above; the disc plays them on linking); whether `calnorth`/`calsouth` (Selenitic)
   and `templalt` (Channelwood) loop or play once (counted as one-shot); `sirsdsk`
   (Stoneship) is a one-shot of unknown purpose. Together under 2 % of the seconds.
+  Since then: `calnorth` and `calsouth` show a fire, and loop on the disc, as their
+  words say; `templalt` (a pinwheel that opens and closes) and `sirsdsk` play once
+  when their hotspot is used ([lowering.md › One-shot clips](lowering.md#one-shot-clips)).
 
 ### Movie positions
 

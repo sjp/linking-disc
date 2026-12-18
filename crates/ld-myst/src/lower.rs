@@ -379,7 +379,7 @@ impl StateReport {
             .unlowered
             .iter()
             .fold(Json::object(), |o, (n, &c)| o.with(n.to_string(), count(c)));
-        Json::object()
+        let json = Json::object()
             .with("variables", count(self.variables))
             .with("guarded_buttons", count(self.guarded_buttons))
             .with("varying_scenes", count(self.varying_scenes))
@@ -406,6 +406,16 @@ impl StateReport {
                 "waiting",
                 Json::Array(self.waiting.iter().map(|s| s.0.into()).collect()),
             )
-            .with("unlowered", unlowered)
+            .with("unlowered", unlowered);
+        // Only a lowering that plays movies lists them.
+        if self.movies.is_empty() {
+            return json;
+        }
+        json.with(
+            "movies",
+            self.movies
+                .iter()
+                .fold(Json::object(), |o, (m, &c)| o.with(m.as_str(), count(c))),
+        )
     }
 }

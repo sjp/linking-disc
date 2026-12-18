@@ -1,0 +1,214 @@
+//! Lowers the whole game from the archives extracted from the real source disc and checks
+//! that every one-shot movie a hotspot plays is played by a button, by the lowering
+//! reports, and that where a button became copies, one for each set of clips, the copies
+//! do what it did and are never shown together. The archives are not in the repository,
+//! so the test is ignored by default; run it with
+//! `cargo test --release -p ld-myst --test real_one_shots -- --ignored --nocapture`
+//! after `linking-disc extract --source <image>` has filled `work/`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::BufReader;
+use std::path::PathBuf;
+
+use ld_cache::fs::sorted_dir_entries;
+use ld_ir::{Button, Condition, Disc, VariableId};
+use ld_mohawk::Archive;
+use ld_myst::{Age, BUTTON_ID_STEP, NavGraph, Stack, lower_game, start_card};
+
+/// The ages in the order the build lowers them, Myst Island first.
+const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
+
+/// The one-shot movies the game plays from a hotspot, by archive: rides, doors,
+/// stairs, bridges and the rest; and the two fires of Selenitic, which loop.
+const PLAYED: [(&str, &[&str]); 5] = [
+    (
+        "myst",
+        &[
+            "myst/fpin",
+            "myst/fpout",
+            "myst/gears",
+            "myst/libdown",
+            "myst/libtwirl",
+            "myst/libtwist",
+            "myst/libup",
+            "myst/lstrsdwn",
+            "myst/lstrsup",
+            "myst/vltblnk",
+            "myst/vltmntn",
+            "myst/vltmrkr",
+            "myst/vltwater",
+        ],
+    ),
+    (
+        "channel",
+        &[
+            "channel/bridge",
+            "channel/pipebrid",
+            "channel/templalt",
+            "channel/v19ndoor",
+            "channel/welev1dn",
+            "channel/welev1up",
+            "channel/welev2dn",
+            "channel/welev2up",
+            "channel/welev3dn",
+            "channel/welev3up",
+        ],
+    ),
+    ("selen", &["selen/calnorth", "selen/calsouth"]),
+    (
+        "stone",
+        &[
+            "stone/bkroom",
+            "stone/key",
+            "stone/keychest",
+            "stone/keydry",
+            "stone/ligspig",
+            "stone/openloc",
+            "stone/sirsdsk",
+            "stone/tunadown",
+            "stone/tunaup",
+            "stone/tuncdown",
+            "stone/tuncup",
+        ],
+    ),
+    (
+        "mechan",
+        &[
+            "mech/a_snake",
+            "mech/ewindow",
+            "mech/hcelev",
+            "mech/hhstairs",
+            "mech/sstairs",
+        ],
+    ),
+];
+
+/// An archive from the first extract stage output under `work/` that has it.
+fn archive(name: &str) -> Option<PathBuf> {
+    let extract = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../work/extract");
+    sorted_dir_entries(&extract)
+        .ok()?
+        .iter()
+        .map(|k| k.path().join(format!("files/{name}.dat")))
+        .find(|p| p.is_file())
+}
+
+/// Whether `condition` holds, if the values `value` knows settle it.
+fn holds(condition: &Condition, value: &BTreeMap<VariableId, u16>) -> bool {
+    condition.holds(&|id| value.get(&id).copied().unwrap_or(0))
+}
+
+/// Checks that the buttons of one hotspot that do the same are never shown together:
+/// over every combination of the values their conditions read, at most one is.
+fn never_together(disc: &Disc, scene: ld_ir::SceneId, copies: &[&Button]) {
+    let mut read = BTreeSet::new();
+    for b in copies {
+        if let Some(c) = &b.when {
+            c.variables(&mut read);
+        }
+    }
+    let dims: Vec<(VariableId, u16)> = read
+        .iter()
+        .map(|&id| (id, disc.variable(id).unwrap().values))
+        .collect();
+    let total: usize = dims.iter().map(|&(_, v)| usize::from(v)).product();
+    assert!(total <= 1 << 20, "{scene}: {total} combinations");
+    let mut row = vec![0u16; dims.len()];
+    for _ in 0..total {
+        let value: BTreeMap<VariableId, u16> = dims
+            .iter()
+            .zip(&row)
+            .map(|(&(id, _), &v)| (id, v))
+            .collect();
+        let shown = copies
+            .iter()
+            .filter(|b| b.when.as_ref().is_none_or(|c| holds(c, &value)))
+            .count();
+        assert!(
+            shown <= 1,
+            "{scene}: {shown} copies of {} shown",
+            copies[0].id
+        );
+        for k in (0..row.len()).rev() {
+            row[k] += 1;
+            if row[k] < dims[k].1 {
+                break;
+            }
+            row[k] = 0;
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn every_one_shot_movie_is_played_by_its_hotspot() {
+    let mut paths = Vec::new();
+    for name in AGES {
+        let Some(path) = archive(name) else {
+            eprintln!("skipped: no extracted {name}.dat under work/extract");
+            return;
+        };
+        paths.push(path);
+    }
+    let mut archives: Vec<_> = paths
+        .iter()
+        .map(|p| Archive::open(BufReader::new(File::open(p).unwrap())).unwrap())
+        .collect();
+    let stacks: Vec<Stack> = AGES
+        .iter()
+        .zip(&mut archives)
+        .map(|(name, a)| Stack::read(name, a).unwrap())
+        .collect();
+    let graphs: Vec<NavGraph> = stacks
+        .iter()
+        .map(|s| NavGraph::build(s, start_card(&s.name).unwrap()).unwrap())
+        .collect();
+    let mut ages: Vec<_> = stacks
+        .iter()
+        .zip(&graphs)
+        .zip(&mut archives)
+        .map(|((stack, graph), archive)| Age {
+            stack,
+            graph,
+            archive,
+        })
+        .collect();
+    let game = lower_game(&mut ages).unwrap();
+    assert_eq!(game.disc.validate(), Ok(()));
+
+    // Every one-shot movie is played, by the reports.
+    let mut one_shots = 0;
+    for lowering in &game.ages {
+        let report = &lowering.report;
+        let movies = &report.state.as_ref().unwrap().movies;
+        println!("{}: {movies:?}", report.stack);
+        let expected = PLAYED
+            .iter()
+            .find(|(stack, _)| *stack == report.stack)
+            .map_or(&[][..], |(_, m)| m);
+        for movie in expected {
+            assert!(movies.contains_key(*movie), "{movie} is not played");
+            one_shots += 1;
+        }
+    }
+    assert_eq!(one_shots, 41);
+
+    // The copies of a button do what it did, and are never shown together.
+    for scene in &game.disc.scenes {
+        let mut by_what: BTreeMap<_, Vec<&Button>> = BTreeMap::new();
+        for b in &scene.buttons {
+            let what = (
+                b.id.0 % BUTTON_ID_STEP,
+                (b.rect.left, b.rect.top, b.rect.right, b.rect.bottom),
+                format!("{:?} {:?}", b.action.effects, b.action.go_to),
+            );
+            by_what.entry(what).or_default().push(b);
+        }
+        for copies in by_what.values() {
+            if copies.len() > 1 && copies.iter().any(|b| !b.action.clips.is_empty()) {
+                never_together(&game.disc, scene.id, copies);
+            }
+        }
+    }
+}

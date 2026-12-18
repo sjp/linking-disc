@@ -670,8 +670,11 @@ the place, by the hash of a text of the three (`Lowering::clips`). The table lis
 synthetic test disc's two movies, under `qtw/synth/`, which no edition has, and of the
 game's movie hotspots the linking books' panels (Myst Island's three library books and
 each age's book back to Myst Island), which loop while the book is open, so each book's
-card shows its panel moving. The game's other movies are added kind by kind as their
-rules are written.
+card shows its panel moving, and the fires on Selenitic's cards 1088 and 1089
+([media.md](media.md) counted them as one-shot; their words and pictures say they
+loop). The movies played once as a hotspot is used are given to its buttons ([One-shot
+clips](#one-shot-clips)); the game's other movies are added kind by kind as their rules
+are written.
 
 The whole game (`lower_game_with_movies`) adds the movies and sounds of linking, and the
 opening, which no hotspot plays:
@@ -698,6 +701,55 @@ How each is made is a `ClipSource`: a movie or none (a picture held for as long 
 sound plays), over a still of the lowering, an image of an archive or black, at a place
 or in the middle, with the movie's own sound or a sound resource. A clip made as the
 first clips were (a movie over a still at a place) keeps its name.
+
+### One-shot clips
+
+The movies the game plays once as a hotspot is used, ending on the look it leaves (the
+rides, doors, stairs and bridges, the fireplace and the bookcase, the clock's gears, the
+imager's pictures, the chest and its key, the snake box), are played by the buttons of
+those hotspots (`Action::clips`): the lowering with state gives them their clips once
+every scene and button is made (`ld_myst`'s `ONE_SHOTS` table, in `one_shots.rs`). For
+each hotspot, the table gives the clips its buttons play, chosen by catalogue numbers the
+card reads before the press (the imager's recording, the side a bridge or a door is on)
+and, for a hotspot whose buttons go to different cards, by the card a button goes to;
+and what each movie plays over:
+
+- **the look of the button's card** in the state the press leaves (a door opening shows
+  the card around it as it is once open), or of the card the button goes to (the library's
+  stairs moving after the bookcase has turned);
+- **a picture the game's script draws first**, whole (the library elevator's ride, the
+  fireplace turning back, Mechanical's elevator), an image of the archive.
+
+Where a button is shown in states in which its clips, or the looks they end on, differ,
+the button becomes one copy per set of clips, each shown in its own states (the copies'
+conditions are factored as the buttons' own are, over every combination of the values
+that choose the clips and the looks; states the button is never shown in go with the
+largest copy). A hotspot that changes nothing (the snake box, Sirrus's desk, the temple's
+pinwheel, the chest's key while the chest is not afloat) has no button of its own; it
+gets one on its rectangle where none of its buttons is shown, which plays the clips and
+shows the card again (`ButtonHint::Use`). No state changes: the copies do what the button
+did.
+
+Some movies hold two moves, and the game plays one part of them: the bridge by the pump
+and the pipe bridge in Channelwood (raised or drawn in, then back), the Myst book in
+Stoneship's cabin (risen from the table, then sunk), Mechanical's fortress staircase, its
+elevator's window (the shaft passing by from the top to the bottom and back, in four
+parts) and the elevator seen from outside (down, then up). Where the script gives the
+times (Stoneship's book, Mechanical's window and elevator, in the game's 600ths of a
+second) the table has them in milliseconds; elsewhere the engine holds them and the table
+has the picture where the movie turns back, found by comparing each picture with the
+first. Channelwood's stair door and Stoneship's chest valve play their movie forwards to
+open and backwards to shut. A part is a clip of its own (`ClipSpan`), without the movie's
+sound; the movies played in parts have none.
+
+Not played: the library elevator's `libelev`, which no script or handler we know of
+plays, and the clock tower's gears (`cl1wg1` to `cl1wg3`, `cl1wggat`, `cl1wlfch`), whose
+movies play together, two gears and the weight at once, which one clip of one movie
+cannot show.
+
+The lowering report lists, for every movie the scenes play, the number of places that
+play it (`StateReport::movies`: a scene that plays it on arrival or as a look's motion,
+or a button).
 
 ## State variants
 

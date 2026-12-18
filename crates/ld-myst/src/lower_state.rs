@@ -326,6 +326,42 @@ pub struct StateReport {
     /// The computed variables read at their initial value, as the lowering cannot yet
     /// express them, with the number of places that read each.
     pub unlowered: BTreeMap<u16, usize>,
+    /// The movies the scenes play as clips, by name, each with the number of places
+    /// that play it: a scene that plays it on arrival or as a look's motion, or a
+    /// button.
+    pub movies: BTreeMap<String, usize>,
+}
+
+/// The movies `disc`'s scenes play, by name, each with the number of places that play
+/// it, from how each clip is made (`clips`).
+fn movies_played(
+    disc: &Disc,
+    clips: &BTreeMap<ContentHash, crate::ClipSource>,
+) -> BTreeMap<String, usize> {
+    let mut movies = BTreeMap::new();
+    for scene in &disc.scenes {
+        let arrival = scene.clips.iter().chain(&scene.motion);
+        let looks = scene.variants.iter().filter_map(|v| v.motion.as_ref());
+        let mut places: Vec<BTreeSet<&str>> = vec![
+            arrival
+                .chain(looks)
+                .filter_map(|c| clips.get(&c.media.hash)?.movie.as_deref())
+                .collect(),
+        ];
+        for b in &scene.buttons {
+            places.push(
+                b.action
+                    .clips
+                    .iter()
+                    .filter_map(|c| clips.get(&c.media.hash)?.movie.as_deref())
+                    .collect(),
+            );
+        }
+        for movie in places.into_iter().flatten() {
+            *movies.entry(movie.to_owned()).or_default() += 1;
+        }
+    }
+    movies
 }
 
 /// An image resource read for a still.
@@ -2565,6 +2601,9 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     };
     disc.sort_by_id();
     report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;
+    let mut clips = crate::clips::lower_clips(stack, &mut disc);
+    clips.extend(crate::one_shots::lower_one_shots(stack, &mut lowerer.model, &mut disc).sources);
+    report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();
     report_state.composited = stills.values().filter(|s| s.is_composited()).count();
@@ -2574,7 +2613,13 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         start: graph.start,
         scenes: disc.scenes.len(),
         buttons: disc.scenes.iter().map(|s| s.buttons.len()).sum(),
-        max_buttons,
+        max_buttons: max_buttons.max(
+            disc.scenes
+                .iter()
+                .map(|s| s.buttons.len())
+                .max()
+                .unwrap_or(0),
+        ),
         dropped,
         dead_ends,
         state: Some(report_state),
@@ -2582,7 +2627,6 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let ids: BTreeSet<SceneId> = disc.scenes.iter().map(|s| s.id).collect();
     disc.checkpoints = checkpoints(&[(stack.name.as_str(), ids)], &disc.variables);
     disc.pages = pages(&disc.scenes, &disc.variables);
-    let clips = crate::clips::lower_clips(stack, &mut disc);
     Ok(Lowering {
         disc,
         stills,

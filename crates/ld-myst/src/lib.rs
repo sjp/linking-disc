@@ -46,6 +46,7 @@ mod maze;
 mod movies;
 mod nav;
 mod observatory;
+mod one_shots;
 mod output;
 mod pages;
 mod power;
