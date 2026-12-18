@@ -138,7 +138,7 @@ pub enum Problem {
         target: SceneId,
     },
 
-    /// A button's action has no effects and no target, so it does nothing.
+    /// A button's action has no effects, no clips and no target, so it does nothing.
     #[error("{scene}: {button} does nothing")]
     IdleButton {
         /// The scene.
@@ -497,7 +497,10 @@ impl Disc {
                         target,
                     });
                 }
-                if button.action.effects.is_empty() && button.action.go_to.is_none() {
+                if button.action.effects.is_empty()
+                    && button.action.go_to.is_none()
+                    && button.action.clips.is_empty()
+                {
                     problems.push(Problem::IdleButton {
                         scene: scene.id,
                         button: button.id,

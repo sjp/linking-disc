@@ -323,7 +323,8 @@ impl Button {
 }
 
 /// What a button does when activated: its effects, in order, then its clips, then a move
-/// to its target if it has one. A valid action has effects or a move.
+/// to its target if it has one. A valid action has effects, clips or a move: one with
+/// clips alone plays them and shows its scene again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {

@@ -213,3 +213,44 @@ fn a_button_plays_its_clips_before_its_move() {
         assert!(stills.menus().all(|(_, m)| m.clips.is_empty()));
     }
 }
+
+#[test]
+fn a_button_that_only_plays_clips_shows_its_scene_again() {
+    let mut disc = disc(3000);
+    // Scene 1 gains a button that plays a clip and goes nowhere.
+    let mut button = disc.scenes[0].buttons[0].clone();
+    button.id = ButtonId(1);
+    button.rect.left = 300;
+    button.rect.right = 400;
+    button.action = Action {
+        effects: Vec::new(),
+        go_to: None,
+        clips: vec![Clip {
+            media: media(60, MediaKind::Clip),
+            millis: 2000,
+        }],
+    };
+    disc.scenes[0].buttons.push(button);
+    disc.validate().unwrap();
+    let program = compile(
+        &disc,
+        &AdjacencyOverrides::default(),
+        VideoStandard::Pal,
+        &Limits::NATIVE,
+    )
+    .unwrap();
+    let vm = Vm::new(&program);
+    let start = vm.start().unwrap();
+    let on_it = vm.press(start, Key::Right).unwrap();
+    assert_eq!(program.menu(on_it.menu).unwrap().scene, SceneId(1));
+    let playing = vm.press(on_it, Key::Enter).unwrap();
+    let chain = program.menu(playing.menu).unwrap();
+    assert!(chain.plays_clips());
+    assert_eq!(chain.clips, disc.scenes[0].buttons[1].action.clips);
+    // When it ends, the scene's look is shown again.
+    let back = vm.press(playing, Key::Wait).unwrap();
+    assert_eq!(back.menu, start.menu);
+
+    let report = check(&program, &Options::default());
+    assert!(report.passed(), "{:?}", report.findings);
+}

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use ld_ir::{
-    Action, AtEnd, Button, ButtonHint, ButtonId, Comparison, Condition, ContentHash, Disc, Effect,
-    Invalid, Life, MAX_STATES_CHECKED, MediaKind, MediaRef, Place, Problem, Scene, SceneId,
+    Action, AtEnd, Button, ButtonHint, ButtonId, Clip, Comparison, Condition, ContentHash, Disc,
+    Effect, Invalid, Life, MAX_STATES_CHECKED, MediaKind, MediaRef, Place, Problem, Scene, SceneId,
     SourceRect, SourceSize, Values, Variable, VariableId, Variant,
 };
 
@@ -306,6 +306,15 @@ fn idle_button() {
             button: BUTTON,
         }]
     );
+    // A button that only plays clips does something.
+    disc.scenes[1].buttons[1].action.clips = vec![Clip {
+        media: MediaRef {
+            hash: ContentHash([9; 32]),
+            kind: MediaKind::Clip,
+        },
+        millis: 1000,
+    }];
+    assert_eq!(disc.validate(), Ok(()));
 }
 
 #[test]
