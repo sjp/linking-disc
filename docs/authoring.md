@@ -233,7 +233,10 @@ go one after another in menu order into `VTS_nn_0.VOB` (menu `m` is VOB `m`, cel
 and its title, the still of its first menu without an overlay, into `VTS_nn_1.VOB`. The
 VOBs are written with empty NAV packs, one in memory at a time; then the program is laid
 out with their addresses (`native_layout`), the IFOs are written, and each NAV pack is
-written in place.
+written in place. A chain of clips has a VOB for each clip, but chains of a titleset that
+play the same clip with the same buttons, each of which only skips to the chain's end
+(`ld_compile::clip_vob`), share one: it is written once, for the first, and the others'
+cells play it.
 
 **Checks.** `ld-dvd/tests/vob.rs` demuxes the VOBs with a reader of its own: whole
 packs, rising SCRs that all come before the PTS, the streams' bytes unchanged, and every

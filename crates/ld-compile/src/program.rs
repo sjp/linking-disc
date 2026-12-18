@@ -21,7 +21,7 @@ use crate::enter_code::{
     Loader, MAX_SYMBOLS, keypad_commands, keypad_overrides, keypad_scenes, loader_scene,
     rejected_scene,
 };
-use crate::limits::{Authoring, Limits, instructions, menu_bytes, menu_commands};
+use crate::limits::{Authoring, Limits, instructions, menu_commands, scene_bytes};
 use crate::registers::{GPRMS, ProgramRegister, Set, SetOp, allocate};
 use crate::remote::{NEW_GAME, Resumable, ScreenStill, dispatchers, screens};
 use crate::savecode::SaveCodes;
@@ -667,10 +667,7 @@ pub fn compile_keeping(
     let mut reserve = 0;
     let (titlesets, entries, opening) = loop {
         let weights: Vec<usize> = scenes.iter().map(|s| s.menus.len()).collect();
-        let bytes: Vec<u64> = scenes
-            .iter()
-            .map(|s| s.menus.iter().map(menu_bytes).sum())
-            .collect();
+        let bytes: Vec<u64> = scenes.iter().map(|s| scene_bytes(&s.menus)).collect();
         let room = limits.menus_per_titleset.saturating_sub(reserve);
         if let Some(s) = scenes.iter().find(|s| s.menus.len() > room) {
             return Err(CompileError::SceneTooLarge {

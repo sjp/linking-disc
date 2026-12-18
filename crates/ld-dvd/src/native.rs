@@ -88,6 +88,10 @@ pub struct NativeVobs {
     pub cells: BTreeMap<MenuRef, Vec<NativeVob>>,
     /// The VOB of each titleset's title, by titleset (counted from 1).
     pub titles: BTreeMap<u32, NativeVob>,
+    /// The clips that play another's VOB, an earlier menu's of the same titleset, by
+    /// menu and clip (counted from 0): that menu and clip. Their entries in `menus` and
+    /// `cells` are that VOB.
+    pub shared: BTreeMap<(MenuRef, usize), (MenuRef, usize)>,
 }
 
 /// A compiled disc laid out for the native writer.
@@ -173,6 +177,8 @@ pub fn native_layout(
         let mut sectors = 0;
         let mut vobus = Vec::new();
         let mut vob_id = 0u16;
+        // The VOB ID and first sector of each VOB laid out, by its menu and clip.
+        let mut placed: BTreeMap<(MenuRef, usize), (u16, u32)> = BTreeMap::new();
         for (menu, m) in titleset.menus.iter().zip(1u32..) {
             let at = MenuRef {
                 titleset: t,
@@ -192,17 +198,29 @@ pub fn native_layout(
             }
             buttons.insert(at, laid.buttons);
             let mut cells = Vec::new();
-            for vob in std::iter::once(first).chain(more) {
+            for (n, vob) in std::iter::once(first).chain(more).enumerate() {
                 check_vob(vob, || at.to_string())?;
-                vob_id += 1;
-                let mut cell = cell(vob, vob_id, sectors);
+                let mut cell = match vobs.shared.get(&(at, n)) {
+                    Some(&(earlier, k)) => {
+                        let &(id, start) = placed
+                            .get(&(earlier, k))
+                            .ok_or(NativeError::MissingMenuVob(earlier))?;
+                        cell(vob, id, start)
+                    }
+                    None => {
+                        vob_id += 1;
+                        placed.insert((at, n), (vob_id, sectors));
+                        let cell = cell(vob, vob_id, sectors);
+                        vobus.extend(vob.vobus.iter().map(|v| sectors + v));
+                        sectors += vob.sectors;
+                        cell
+                    }
+                };
                 // Clips play on, to the next cell or the post commands.
                 if !menu.clips.is_empty() {
                     cell.still_time = 0;
                 }
                 cells.push(cell);
-                vobus.extend(vob.vobus.iter().map(|v| sectors + v));
-                sectors += vob.sectors;
             }
             pgcs.push(Pgc {
                 entry: None,

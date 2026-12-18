@@ -106,6 +106,63 @@ pub fn menu_bytes(menu: &Menu) -> u64 {
     }
 }
 
+/// A VOB of a clip of a chain of clips, as far as anything but the chain's own
+/// commands goes: the clip, and the chain's buttons, each of which runs just the chain's
+/// post commands (the button that skips the clips), so that the native writer makes
+/// it link to them whatever they are ([`native_menu`]). Chains of a titleset whose
+/// clips have the same `ClipVob` share one VOB for it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClipVob {
+    /// The clip.
+    pub clip: ld_ir::Clip,
+    /// The button selected at first.
+    pub default_button: u32,
+    /// Each button's number, its rectangle's left, top, right and bottom, and the
+    /// buttons the up, down, left and right keys select.
+    pub buttons: Vec<[u32; 9]>,
+}
+
+/// The VOB of clip `n` of `menu`, if the menu is a chain of clips whose VOBs other
+/// chains may share: every button of it runs just its post commands.
+pub fn clip_vob(menu: &Menu, n: usize) -> Option<ClipVob> {
+    let clip = *menu.clips.get(n)?;
+    let shared = menu.plays_clips() && menu.buttons.iter().all(|b| b.commands() == menu.post);
+    shared.then(|| ClipVob {
+        clip,
+        default_button: menu.default_button,
+        buttons: menu
+            .buttons
+            .iter()
+            .map(|b| {
+                let r = b.rect;
+                [
+                    b.number, r.left, r.top, r.right, r.bottom, b.up, b.down, b.left, b.right,
+                ]
+            })
+            .collect(),
+    })
+}
+
+/// The most bytes the VOBs of `menus`, one scene's, can take in their titleset's menu
+/// VOBs: each menu's ([`menu_bytes`]), but a clip that chains share
+/// ([`clip_vob`]) only once.
+pub fn scene_bytes(menus: &[Menu]) -> u64 {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut bytes = 0;
+    for menu in menus {
+        if !menu.plays_clips() {
+            bytes += menu_bytes(menu);
+            continue;
+        }
+        for (n, clip) in menu.clips.iter().enumerate() {
+            if clip_vob(menu, n).is_none_or(|vob| seen.insert(vob)) {
+                bytes += clip_bytes(clip);
+            }
+        }
+    }
+    bytes
+}
+
 impl Default for Limits {
     fn default() -> Self {
         Limits::DVDAUTHOR
@@ -210,5 +267,87 @@ pub(crate) fn menu_commands(menu: &Menu, at: MenuRef, authoring: Authoring) -> u
             usize::from(!menu.buttons.is_empty()) + count(&pre) + count(&menu.post).max(1)
         }
         Authoring::Native => native_menu(menu, &mut |to| jump(to, here)).len(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::{MenuButton, MenuRef};
+    use ld_ir::{ButtonId, Clip, ContentHash, MediaKind, MediaRef, SceneId};
+    use ld_media::OutputRect;
+
+    fn clip(n: u8, millis: u32) -> Clip {
+        Clip {
+            media: MediaRef {
+                hash: ContentHash([n; 32]),
+                kind: MediaKind::Clip,
+            },
+            millis,
+        }
+    }
+
+    fn jump(menu: u32) -> Command {
+        Command::JumpMenu(MenuRef { titleset: 1, menu })
+    }
+
+    /// A chain that plays `clips` and then jumps to `to`, with a button that skips
+    /// them, which runs `skip`.
+    fn chain(clips: Vec<Clip>, to: u32, skip: Command) -> Menu {
+        Menu {
+            scene: SceneId(1),
+            still: None,
+            default_button: 1,
+            buttons: vec![MenuButton {
+                number: 1,
+                source: ButtonId(u32::MAX),
+                rect: OutputRect {
+                    left: 8,
+                    top: 8,
+                    right: 700,
+                    bottom: 560,
+                },
+                up: 1,
+                down: 1,
+                left: 1,
+                right: 1,
+                before: Vec::new(),
+                command: skip,
+            }],
+            pre: Vec::new(),
+            post: vec![jump(to)],
+            clips,
+        }
+    }
+
+    #[test]
+    fn chains_that_skip_to_their_ends_share_their_clips_vobs() {
+        let (long, other) = (clip(1, 20_000), clip(2, 3000));
+        let a = chain(vec![long, other], 2, jump(2));
+        let b = chain(vec![long], 3, jump(3));
+        assert_eq!(clip_vob(&a, 0), clip_vob(&b, 0));
+        assert!(clip_vob(&a, 0).is_some());
+        assert_ne!(clip_vob(&a, 1), clip_vob(&a, 0));
+        assert_eq!(clip_vob(&a, 2), None);
+        // Each clip counts once.
+        assert_eq!(
+            scene_bytes(&[a.clone(), b.clone()]),
+            clip_bytes(&long) + clip_bytes(&other)
+        );
+        // A button that does anything but what the chain's end does keeps the VOB the
+        // chain's own.
+        let own = chain(vec![long], 3, jump(4));
+        assert_eq!(clip_vob(&own, 0), None);
+        assert_eq!(
+            scene_bytes(&[a, own]),
+            2 * clip_bytes(&long) + clip_bytes(&other)
+        );
+        // A look's motion is the look's own.
+        let mut motion = chain(vec![long], 3, jump(3));
+        motion.still = Some(MediaRef {
+            hash: ContentHash([3; 32]),
+            kind: MediaKind::Still,
+        });
+        assert_eq!(clip_vob(&motion, 0), None);
     }
 }

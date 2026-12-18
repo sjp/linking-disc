@@ -40,8 +40,8 @@ pub use adjacency::{
     layout_disc, layout_with,
 };
 pub use limits::{
-    Authoring, CLIP_BYTES_PER_MILLI, Limits, MENU_VOB_BYTES, SKIP_AFTER_MILLIS, SPILL,
-    STILL_MENU_BYTES, clip_bytes, dvdauthor_pre, menu_bytes,
+    Authoring, CLIP_BYTES_PER_MILLI, ClipVob, Limits, MENU_VOB_BYTES, SKIP_AFTER_MILLIS, SPILL,
+    STILL_MENU_BYTES, clip_bytes, clip_vob, dvdauthor_pre, menu_bytes, scene_bytes,
 };
 pub use nav::NavCommand;
 pub use program::{

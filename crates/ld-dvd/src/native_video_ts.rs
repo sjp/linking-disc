@@ -12,7 +12,8 @@
 //! still with its highlight overlay ([`menu_overlay`]), each title the still of its
 //! titleset's first menu without one, and every such VOB has the same AC-3 frame of
 //! silence. A menu that plays clips has a VOB for each, one after another, muxed as
-//! motion VOBs with the clip's sound and the menu's buttons, if it has any.
+//! motion VOBs with the clip's sound and the menu's buttons, if it has any; chains of a
+//! titleset that would have the same VOB for a clip share the first's.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -98,14 +99,26 @@ pub fn write_native(
     let mut vobs = NativeVobs::default();
     let mut pending = Vec::new();
     // Each titleset's VOBs, in order, are its VOBs 1, 2 and so on: one for each menu
-    // with a still, and one for each clip of a menu that plays clips.
+    // with a still, and one for each clip of a menu that plays clips, but a clip whose
+    // VOB an earlier chain of the titleset has already (`ld_compile::clip_vob`) plays
+    // that one.
     let mut vob_ids = std::collections::BTreeMap::new();
     for (titleset, t) in program.titlesets.iter().zip(1u32..) {
         let mut list = Vec::new();
+        let mut first_of = std::collections::BTreeMap::new();
         for (menu, m) in (1u32..).zip(&titleset.menus) {
             let at = MenuRef { titleset: t, menu };
             if !m.clips.is_empty() {
-                list.extend((0..m.clips.len()).map(|n| VobAt::Clip(at, n)));
+                for n in 0..m.clips.len() {
+                    if let Some(vob) = ld_compile::clip_vob(m, n) {
+                        if let Some(&earlier) = first_of.get(&vob) {
+                            vobs.shared.insert((at, n), earlier);
+                            continue;
+                        }
+                        first_of.insert(vob, (at, n));
+                    }
+                    list.push(VobAt::Clip(at, n));
+                }
             } else if m.still.is_some() {
                 list.push(VobAt::Menu(at));
             }
@@ -115,13 +128,28 @@ pub fn write_native(
         }
         let path = dir.join(format!("VTS_{t:02}_0.VOB"));
         let written = write_vobs(&path, &list, &mut mux, &mut pending)?;
+        let mut by_clip = std::collections::BTreeMap::new();
         for (at, vob) in list.into_iter().zip(written) {
             match at {
-                VobAt::Menu(m) | VobAt::Clip(m, 0) => {
+                VobAt::Menu(m) => {
                     vobs.menus.insert(m, vob);
                 }
-                VobAt::Clip(m, _) => vobs.cells.entry(m).or_default().push(vob),
+                VobAt::Clip(m, n) => {
+                    by_clip.insert((m, n), vob);
+                }
                 VobAt::Title(_) => unreachable!("menus only"),
+            }
+        }
+        for (menu, m) in (1u32..).zip(&titleset.menus) {
+            let at = MenuRef { titleset: t, menu };
+            for n in 0..m.clips.len() {
+                let from = vobs.shared.get(&(at, n)).copied().unwrap_or((at, n));
+                let vob = by_clip[&from].clone();
+                if n == 0 {
+                    vobs.menus.insert(at, vob);
+                } else {
+                    vobs.cells.entry(at).or_default().push(vob);
+                }
             }
         }
         let path = dir.join(format!("VTS_{t:02}_1.VOB"));

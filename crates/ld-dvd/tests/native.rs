@@ -39,6 +39,7 @@ fn vobs(program: &CompiledDisc) -> NativeVobs {
             .map(|t| (t, vob(5, 0)))
             .collect(),
         cells: Default::default(),
+        shared: Default::default(),
     }
 }
 
@@ -296,6 +297,53 @@ fn a_ring_of_150_menus_in_one_titleset_lays_out_and_reads_back() {
             *layout
         );
     }
+}
+
+#[test]
+fn chains_that_share_a_clip_s_vob_play_the_same_cell() {
+    let mut program = ring_program(6, 200, VideoStandard::Pal);
+    let clip = ld_ir::Clip {
+        media: ld_ir::MediaRef {
+            hash: ld_ir::ContentHash([1; 32]),
+            kind: ld_ir::MediaKind::Clip,
+        },
+        millis: 2000,
+    };
+    // Menus 2 and 3 play the same clip, then go on to menus 1 and 4.
+    for (menu, to) in [(1, 1), (2, 4)] {
+        let m = &mut program.titlesets[0].menus[menu];
+        m.still = None;
+        m.buttons.clear();
+        m.default_button = 0;
+        m.clips = vec![clip];
+        m.post = vec![Command::JumpMenu(MenuRef {
+            titleset: 1,
+            menu: to,
+        })];
+    }
+    let at = |menu| MenuRef { titleset: 1, menu };
+    let mut vobs = vobs(&program);
+    let first = vobs.menus[&at(2)].clone();
+    vobs.menus.insert(at(3), first);
+    vobs.shared.insert((at(3), 0), (at(2), 0));
+    let native = native_layout(&program, &vobs).unwrap();
+    let menus = &native.layout.titlesets[0].menus;
+    let (two, three, four) = (
+        menus.pgcs[1].cells[0],
+        menus.pgcs[2].cells[0],
+        menus.pgcs[3].cells[0],
+    );
+    assert_eq!(three, two);
+    assert_eq!((two.vob_id, two.first_sector, two.still_time), (2, 11, 0));
+    // The menus after it follow on as if it were not there twice.
+    assert_eq!((four.vob_id, four.first_sector), (3, 11 + 12));
+    let sectors: u32 = [1, 2, 4, 5, 6].iter().map(|m| 10 + m).sum();
+    assert_eq!(menus.vob_sectors, sectors);
+    let files = write(&native.layout).unwrap();
+    assert_eq!(
+        read(&files.video_manager, &files.titlesets).unwrap(),
+        native.layout
+    );
 }
 
 #[test]

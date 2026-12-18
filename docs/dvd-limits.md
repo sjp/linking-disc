@@ -31,7 +31,8 @@ The menu VOBs' bytes are known only once the media are encoded, after the progra
 compiled, so the compiler counts what each menu can take at most: a still menu 256 KiB
 (its I-frame fits the 224 KiB video buffer, with its NAV pack, subpicture and sound), a
 clip its length and one second more at the program stream's 10.08 Mbit/s, which no VOB
-exceeds, and a chain of commands nothing. Titlesets are filled as before, a scene moving
+exceeds (once for each clip whose VOB the scene's chains share, `scene_bytes`), and a
+chain of commands nothing. Titlesets are filled as before, a scene moving
 on to the next titleset also when its bytes would not fit; a scene whose menus alone
 could take more than 1 GiB is `CompileError::ClipsTooLarge`, as a scene's menus stay in
 one titleset. 1,024 still menus come to 256 MiB, so the bound changes nothing on a disc
