@@ -23,7 +23,7 @@ use ld_dvd::ifo::{
 use ld_dvd::{MotionStreams, MuxError, MuxedVob};
 use ld_ir::{ButtonHint, VideoStandard};
 use ld_media::{
-    Backdrop, Clip, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, encode_clip,
+    Backdrop, Clip, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, Span, encode_clip,
     encode_sound,
 };
 use ld_testkit::ScratchDir;
@@ -275,6 +275,7 @@ fn media(name: &str) -> Option<Media> {
                 backdrop: Backdrop::FullScreen,
                 standard,
                 quantiser: MOVIE_QUANTISER,
+                span: Span::WHOLE,
             };
             fs::read(encode_clip(&cache, &ffmpeg, &ffprobe, &clip).unwrap().path).unwrap()
         });
