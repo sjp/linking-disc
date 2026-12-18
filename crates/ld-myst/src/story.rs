@@ -225,6 +225,7 @@ pub(crate) fn lower_look_motions(
                     sound: None,
                     span: entry.span,
                     layers: Vec::new(),
+                    mixed: Vec::new(),
                 };
                 let clip = source.clip(length);
                 sources.insert(clip.media.hash, source);

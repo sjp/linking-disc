@@ -33,13 +33,13 @@ use ld_dvd::{Backend, ClipMedia, DiscMedia, DvdauthorBackend, DvdauthorTools, Na
 use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{
     Backdrop, Held, Layer, LayerPart, LayeredClip, Line, MOVIE_QUANTISER, MovieLayer, Screen,
-    Sound, composite, draw_lines, encode_clip, encode_held, encode_layered, encode_sound,
-    encode_still,
+    Sound, composite, draw_lines, encode_clip, encode_held, encode_layered, encode_mixed,
+    encode_sound, encode_still,
 };
 use ld_mohawk::{Archive, Tag, decode_image};
 use ld_myst::{
-    Age, CARD_SIZE, ClipBackdrop, ClipPlace, ClipSpan, Game, ImageRef, NavGraph, Stack, Still,
-    end_screens, lower_game_with_movies, lower_stack_with_state, start_card,
+    Age, CARD_SIZE, ClipBackdrop, ClipPlace, ClipSound, ClipSpan, Game, ImageRef, NavGraph, Stack,
+    Still, end_screens, lower_game_with_movies, lower_stack_with_state, start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
@@ -878,46 +878,55 @@ fn make_clips(
                 ClipBackdrop::Black => RgbImage::new(CARD_SIZE.0, CARD_SIZE.1),
             };
             // The sound: the resource the clip names, or the movie's own, or the part of it
-            // that the clip plays, if it plays forwards.
-            let sound = match (&source.sound, &source.movie) {
-                (Some(sound), _) => {
-                    let mut archive = extract::open_archive(extracted, &sound.stack)?;
-                    let bytes = archive.read(Tag(*b"MSND"), sound.id).with_context(|| {
-                        format!("cannot read {} MSND {}", sound.stack, sound.id)
-                    })?;
-                    Some(
-                        encode_sound(cache, &ffmpeg, Sound::Wave(&bytes)).with_context(|| {
-                            format!("cannot encode {} MSND {}", sound.stack, sound.id)
-                        })?,
-                    )
-                }
-                (None, Some(movie)) if !source.span.backwards => {
-                    let path = files.join("qtw").join(format!("{movie}.mov"));
-                    let info = ld_media::probe(&ffprobe, &path)?;
+            // that the clip plays, if it plays forwards; with the sounds mixed over it from
+            // its start, if any.
+            let read_sound = |sound: &ClipSound| -> Result<Vec<u8>> {
+                let mut archive = extract::open_archive(extracted, &sound.stack)?;
+                archive
+                    .read(Tag(*b"MSND"), sound.id)
+                    .with_context(|| format!("cannot read {} MSND {}", sound.stack, sound.id))
+            };
+            let named = source.sound.as_ref().map(read_sound).transpose()?;
+            let path = source
+                .movie
+                .as_ref()
+                .map(|movie| files.join("qtw").join(format!("{movie}.mov")));
+            let base = match (&named, &path) {
+                (Some(bytes), _) => Some(Sound::Wave(bytes)),
+                (None, Some(path)) if !source.span.backwards => {
+                    let info = ld_media::probe(&ffprobe, path)?;
                     let audio = info
                         .streams
                         .iter()
                         .any(|s| matches!(s.kind, ld_media::StreamKind::Audio(_)));
-                    if audio {
-                        let sound = if source.span == ClipSpan::WHOLE {
-                            Sound::Movie(&path)
-                        } else {
-                            Sound::MoviePart {
-                                path: &path,
-                                from_millis: source.span.from_millis,
-                                to_millis: source.span.to_millis,
-                            }
-                        };
-                        Some(
-                            encode_sound(cache, &ffmpeg, sound)
-                                .with_context(|| format!("cannot encode the sound of {movie}"))?,
-                        )
-                    } else {
-                        None
+                    match audio {
+                        false => None,
+                        true if source.span == ClipSpan::WHOLE => Some(Sound::Movie(path)),
+                        true => Some(Sound::MoviePart {
+                            path,
+                            from_millis: source.span.from_millis,
+                            to_millis: source.span.to_millis,
+                        }),
                     }
                 }
                 (None, _) => None,
             };
+            let mixed: Vec<Vec<u8>> = source.mixed.iter().map(read_sound).collect::<Result<_>>()?;
+            let sound =
+                match base {
+                    _ if !mixed.is_empty() => {
+                        let added: Vec<&[u8]> = mixed.iter().map(Vec::as_slice).collect();
+                        Some(encode_mixed(cache, &ffmpeg, base, &added).with_context(|| {
+                            format!("cannot mix the sounds of clip {}", clip.hash)
+                        })?)
+                    }
+                    Some(sound) => {
+                        Some(encode_sound(cache, &ffmpeg, sound).with_context(|| {
+                            format!("cannot encode the sound of clip {}", clip.hash)
+                        })?)
+                    }
+                    None => None,
+                };
             let encoded = match &source.movie {
                 None if !source.layers.is_empty() => {
                     let paths: Vec<_> = source
