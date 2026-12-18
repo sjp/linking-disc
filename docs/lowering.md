@@ -126,6 +126,7 @@ computed ones.
 | 1 | the bookcase (var 0) and whether the books are gone (ending 4) |
 | 13–16 | the tower's position (1100), and for 15 also the gears open (var 40) and the ship afloat (var 10): [puzzles.md](puzzles.md#myst-island-the-tower-rotation) |
 | 24, 25, 102, 103 | the page not in its book, not held, and the books not gone |
+| 46, 47 | the red and the blue book (1001, 1002): the five age pages in it, or 6 once it is complete; they pick the message the book plays |
 | 26–33 | the box's bit of 1107 (var 26 bit 0), the box always shown: [puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship) |
 | 37 | the clock's hour and minute step, each modulo 3 |
 | 43 | the clock's hour × 12 + minute step |
@@ -561,9 +562,6 @@ What the report still lists, and why:
   that the levers run (card 3161 hotspot 6; 3246, 3247, 3252, 3256, 3259 and 3262
   hotspot 1; 3385 hotspot 2), which the player cannot click: their buttons are on the
   levers ([Actions](#actions)).
-- Computed variables read at their initial value: Myst Island's 46 and 47, the number
-  of pages in each brother's book, which only pick the movie the book plays (cards
-  4363 and 4371), left for Phase 4.
 - Hotspots wholly under an earlier one, which give no button
   ([Buttons](#buttons)).
 - Things that only play a movie or a sound, which give no button until movies come

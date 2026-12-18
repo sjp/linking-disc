@@ -202,6 +202,9 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         }),
         // The gas valve's picture.
         ("myst", 99) => table(&[1118], |s| s[0] % 6),
+        // The pages in the red and the blue book, which pick the message the book plays.
+        ("myst", 46) => table(&[RED_PAGES], pages_in_book),
+        ("myst", 47) => table(&[BLUE_PAGES], pages_in_book),
         ("myst", 102) => Some(Formula::PagePresent {
             book: RED_PAGES,
             mask: 1,
@@ -264,6 +267,16 @@ fn formula(stack: &str, number: u16) -> Option<Formula> {
         // Mechanical's doorways: the big cog shows at one direction of the fortress.
         ("mechan", 6) => table(&[DIRECTION], fortress::cog_shown),
         _ => None,
+    }
+}
+
+/// The page count of a brother's book, from its bits: the five age pages in it, or 6
+/// once it is complete (bit 6).
+fn pages_in_book(s: &[u16]) -> u16 {
+    if s[0] & 1 << 6 != 0 {
+        6
+    } else {
+        (s[0] & 0b1_1111).count_ones() as u16
     }
 }
 
@@ -922,6 +935,16 @@ mod tests {
         assert_eq!(variable_id("stone", 5), VariableId(1 << 16 | 5));
         assert_eq!(variable_id("dunny", 1100), VariableId(5 << 16 | 1100));
         assert_eq!(variable_id("mechan", 1100), VariableId(2 << 16 | 1100));
+    }
+
+    #[test]
+    fn a_book_counts_its_age_pages_until_it_is_complete() {
+        assert_eq!(pages_in_book(&[0]), 0);
+        assert_eq!(pages_in_book(&[0b1_0101]), 3);
+        // The fireplace page is not an age page.
+        assert_eq!(pages_in_book(&[0b11_1111]), 5);
+        assert_eq!(pages_in_book(&[0b101_1111]), 6);
+        assert_eq!(pages_in_book(&[127]), 6);
     }
 
     const V: VariableId = VariableId(7);
