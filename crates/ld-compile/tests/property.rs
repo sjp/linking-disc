@@ -74,6 +74,7 @@ fn scene_from(coordinate: BoxedStrategy<i32>) -> impl Strategy<Value = Scene> {
             source_size: SourceSize { width, height },
             clips: Vec::new(),
             motion: None,
+            cue: None,
         })
 }
 

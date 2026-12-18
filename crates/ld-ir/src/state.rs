@@ -263,6 +263,29 @@ pub struct Variant {
     /// live; none for a still look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<crate::Clip>,
+    /// What showing the still on entering the scene does to the music playing; nothing
+    /// if none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<Cue>,
+}
+
+/// What showing a look on entering its scene does to the music playing: the music a
+/// game variable holds, by a value of its own (0 for none). Where the variable holds
+/// another value, showing the look sets it to `music` and plays `clip`, the start of
+/// that music over the look, once, with the scene's buttons live, then shows the look;
+/// where it holds `music` already, the music plays on and the look is shown at once.
+/// Moving to a look that stops the music, or plays another sound in its place, is a cue
+/// of 0 and no clip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cue {
+    /// The variable that holds the music playing.
+    pub variable: VariableId,
+    /// The music the look starts, or 0 for none.
+    pub music: u16,
+    /// The start of the music over the look, played as the music starts; none for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<crate::Clip>,
 }
 
 #[cfg(test)]

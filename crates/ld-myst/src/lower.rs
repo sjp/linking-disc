@@ -243,6 +243,7 @@ pub fn lower_stack<R: Read + Seek>(
             source_size: size,
             clips: Vec::new(),
             motion: None,
+            cue: None,
         });
     }
 

@@ -39,6 +39,7 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
         },
         clips: Vec::new(),
         motion: None,
+        cue: None,
     }
 }
 
@@ -283,6 +284,7 @@ fn stateful_disc_passes() {
             kind: MediaKind::Still,
         },
         motion: None,
+        cue: None,
     });
     disc.scenes[1].buttons[0].when = Some(Condition::equals(VariableId(1), 0));
     disc.scenes[1].buttons[1].when = Some(Condition::equals(VariableId(1), 1));
@@ -381,6 +383,7 @@ fn unknown_variable_everywhere() {
         when: Condition::equals(missing, 0),
         still,
         motion: None,
+        cue: None,
     });
     disc.scenes[1].buttons[1].when = Some(Condition::Not(Box::new(Condition::equals(missing, 0))));
     disc.scenes[1].buttons[1].action.effects.push(Effect::Set {
@@ -614,4 +617,41 @@ fn a_clip_must_be_a_clip_that_lasts() {
     let stills = disc.without_clips();
     assert!(!stills.has_clips());
     assert_eq!(stills.validate(), Ok(()));
+}
+
+#[test]
+fn a_cue_names_music_its_variable_holds() {
+    let clip = Clip {
+        media: MediaRef {
+            hash: ContentHash([9; 32]),
+            kind: MediaKind::Clip,
+        },
+        millis: 10_000,
+    };
+    let mut disc = ring();
+    disc.variables = vec![variable(7, 3)];
+    let cue = |music| ld_ir::Cue {
+        variable: VariableId(7),
+        music,
+        clip: (music != 0).then_some(clip),
+    };
+    disc.scenes[0].cue = Some(cue(2));
+    disc.scenes[1].cue = Some(cue(0));
+    assert_eq!(disc.validate(), Ok(()));
+    assert!(disc.has_clips());
+    // Without its clips the disc plays no music, and has no variable to hold it.
+    let stills = disc.without_clips();
+    assert!(stills.scenes.iter().all(|s| s.cue.is_none()));
+    assert!(stills.variables.is_empty());
+    assert_eq!(stills.validate(), Ok(()));
+    disc.scenes[2].cue = Some(cue(3));
+    assert_eq!(
+        problems(&disc),
+        [Problem::ValueOutOfRange {
+            place: Place::Cue(SceneId(3)),
+            variable: VariableId(7),
+            value: 3,
+            values: 3,
+        }]
+    );
 }

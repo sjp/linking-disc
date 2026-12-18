@@ -50,6 +50,7 @@ fn two_scenes() -> Disc {
                 source_size: size,
                 clips: Vec::new(),
                 motion: None,
+                cue: None,
             },
             Scene {
                 variants: Vec::new(),
@@ -63,6 +64,7 @@ fn two_scenes() -> Disc {
                 },
                 clips: Vec::new(),
                 motion: None,
+                cue: None,
             },
         ],
         entry: SceneId(1),
@@ -107,6 +109,7 @@ fn exact_text() {
             },
             clips: Vec::new(),
             motion: None,
+            cue: None,
         }],
         entry: SceneId(7),
         variables: Vec::new(),

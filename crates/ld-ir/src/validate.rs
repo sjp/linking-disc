@@ -42,6 +42,8 @@ pub enum Place {
     },
     /// One of the checkpoints' restore rules, by its index in the list, counted from 0.
     Restore(usize),
+    /// The cue of one of a scene's looks.
+    Cue(SceneId),
 }
 
 impl fmt::Display for Place {
@@ -52,6 +54,7 @@ impl fmt::Display for Place {
             Place::When { scene, button } => write!(f, "{scene}: {button}'s condition"),
             Place::Action { scene, button } => write!(f, "{scene}: {button}'s effects"),
             Place::Restore(index) => write!(f, "checkpoint restore rule {index}"),
+            Place::Cue(scene) => write!(f, "{scene}, a look's cue"),
         }
     }
 }
@@ -447,6 +450,9 @@ impl Disc {
                 check.condition(place, &variant.when);
             }
             check.effects(Place::OnEnter(scene.id), &scene.on_enter);
+            for cue in scene.cues() {
+                check.in_range(Place::Cue(scene.id), cue.variable, cue.music);
+            }
             if scene.buttons.is_empty() {
                 problems.push(Problem::EmptyScene(scene.id));
             }

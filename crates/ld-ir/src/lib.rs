@@ -55,5 +55,5 @@ pub use ir::{
 pub use pages::{Book, BookPage, Page, Pages};
 pub use split::{COPY_BUTTON_STEP, Split, SplitError};
 pub use standard::{FrameSize, ParseStandardError, Rational, VideoStandard};
-pub use state::{AtEnd, Comparison, Condition, Effect, Life, Variable, VariableId, Variant};
+pub use state::{AtEnd, Comparison, Condition, Cue, Effect, Life, Variable, VariableId, Variant};
 pub use validate::{Invalid, MAX_STATES_CHECKED, Place, Problem, Values};

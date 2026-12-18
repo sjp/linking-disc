@@ -71,6 +71,7 @@ fn scene(id: SceneId, buttons: Vec<Button>) -> Scene {
         },
         clips: Vec::new(),
         motion: None,
+        cue: None,
     }
 }
 
@@ -128,6 +129,7 @@ fn disc() -> Disc {
             when: compare(V, Comparison::Eq, u),
             still: still(u8::try_from(u).expect("small")),
             motion: None,
+            cue: None,
         })
         .collect();
     dial.on_enter = vec![Effect::Set {

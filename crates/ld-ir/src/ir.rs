@@ -5,6 +5,7 @@
 //! output frame only by the media and DVD stages, so the IR is the same for every
 //! [`VideoStandard`](crate::VideoStandard).
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::de::{self, Deserializer};
@@ -185,11 +186,58 @@ impl Disc {
 
     /// The disc with no clips, as a backend that authors stills only shows it.
     pub fn without_clips(&self) -> Disc {
+        // The variables only cues read hold the music playing, which a disc without
+        // clips does not play.
+        let cued: BTreeSet<VariableId> = self
+            .scenes
+            .iter()
+            .flat_map(Scene::cues)
+            .map(|c| c.variable)
+            .collect();
+        let scenes: Vec<Scene> = self.scenes.iter().map(Scene::without_clips).collect();
+        let used = self.named_variables();
+        let variables = self
+            .variables
+            .iter()
+            .filter(|v| !cued.contains(&v.id) || used.contains(&v.id))
+            .cloned()
+            .collect();
         Disc {
-            scenes: self.scenes.iter().map(Scene::without_clips).collect(),
+            scenes,
+            variables,
             opening: Vec::new(),
             ..self.clone()
         }
+    }
+
+    /// The variables that conditions, effects, checkpoints and pages name: every one
+    /// but those only cues name.
+    fn named_variables(&self) -> BTreeSet<VariableId> {
+        let mut used = BTreeSet::new();
+        for scene in &self.scenes {
+            for v in &scene.variants {
+                v.when.variables(&mut used);
+            }
+            used.extend(scene.on_enter.iter().map(Effect::variable));
+            for b in &scene.buttons {
+                if let Some(c) = &b.when {
+                    c.variables(&mut used);
+                }
+                used.extend(b.action.effects.iter().map(Effect::variable));
+            }
+        }
+        if let Some(checkpoints) = &self.checkpoints {
+            used.extend(checkpoints.kept.iter().map(|k| k.variable));
+            for r in &checkpoints.restore {
+                r.when.variables(&mut used);
+                used.insert(r.effect.variable());
+            }
+        }
+        if let Some(pages) = &self.pages {
+            used.insert(pages.carried);
+            used.extend(pages.books.iter().map(|b| b.variable));
+        }
+        used
     }
 
     /// Whether the disc plays any clip: in its opening or in a scene.
@@ -226,6 +274,10 @@ pub struct Scene {
     /// live (a motion menu); none for a still look. A variant has its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<Clip>,
+    /// What showing the scene's own still on entering it does to the music playing;
+    /// nothing if none. A variant has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<crate::Cue>,
 }
 
 impl Scene {
@@ -243,8 +295,10 @@ impl Scene {
         let mut scene = self.clone();
         scene.clips.clear();
         scene.motion = None;
+        scene.cue = None;
         for v in &mut scene.variants {
             v.motion = None;
+            v.cue = None;
         }
         for b in &mut scene.buttons {
             let only_clips = !b.action.clips.is_empty()
@@ -259,13 +313,21 @@ impl Scene {
     }
 
     /// Every clip of the scene: those played on entry, then the motion of its own look
-    /// and of each variant's, then those its buttons play.
+    /// and of each variant's, then those its buttons play, then its looks' cues'.
     pub fn every_clip(&self) -> impl Iterator<Item = &Clip> {
         self.clips
             .iter()
             .chain(&self.motion)
             .chain(self.variants.iter().filter_map(|v| v.motion.as_ref()))
             .chain(self.buttons.iter().flat_map(|b| &b.action.clips))
+            .chain(self.cues().filter_map(|c| c.clip.as_ref()))
+    }
+
+    /// The cues of its looks: its own still's, then each variant's.
+    pub fn cues(&self) -> impl Iterator<Item = &crate::Cue> {
+        self.cue
+            .iter()
+            .chain(self.variants.iter().filter_map(|v| v.cue.as_ref()))
     }
 }
 
@@ -519,6 +581,7 @@ mod tests {
             },
             clips: vec![clip],
             motion: Some(clip),
+            cue: None,
         };
         let stills = scene.without_clips();
         assert_eq!(stills.every_clip().count(), 0);

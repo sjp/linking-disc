@@ -40,6 +40,7 @@ fn scene(id: u32, to: u32) -> Scene {
         },
         clips: Vec::new(),
         motion: None,
+        cue: None,
     }
 }
 

@@ -502,6 +502,7 @@ fn ring(scenes: u32) -> Disc {
                     when: Condition::equals(LEVER, 1),
                     still: still(1),
                     motion: None,
+                    cue: None,
                 });
             }
             Scene {
@@ -516,6 +517,7 @@ fn ring(scenes: u32) -> Disc {
                 },
                 clips: Vec::new(),
                 motion: None,
+                cue: None,
             }
         })
         .collect();

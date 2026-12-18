@@ -441,6 +441,7 @@ impl Disc {
             // stands for the scene's own still, and those after it are never shown.
             let mut still = original.still;
             let mut motion = original.motion;
+            let mut cue = original.cue;
             let mut variants = Vec::new();
             for v in &original.variants {
                 match held.restrict(&v.when) {
@@ -448,12 +449,14 @@ impl Disc {
                     Tri::Always => {
                         still = v.still;
                         motion = v.motion;
+                        cue = v.cue;
                         break;
                     }
                     Tri::When(when) => variants.push(crate::Variant {
                         when,
                         still: v.still,
                         motion: v.motion,
+                        cue: v.cue,
                     }),
                 }
             }
@@ -500,6 +503,7 @@ impl Disc {
                 source_size: original.source_size,
                 clips: original.clips.clone(),
                 motion,
+                cue,
             });
         }
 

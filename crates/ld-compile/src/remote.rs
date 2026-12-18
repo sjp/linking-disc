@@ -97,6 +97,7 @@ fn screen_scene(id: SceneId, screen: &TextScreen, targets: &[Option<SceneId>]) -
         source_size: SCREEN_SIZE,
         clips: Vec::new(),
         motion: None,
+        cue: None,
     }
 }
 
