@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use image::RgbImage;
+use image::{RgbImage, imageops};
 use ld_cache::fs::sorted_dir_entries;
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate};
@@ -498,11 +498,22 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         jobs.push((screen.still, StillJob::Screen(&screen.screen)));
     }
     let age_names: Vec<&str> = stacks.iter().map(|s| s.name.as_str()).collect();
+    // ffprobe times the movies some stills draw a picture of.
+    let draws_movies = jobs
+        .iter()
+        .any(|(_, j)| matches!(j, StillJob::Card { recipe, .. } if !recipe.movies.is_empty()));
+    let ffprobe = draws_movies.then(|| tools_all.get("ffprobe")).transpose()?;
+    let movie_tools = ffprobe.as_ref().map(|ffprobe| (&tools.ffmpeg, ffprobe));
     let encoded = map_in_order(
         options.jobs,
         &jobs,
-        BTreeMap::new,
-        |archives, (still, job)| match job {
+        || {
+            (
+                BTreeMap::new(),
+                MoviePictures::new(&extracted.entry, movie_tools),
+            )
+        },
+        |(archives, pictures), (still, job)| match job {
             StillJob::Card { age, recipe } => {
                 let archive = match archives.entry(*age) {
                     btree_map::Entry::Occupied(e) => e.into_mut(),
@@ -510,7 +521,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
                         e.insert(extract::open_archive(&extracted.entry, age_names[*age])?)
                     }
                 };
-                let decoded = render_still(archive, recipe)?;
+                let decoded = render_still(archive, recipe, pictures)?;
                 let encoded = encode_still(&cache, &tools.ffmpeg, &decoded, standard)
                     .with_context(|| format!("cannot encode still {}", still.hash))?;
                 Ok((file_digest(&encoded.path)?, encoded))
@@ -839,8 +850,8 @@ fn make_clips(
     let made = map_in_order(
         jobs,
         &list,
-        || (),
-        |(), (clip, age, source)| {
+        || MoviePictures::new(extracted, Some((&ffmpeg, &ffprobe))),
+        |pictures, (clip, age, source)| {
             let lowering = &game.ages[*age];
             let look = match &source.backdrop {
                 ClipBackdrop::Still(still) => {
@@ -849,7 +860,7 @@ fn make_clips(
                         .get(still)
                         .with_context(|| format!("clip {}: no still {still}", clip.hash))?;
                     let mut archive = extract::open_archive(extracted, &lowering.report.stack)?;
-                    render_still(&mut archive, recipe)?
+                    render_still(&mut archive, recipe, pictures)?
                 }
                 ClipBackdrop::Image { stack, image } => {
                     let mut archive = extract::open_archive(extracted, stack)?;
@@ -857,7 +868,11 @@ fn make_clips(
                         .into_iter()
                         .find(|&tag| archive.resources(tag).iter().any(|r| r.id() == *image))
                         .with_context(|| format!("{stack} has no image {image}"))?;
-                    render_still(&mut archive, &Still::image(ImageRef { tag, id: *image }))?
+                    render_still(
+                        &mut archive,
+                        &Still::image(ImageRef { tag, id: *image }),
+                        pictures,
+                    )?
                 }
                 ClipBackdrop::Black => RgbImage::new(CARD_SIZE.0, CARD_SIZE.1),
             };
@@ -991,7 +1006,11 @@ fn make_clips(
     Ok(clips)
 }
 
-fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Result<RgbImage> {
+fn render_still<R: Read + Seek>(
+    archive: &mut Archive<R>,
+    still: &Still,
+    pictures: &mut MoviePictures<'_>,
+) -> Result<RgbImage> {
     let mut decode = |image: ImageRef| -> Result<RgbImage> {
         let data = archive
             .read(image.tag, image.id)
@@ -1029,7 +1048,58 @@ fn render_still<R: Read + Seek>(archive: &mut Archive<R>, still: &Still) -> Resu
         })
         .collect();
     draw_lines(&mut picture, &lines);
+    for movie in &still.movies {
+        let held = pictures.get(&movie.movie, movie.millis)?;
+        imageops::replace(
+            &mut picture,
+            held,
+            i64::from(movie.left),
+            i64::from(movie.top),
+        );
+    }
     Ok(picture)
+}
+
+/// The pictures of movies that stills draw held, each decoded once by the worker that
+/// first needs it.
+struct MoviePictures<'a> {
+    /// The extracted files, whose `qtw/` holds the movies.
+    extracted: &'a ld_cache::Entry,
+    /// ffmpeg and ffprobe, where a still draws a movie.
+    tools: Option<(&'a ExternalTool, &'a ExternalTool)>,
+    decoded: BTreeMap<(String, u32), RgbImage>,
+}
+
+impl<'a> MoviePictures<'a> {
+    fn new(
+        extracted: &'a ld_cache::Entry,
+        tools: Option<(&'a ExternalTool, &'a ExternalTool)>,
+    ) -> Self {
+        MoviePictures {
+            extracted,
+            tools,
+            decoded: BTreeMap::new(),
+        }
+    }
+
+    /// The picture `movie` shows `millis` milliseconds after its first.
+    fn get(&mut self, movie: &str, millis: u32) -> Result<&RgbImage> {
+        let key = (movie.to_owned(), millis);
+        if !self.decoded.contains_key(&key) {
+            let (ffmpeg, ffprobe) = self
+                .tools
+                .context("a still draws a movie, but ffprobe was not found")?;
+            let path = self
+                .extracted
+                .files_dir()
+                .join("qtw")
+                .join(format!("{movie}.mov"));
+            let picture = ld_media::movie_picture(ffmpeg, ffprobe, &path, millis)
+                .with_context(|| format!("cannot decode {movie} at {millis} ms"))?;
+            self.decoded.insert(key.clone(), picture);
+        }
+        Ok(&self.decoded[&key])
+    }
 }
 
 /// The picture size of the first video stream of the movie at `path`.

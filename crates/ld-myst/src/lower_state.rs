@@ -26,6 +26,7 @@ use crate::code_lock;
 use crate::copies;
 use crate::drawers;
 use crate::fireplace;
+use crate::gears;
 use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
 use crate::imager;
@@ -46,7 +47,7 @@ use crate::tree::{MATCH_HOTSPOT, MATCHBOX_CARD};
 use crate::variants::{IMAGE_SWITCH_KINDS, SCRATCH, THIS_HOTSPOT};
 use crate::{
     Card, Error, HotspotClass, ImageRef, Kind, Lowering, MAX_BUTTONS, NavGraph, Report, Stack,
-    Still, StillLayer, StillLine, VariableIndex, lookup,
+    Still, StillLayer, StillLine, StillMovie, VariableIndex, lookup,
 };
 
 /// The most combinations of values that the reads of one card's look, or of one
@@ -1379,6 +1380,12 @@ enum LookPlace {
         knob: ListEntry,
         at: Vec<SourceRect>,
     },
+    /// A movie held at the picture each value chooses, over the card's own picture.
+    Movie {
+        number: u16,
+        held: gears::Held,
+        at: (i32, i32),
+    },
 }
 
 /// The place of a slider of `panel`, on `variable`, whose image list has `entries` and
@@ -1629,6 +1636,13 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 },
             });
         }
+        for held in gears::held(stack, card.id) {
+            places.push(LookPlace::Movie {
+                number: held.number,
+                held,
+                at: gears::place(held.movie),
+            });
+        }
         // The reads, in order of first use, that are not fixed.
         let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();
         let mut place_values: Vec<Option<usize>> = Vec::new();
@@ -1637,7 +1651,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let number = match place {
                 LookPlace::Base { number, .. }
                 | LookPlace::Line { number, .. }
-                | LookPlace::Slider { number, .. } => Some(*number),
+                | LookPlace::Slider { number, .. }
+                | LookPlace::Movie { number, .. } => Some(*number),
                 LookPlace::List { number, .. } => *number,
             };
             let Some(number) = number else {
@@ -1777,6 +1792,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let mut base = default_image;
             let mut layers = Vec::new();
             let mut lines = Vec::new();
+            let mut movies = Vec::new();
             for (i, place) in places.iter().enumerate() {
                 match place {
                     LookPlace::Base { images, .. } => {
@@ -1801,9 +1817,20 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                             layers.push((*knob, at));
                         }
                     }
+                    LookPlace::Movie { held, at, .. } => movies.push(StillMovie {
+                        movie: held.movie.to_owned(),
+                        millis: (held.millis)(value(i)),
+                        left: at.0,
+                        top: at.1,
+                    }),
                 }
             }
-            let (hash, still_size) = self.still(card.id, base, &layers, &lines)?;
+            // Movies are held over the card's own picture only: its others show the
+            // machine otherwise.
+            if base != default_image {
+                movies.clear();
+            }
+            let (hash, still_size) = self.still(card.id, base, &layers, &lines, &movies)?;
             match size {
                 None => size = Some(still_size),
                 Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),
@@ -1840,14 +1867,15 @@ impl<R: Read + Seek> Lowerer<'_, R> {
         })
     }
 
-    /// The still of image `base` with the image list entries, then the lines, drawn
-    /// over it, its hash and its size.
+    /// The still of image `base` with the image list entries, then the lines, then the
+    /// movies' pictures, drawn over it, its hash and its size.
     fn still(
         &mut self,
         card: u16,
         base: u16,
         entries: &[(ListEntry, SourceRect)],
         lines: &[StillLine],
+        movies: &[StillMovie],
     ) -> Result<(ContentHash, SourceSize), Error> {
         let base_info = self.image(card, base)?;
         let mut layers = Vec::new();
@@ -1906,10 +1934,17 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 line.colour[2]
             ));
         }
+        for m in movies {
+            text.push_str(&format!(
+                "movie {} {} {} {}\n",
+                m.movie, m.millis, m.left, m.top
+            ));
+        }
         let still = Still {
             base: base_info.image,
             layers,
             lines: lines.to_vec(),
+            movies: movies.to_vec(),
         };
         let hash = if still.is_composited() {
             ContentHash(Digest::of_bytes(text.as_bytes()).0)

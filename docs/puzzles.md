@@ -334,8 +334,16 @@ up, turns the gears back to where they start and shuts the gears if they are ope
 (*likely*). The card's `INIT` handler (212) puts the gears and the weight where they
 start, or, with the gears open, at the open positions with the weight on the floor;
 its `EXIT` handler (302) does nothing (*likely*). The gears and the weight are drawn by
-movies held at a frame (*likely*), so the card's own images show only whether the
-gears are open.
+movies held at a picture (*likely*), so the card's own images show only whether the
+gears are open. Each gear's movie (`cl1wg1` to `cl1wg3`, top to bottom) turns its gear
+through its three positions, a turn every half second (six of its pictures at twelve a
+second), and ends on its first position again; its first picture is the position the
+gears start at wound up (*observed*: its pictures 0, 6 and 12 match the gears on the
+card's pictures of the gears shut and open). The weight's movie (`cl1wlfch`) lowers it
+from the top to the floor in the 36 pictures after its first; it shows no stops, and
+the disc takes each of the nine steps as four pictures (*likely*; the engine holds the
+steps). The gate's movie (`cl1wggat`) opens the gears: its first picture matches the
+picture of the gears shut there, its last that of the gears open (*observed*).
 
 **State.**
 
@@ -387,9 +395,12 @@ the weight is off the top or the gears are open. The gears and the weight are th
 card's own, starting where the `INIT` handler puts them: while the gears are shut they
 hold the positions and steps from the start; once the gears open, the disc keeps them
 at 0, which with var 40 set stands for the open positions and the weight on the floor,
-so the card always starts at 0 and no entry effect depends on var 40. The card shows
-the same still for every position, as the gears are drawn by movies; the movies and
-sounds are left for later.
+so the card always starts at 0 and no entry effect depends on var 40. While the gears
+are shut, the card's still draws each gear and the weight as the game does, its movie
+held at the picture of its position or step over the card's picture of the gears shut
+(`gears.rs`), a still for each combination play reaches; once they are open it is the
+card's picture of the gears open. The movies played as a lever turns them are left for
+later.
 
 The clock's time is part of the island's state that the reachability check explores
 as a product (the shore draws the wheels' picture by it, and the hands' close-ups the

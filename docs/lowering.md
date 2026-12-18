@@ -205,6 +205,14 @@ up with the first spread on the card's picture
 (0, 0): each page is a whole picture, the first the card's own
 ([puzzles.md](puzzles.md#myst-island-the-library-journals)).
 
+The clock tower's gears and weight (card 4113) are drawn by the engine with movies held
+at a picture; the disc draws each gear's movie and the weight's at the picture of its
+position or step (1113–1116), at the movie's place, after the lines
+(`Still::movies`, from `gears.rs`), and only over the card's own picture (the gears
+shut), as its picture of the gears open shows them open. A still with one is named
+with the movie, the picture's time and the place; the build decodes the picture with
+the pinned ffmpeg (`ld_media::movie_picture`).
+
 A combination panel's card and the close-ups of its controls each draw only their own
 control, the others at their initial values, where drawing them all would give a look
 for each combination (`at_rest` in `lower_state.rs`, as decided for the panels): Myst

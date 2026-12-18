@@ -36,6 +36,7 @@ mod error;
 mod escape;
 mod fireplace;
 mod fortress;
+mod gears;
 mod generator;
 mod handlers;
 mod imager;
@@ -76,7 +77,7 @@ pub use error::Error;
 pub use handlers::{Call, CallPlace, ControlRole, HandlerIndex, HoverRole};
 pub use links::{Age, Game, LINKS, lower_game, lower_game_with_movies};
 pub use lower::{
-    ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, lower_stack,
+    ImageRef, Lowering, MAX_BUTTONS, Report, Still, StillLayer, StillLine, StillMovie, lower_stack,
 };
 pub use lower_state::{BUTTON_ID_STEP, MAX_STATES, StateReport, lower_stack_with_state};
 pub use movies::{MOVIE_POSITIONS, MoviePlace, MoviePosition, movie_name};

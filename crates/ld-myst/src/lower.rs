@@ -49,7 +49,7 @@ pub struct ImageRef {
 }
 
 /// How to make a still: an image resource, with parts of other images drawn over it in
-/// order, then straight lines.
+/// order, then straight lines, then pictures of movies.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Still {
     /// The image drawn first, whole.
@@ -58,6 +58,22 @@ pub struct Still {
     pub layers: Vec<StillLayer>,
     /// The lines drawn over the parts.
     pub lines: Vec<StillLine>,
+    /// The movies' pictures drawn last.
+    pub movies: Vec<StillMovie>,
+}
+
+/// A movie held at one of its pictures over a still, as the game draws a part of a
+/// machine that a movie moves (the clock tower's gears and weight).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StillMovie {
+    /// The movie, as [`movie_name`](crate::movie_name) names it.
+    pub movie: String,
+    /// The picture, as the one showing this many milliseconds after the movie's first.
+    pub millis: u32,
+    /// The movie's left edge, in the still's pixels.
+    pub left: i32,
+    /// Its top edge.
+    pub top: i32,
 }
 
 /// A part of an image drawn over a still.
@@ -93,12 +109,13 @@ impl Still {
             base,
             layers: Vec::new(),
             lines: Vec::new(),
+            movies: Vec::new(),
         }
     }
 
     /// Whether anything is drawn over its image.
     pub fn is_composited(&self) -> bool {
-        !self.layers.is_empty() || !self.lines.is_empty()
+        !self.layers.is_empty() || !self.lines.is_empty() || !self.movies.is_empty()
     }
 }
 
