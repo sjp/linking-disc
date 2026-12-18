@@ -502,6 +502,17 @@ it is 1.7 GB, and titlesets would have to be smaller. Each menu's loop restarts 
 the menu is entered again (also from the pause menu), and a loop cannot continue
 across cards as the game's does. NTSC is about 4 % less in each.
 
+The native build does A3 ([lowering.md › Music cues](lowering.md#music-cues)), and
+more faithfully than the estimate: a card's music plays as play arrives with other
+music playing, or none, as the game starts it, not each time a menu is entered; a game
+variable holds the music playing. Each cue is the music's first 10 s, faded out over
+its last 2 s, held over the look at the movies' quantiser (4), or with the movies
+that loop on the look, with the look's buttons live; the look's menu follows when it
+ends. All 60 cards that start music by their sound field have their cues (92 looks,
+33 pieces of music). The music that 9 hotspots start (opcode 30) and every other
+background sound are not played; the maze cockpit's, which the engine changes after
+the first move forward, is not music, so it waits with them.
+
 ## Size budget
 
 The whole disc: the current image (Phase 3: 0.39 GB PAL, 0.36 GB NTSC) plus each
