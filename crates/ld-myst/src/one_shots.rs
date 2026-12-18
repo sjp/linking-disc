@@ -99,6 +99,11 @@ pub(crate) enum Piece {
     },
 }
 
+/// The clips a button plays from the values of variables before the press and after
+/// its effects ([`copies`]).
+pub(crate) type ClipsIn<'a> =
+    dyn FnMut(&dyn Fn(VariableId) -> u16, &dyn Fn(VariableId) -> u16) -> Vec<Clip> + 'a;
+
 /// The values of catalogue numbers, as a composed clip reads them.
 pub(crate) type Values<'a> = &'a dyn Fn(u16) -> u16;
 
@@ -1142,7 +1147,7 @@ fn split(
     model: &StateModel<'_>,
     disc: &Disc,
     scene: SceneId,
-    mut button: Button,
+    button: Button,
     fresh: &mut impl FnMut() -> ButtonId,
     sounds: &BTreeMap<u16, (u16, u32)>,
     made: &mut OneShots,
@@ -1200,6 +1205,84 @@ fn split(
             v.when.variables(&mut chosen_by);
         }
     }
+    let apart = entry.composed.is_some_and(|c| c.apart);
+    let mut clips_in = |value: &dyn Fn(VariableId) -> u16,
+                        after_value: &dyn Fn(VariableId) -> u16| {
+        let case = cases.iter().find(|c| {
+            c.when
+                .iter()
+                .all(|&(n, v)| model.eval_any(&reads[&n], &value) == v)
+        });
+        match entry.composed {
+            Some(composed) => {
+                let before = |n: u16| model.eval_any(&reads[&n], &value);
+                let after = |n: u16| model.eval_any(&reads[&n], &after_value);
+                match composed.made {
+                    Compose::Layers(layers) => layers(&before, &after)
+                        .map(|layers| layered(stack, entry.card, layers, made))
+                        .into_iter()
+                        .collect(),
+                    Compose::Pieces(pieces) => pieces(&before, &after)
+                        .iter()
+                        .filter_map(|piece| match *piece {
+                            Piece::Shot(s) => Some(clip(
+                                stack,
+                                entry.card,
+                                &s,
+                                look_of(s.over),
+                                &after_value,
+                                made,
+                            )),
+                            Piece::Sound { id, over } => {
+                                held(stack, id, look_of(over)?, &after_value, sounds, made)
+                            }
+                        })
+                        .collect(),
+                }
+            }
+            None => case.map_or_else(Vec::new, |c| {
+                c.shots
+                    .iter()
+                    .map(|s| clip(stack, entry.card, s, look_of(s.over), &after_value, made))
+                    .collect()
+            }),
+        }
+    };
+    let fallback = button.clone();
+    copies(
+        stack,
+        disc,
+        scene,
+        button,
+        &chosen_by,
+        apart,
+        fresh,
+        &mut clips_in,
+    )
+    .unwrap_or_else(|| vec![fallback])
+}
+
+/// The button `button` of scene `scene`, as one or more copies, each shown in the states
+/// where `clips_in` gives the same clips, with those clips after its own. `clips_in`
+/// takes the values of `chosen_by` before the press and after its effects (0 for any
+/// other variable); the copies are told apart by those values alone. With `apart`, a
+/// button that plays clips gets a copy for each state it plays them in
+/// ([`Composed::apart`]). `None` where the values have too many combinations, or one of
+/// them is not a variable of the disc.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the lowering's state, passed down from one place"
+)]
+pub(crate) fn copies(
+    stack: &Stack,
+    disc: &Disc,
+    scene: SceneId,
+    mut button: Button,
+    chosen_by: &BTreeSet<VariableId>,
+    apart: bool,
+    fresh: &mut impl FnMut() -> ButtonId,
+    clips_in: &mut ClipsIn<'_>,
+) -> Option<Vec<Button>> {
     let dims: Vec<(VariableId, u16)> = chosen_by
         .iter()
         .filter_map(|&id| disc.variable(id).map(|v| (id, v.values)))
@@ -1208,9 +1291,8 @@ fn split(
         .iter()
         .fold(1usize, |n, &(_, v)| n.saturating_mul(usize::from(v)));
     if dims.len() != chosen_by.len() || total > MAX_COMBINATIONS {
-        return vec![button];
+        return None;
     }
-    let apart = entry.composed.is_some_and(|c| c.apart);
     // A copy of a scene split by its state is shown only in its range of the state.
     let range = crate::copies::range_of(&stack.name, scene)
         .map(|(n, range)| (crate::state::variable_id(&stack.name, n), range));
@@ -1250,46 +1332,8 @@ fn split(
                 }
             }
             let value = |id: VariableId| at(id).map_or(0, |k| row[k]);
-            let case = cases.iter().find(|c| {
-                c.when
-                    .iter()
-                    .all(|&(n, v)| model.eval_any(&reads[&n], &value) == v)
-            });
             let after_value = |id: VariableId| at(id).map_or(0, |k| after[k]);
-            let clips: Vec<Clip> = match entry.composed {
-                Some(composed) => {
-                    let before = |n: u16| model.eval_any(&reads[&n], &value);
-                    let after = |n: u16| model.eval_any(&reads[&n], &after_value);
-                    match composed.made {
-                        Compose::Layers(layers) => layers(&before, &after)
-                            .map(|layers| layered(stack, entry.card, layers, made))
-                            .into_iter()
-                            .collect(),
-                        Compose::Pieces(pieces) => pieces(&before, &after)
-                            .iter()
-                            .filter_map(|piece| match *piece {
-                                Piece::Shot(s) => Some(clip(
-                                    stack,
-                                    entry.card,
-                                    &s,
-                                    look_of(s.over),
-                                    &after_value,
-                                    made,
-                                )),
-                                Piece::Sound { id, over } => {
-                                    held(stack, id, look_of(over)?, &after_value, sounds, made)
-                                }
-                            })
-                            .collect(),
-                    }
-                }
-                None => case.map_or_else(Vec::new, |c| {
-                    c.shots
-                        .iter()
-                        .map(|s| clip(stack, entry.card, s, look_of(s.over), &after_value, made))
-                        .collect()
-                }),
-            };
+            let clips = clips_in(&value, &after_value);
             let found = if apart && !clips.is_empty() {
                 None
             } else {
@@ -1315,7 +1359,7 @@ fn split(
         if let Some((clips, _)) = groups.pop() {
             button.action.clips.extend(clips);
         }
-        return vec![button];
+        return Some(vec![button]);
     }
     // The states the button is never shown in go with the largest group, which keeps
     // the copies' conditions short; but a copy for one state where the button is
@@ -1368,7 +1412,7 @@ fn split(
         copy.action.clips.extend(clips);
         copies.push(copy);
     }
-    copies
+    Some(copies)
 }
 
 /// The clip that plays `shot`, of a hotspot of card `card`, over `look` (the scene
