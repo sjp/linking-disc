@@ -454,6 +454,8 @@ pub struct ShownLook {
     pub still: MediaRef,
     /// The IR buttons shown, in button number order.
     pub buttons: Vec<ButtonId>,
+    /// The clips it plays over the still: the look's motion, or its cue's clip.
+    pub clips: Vec<MediaRef>,
 }
 
 impl ShownLook {
@@ -462,6 +464,7 @@ impl ShownLook {
         menu.still.map(|still| ShownLook {
             still,
             buttons: menu.buttons.iter().map(|b| b.source).collect(),
+            clips: menu.clips.iter().map(|c| c.media).collect(),
         })
     }
 }

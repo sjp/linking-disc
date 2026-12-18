@@ -123,11 +123,17 @@ impl<'a> SceneMenus<'a> {
                 max: limits.buttons_per_menu,
             });
         }
-        if let Some(keep) = keep {
-            let shows = |look: &Look| ShownLook {
-                still: look
-                    .variant
-                    .map_or(scene.still, |v| scene.variants[v].still),
+        // What a look's menu shows, or with `cue` its cue's menu.
+        let shows = |look: &Look, cue: bool| {
+            let (still, motion, c) =
+                look.variant
+                    .map_or((scene.still, scene.motion, scene.cue), |v| {
+                        let v = &scene.variants[v];
+                        (v.still, v.motion, v.cue)
+                    });
+            let clip = if cue { c.and_then(|c| c.clip) } else { motion };
+            ShownLook {
+                still,
                 buttons: scene
                     .buttons
                     .iter()
@@ -135,14 +141,21 @@ impl<'a> SceneMenus<'a> {
                     .filter(|&(_, &s)| s)
                     .map(|(b, _)| b.id)
                     .collect(),
-            };
+                clips: clip.iter().map(|c| c.media).collect(),
+            }
+        };
+        // Whether a look's cue has its menu: always, unless `keep` lists the looks to
+        // keep, when only the cues it lists do.
+        let mut keep_cues: Option<&BTreeSet<ShownLook>> = None;
+        if let Some(keep) = keep {
             let kept: Vec<Look> = looks
                 .iter()
-                .filter(|l| keep.contains(&shows(l)))
+                .filter(|l| keep.contains(&shows(l, false)))
                 .cloned()
                 .collect();
             if !kept.is_empty() {
                 looks = kept;
+                keep_cues = Some(keep);
             }
         }
         let mut built = SceneMenus {
@@ -180,7 +193,8 @@ impl<'a> SceneMenus<'a> {
         // look with its buttons (given below) and then shows the look.
         for index in 0..built.looks.len() {
             let cue = built.cue(index);
-            let menu = cue.and_then(|c| c.clip).map(|clip| {
+            let kept = keep_cues.is_none_or(|k| k.contains(&shows(&built.looks[index], true)));
+            let menu = cue.and_then(|c| c.clip).filter(|_| kept).map(|clip| {
                 let mut menu = commands_only(scene, store.into_iter().collect());
                 menu.still = built.menus[index].still;
                 menu.clips = vec![clip];
