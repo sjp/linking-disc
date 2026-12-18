@@ -181,8 +181,11 @@ impl NativeMenu {
 /// Lays out the commands of `menu` for the native writer, lowering each jump with
 /// `jump`.
 ///
-/// A button whose commands are one instruction has that instruction. Any other
-/// button sets `g1` ([`ProgramRegister::Scratch`]) to its number and links to the end
+/// A button whose commands are one instruction has that instruction, but for a button of
+/// a chain of clips that runs just the chain's post commands (the button that skips the
+/// clips), which links to them: so every such button is the same instruction whatever
+/// the chain, and the chains that play a clip can share its VOB. Any other button sets
+/// `g1` ([`ProgramRegister::Scratch`]) to its number and links to the end
 /// of the chain, whose post commands start with a jump table on `g1`: a `goto` to the
 /// commands of each such button but the last, whose commands follow the table. Each
 /// button's commands end with a `break` unless they end with a jump or a link.
@@ -203,6 +206,10 @@ pub fn native_menu(
     let mut spilled = Vec::new();
     for b in &menu.buttons {
         let commands = b.commands();
+        if menu.plays_clips() && commands == menu.post {
+            buttons.push(Instruction::Link(Link::TailPgc).into());
+            continue;
+        }
         let lowered = lower(&commands, 1, jump);
         if let [only] = lowered.as_slice() {
             buttons.push(*only);
@@ -436,6 +443,54 @@ mod tests {
             Command::JumpMenu(at(2)),
         ];
         assert_eq!(lowered(&short), ["if (g3 Gt 1) Link(Pgc(2))"]);
+    }
+
+    #[test]
+    fn a_chain_s_skip_button_links_to_its_post_commands() {
+        let post = vec![Command::Set(set(5, 1)), Command::JumpMenu(at(2))];
+        let button = |before: Vec<Command>, command| crate::program::MenuButton {
+            number: 1,
+            source: ld_ir::ButtonId(u32::MAX),
+            rect: ld_media::OutputRect {
+                left: 0,
+                top: 0,
+                right: 10,
+                bottom: 10,
+            },
+            up: 1,
+            down: 1,
+            left: 1,
+            right: 1,
+            before,
+            command,
+        };
+        let clip = ld_ir::Clip {
+            media: ld_ir::MediaRef {
+                hash: ld_ir::ContentHash([1; 32]),
+                kind: ld_ir::MediaKind::Clip,
+            },
+            millis: 20_000,
+        };
+        let mut menu = Menu {
+            scene: ld_ir::SceneId(1),
+            still: None,
+            default_button: 1,
+            buttons: vec![button(
+                vec![Command::Set(set(5, 1))],
+                Command::JumpMenu(at(2)),
+            )],
+            pre: Vec::new(),
+            post: post.clone(),
+            clips: vec![clip],
+        };
+        let laid = native_menu(&menu, &mut jump);
+        assert_eq!(laid.buttons, [Instruction::Link(Link::TailPgc).into()]);
+        // The post commands are the chain's own, with no table before them.
+        assert_eq!(laid.post, lower(&post, 1, &mut jump));
+        // A button that runs anything else keeps its own commands.
+        menu.buttons = vec![button(Vec::new(), Command::JumpMenu(at(3)))];
+        let laid = native_menu(&menu, &mut jump);
+        assert_eq!(laid.buttons, [Link::Pgc(3).into()]);
     }
 
     #[test]

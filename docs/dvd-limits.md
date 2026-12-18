@@ -212,7 +212,9 @@ does, so that the pause menu goes back to the scene; going back from the pause m
 or a button that only changes state, shows the look again without the clips. If one of
 the clips lasts more than 10 s (`SKIP_AFTER_MILLIS`), the chain has one button,
 covering the whole picture (`SKIP`, outlined like the screens' buttons), whose command is the same jump:
-Enter skips the rest of the chain. A look with motion (`Scene::motion`, or a variant's)
+Enter skips the rest of the chain. The native writer makes that button link to the
+chain's own post commands (`LinkTailPGC`), whatever they are, so that it is the same
+instruction in every chain. A look with motion (`Scene::motion`, or a variant's)
 is the look's menu playing its clip in place of the still, the look's buttons live, its
 post commands jumping back to it, so that it loops.
 
