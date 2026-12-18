@@ -940,7 +940,10 @@ clips ([One-shot clips](#one-shot-clips), [Story clips](#story-clips), linking):
 - **With a movie**, the sounds heard before it are held over the look pressed on, the
   sounds playing on as it starts are mixed into its first clip from the clip's start
   (`ClipSource::mixed`, `ld_media::encode_mixed`), with the movie's own sound if it has
-  one, and the sounds after it are held over the look arrived on.
+  one, and the sounds after it are held over the look arrived on. Where the look
+  pressed on depends on more state than the button's copies can be told apart by (card
+  4166's look reads the pages lying about), the sounds heard before the movie are
+  mixed into it from its start too.
 
 Where the look a sound is held over differs between the states the button is shown
 in, the button becomes copies, one for each set of clips, as for the movies

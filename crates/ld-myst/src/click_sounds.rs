@@ -310,7 +310,7 @@ pub(crate) fn lower_click_sounds(
                     copy += 1;
                 }
             };
-            let made = sounded(
+            let mut made = sounded(
                 stack,
                 disc,
                 scene,
@@ -321,6 +321,31 @@ pub(crate) fn lower_click_sounds(
                 sources,
                 &mut fresh,
             );
+            // Where the look pressed on depends on too much state to hold the sounds
+            // heard before a movie over it, they are mixed into the movie from its start.
+            if made.is_none()
+                && !button.action.clips.is_empty()
+                && sounds.iter().any(|s| s.at == At::Before)
+            {
+                let with: Vec<ClickSound> = sounds
+                    .iter()
+                    .map(|&s| match s.at {
+                        At::Before => ClickSound { at: At::With, ..s },
+                        _ => s,
+                    })
+                    .collect();
+                made = sounded(
+                    stack,
+                    disc,
+                    scene,
+                    button.clone(),
+                    &with,
+                    &reads,
+                    lengths,
+                    sources,
+                    &mut fresh,
+                );
+            }
             match made {
                 Some(copies) => {
                     done.buttons += 1;
@@ -412,8 +437,11 @@ fn sounded(
         // The values that choose the looks the sounds are held over, and the look
         // pressed on.
         let mut chosen_by = BTreeSet::new();
-        for v in &here.variants {
-            v.when.variables(&mut chosen_by);
+        // Sounds mixed into the movie alone hold no look.
+        if !before.is_empty() || !after.is_empty() {
+            for v in &here.variants {
+                v.when.variables(&mut chosen_by);
+            }
         }
         if !after.is_empty() {
             chosen_by.extend(arrival_reads.iter().copied());
