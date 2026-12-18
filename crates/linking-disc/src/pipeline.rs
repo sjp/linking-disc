@@ -2,10 +2,11 @@
 //!
 //! extract → read the ages' stacks → navigation graphs → lower the game, with its
 //! state, to the IR → compile the menu program and check it in the `ld-vm` player,
-//! leaving out the menus no play reaches → encode the stills → author `VIDEO_TS`
-//! (natively, or with dvdauthor for comparison) → write the image. The stages that run
-//! external tools go through the work cache, so a second build of the same input is all
-//! cache hits.
+//! leaving out the menus no play reaches → encode the stills and clips → author
+//! `VIDEO_TS` (natively, or with dvdauthor for comparison) → write the image, if it fits
+//! the medium ([`Options::medium`]), and report its bytes by age and part
+//! ([`crate::sizes`]). The stages that run external tools go through the work cache,
+//! so a second build of the same input is all cache hits.
 //!
 //! The whole game is built by default; one age alone with `--stack`, for debugging. The
 //! image is copied to `<out>/linking-disc-<standard>.iso` (with one age,

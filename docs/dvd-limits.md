@@ -36,7 +36,9 @@ chain of commands nothing. Titlesets are filled as before, a scene moving
 on to the next titleset also when its bytes would not fit; a scene whose menus alone
 could take more than 1 GiB is `CompileError::ClipsTooLarge`, as a scene's menus stay in
 one titleset. 1,024 still menus come to 256 MiB, so the bound changes nothing on a disc
-of stills.
+of stills. The whole disc's bytes are measured once it is authored, and checked
+against its medium, a DVD-5 ([authoring.md › The size check and
+report](authoring.md#the-size-check-and-report)).
 
 ### Where the numbers come from
 
