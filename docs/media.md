@@ -482,6 +482,11 @@ sequences (the opening and the fly-bys) can be titles or menu chains alike.
 With dvdauthor's limits (98 menus per titleset, 89 titlesets in use) E1's chains
 would need 5 to 9 more titlesets and could pass the 99; natively they fit.
 
+The native build does E1 ([lowering.md › Click sounds](lowering.md#click-sounds)): a
+click's sounds are clips of the look they are heard over, or are mixed into the movie
+the click plays. On the PAL build of the whole game 2,485 buttons play them, and the
+disc grew by 94 MB, from 1.31 to 1.40 GB; it has 10,952 menus in 18 titlesets.
+
 ### Background sound
 
 | Option | How | Bytes (PAL) |

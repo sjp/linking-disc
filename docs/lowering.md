@@ -300,7 +300,8 @@ A script's entries are followed in order, from the state the hotspot is used in.
 entry may split the states into cases, and each case ends as a list of effects and
 either a card to go to or none. A case with effects and no card gives a button that
 shows the scene again with its new state (hint `use`); one that goes to a card gives a
-button to the card with the effects run first. A case with neither gives no button.
+button to the card with the effects run first. A case with neither gives no button,
+unless it plays sounds ([Click sounds](#click-sounds)).
 
 | Entry | Lowers to |
 |---|---|
@@ -314,7 +315,8 @@ button to the card with the effects run first. A case with neither gives no butt
 | an age handler that changes no state ([navigation.md](navigation.md)) | nothing |
 | an age handler of a puzzle | nothing: the hotspot is left for the puzzle |
 | any other handler | nothing: the hotspot is left as unknown |
-| anything else (sounds, movies, drawing, enabling hotspots) | nothing |
+| a sound (24, 27, 31, 41, 42) | no effect: the button plays it ([Click sounds](#click-sounds)) |
+| anything else (movies, drawing, enabling hotspots) | nothing |
 
 A switch's condition, and each case's, is read in the state the hotspot is used in:
 a condition on a variable that an earlier entry has set is turned back into one on the
@@ -899,6 +901,60 @@ plays it and chosen by the state the game chooses it by:
 
 Every story movie is longer than 10 s, so each chain that plays one has the button
 that skips it ([dvd-limits.md › Clips in the menu program](dvd-limits.md#clips-in-the-menu-program)); skipping goes on to what the chain's end does.
+
+### Click sounds
+
+The sounds a click plays (`click_sounds.rs`) are the sound opcodes of the hotspot's
+script, in the branch its button lowers: 24 (play), 27 (play and wait), 31 (the
+argument the variable's value picks, none for a 0 argument), 41 (go to a card with a
+sound) and 42 (a sound with an animation, no card); and the sounds some age handlers
+take as an argument: on Myst Island a courtyard box raising or sinking the ship (105),
+the dock switch opening and shutting the vault (113, 114), a page put into a brother's
+book (115), the clock tower's button raising the gears (116) and the observatory's go
+button (133), each only where it changes something; Channelwood's pipe bridge (101)
+and a lever with no water to work it (129), and Selenitic's receiver source buttons
+(105 to 109), always. A sound is the `MSND` the ID names, or the one its `MJMP` names;
+one the archive does not have is left out. The sounds of a card's `INIT` and `EXIT`
+scripts, and those the engine plays for controls held with the mouse, are not played.
+
+The game plays these sounds on one channel: a sound that starts cuts off the one
+playing. A sound is heard if time passes before the next starts: the script waits for
+it (27, or 46 after it), pauses (39), runs a transition (41, 42) or a handler. A sound
+cut off at once is not heard (the clock tower's button starts one sound and, as its
+handler runs, another). The last sound plays on to its end; resuming the background
+sound (32) or linking stops it. A sound heard is played whole on the disc, even where
+the game cuts it off after a pause or a transition.
+
+The sounds are placed by the movie the script plays, its first handler call or the
+movie record's own: those heard before it starts, those playing on as it starts, and
+those started after it. On the disc a button plays its sounds as clips with its other
+clips ([One-shot clips](#one-shot-clips), [Story clips](#story-clips), linking):
+
+- **With no movie** (most clicks), each sound, in order, is held over the look the
+  button arrives on, in the state the press leaves (for a move, as the scene arrived
+  in shows it once entered: its variables reset and its `on_enter` run), then play is
+  there: a switch sounds over its new position, footsteps over the card walked to. A
+  click that only plays sounds, which the lowering otherwise drops, is a button that
+  plays them and shows the scene again; it is shown where the hotspot is enabled, and
+  leads nowhere new, so it keeps no state alive that nothing else leads on from.
+- **With a movie**, the sounds heard before it are held over the look pressed on, the
+  sounds playing on as it starts are mixed into its first clip from the clip's start
+  (`ClipSource::mixed`, `ld_media::encode_mixed`), with the movie's own sound if it has
+  one, and the sounds after it are held over the look arrived on.
+
+Where the look a sound is held over differs between the states the button is shown
+in, the button becomes copies, one for each set of clips, as for the movies
+([One-shot clips](#one-shot-clips)). The copies are told apart only by state the
+scene reads already, so that a scene's conditions read no more than before, and only
+as finely as the look pressed on, so that a scene's menus multiply no more than its
+looks do: where the look arrived on depends on other state (a card whose look the
+scene does not show, or another age), or differs between states that show one look
+pressed on, the sounds after the press are held over the look pressed on instead,
+before the move, or, after a movie, left out. A clip of a sound held over a look
+lasts as long as the sound (its `WAVE` header), and clips of the same sound over the
+same still are one. The lowering report counts the buttons that play a click's sounds
+(`StateReport::click_sounds`) and those whose sounds were all left out
+(`click_sounds_left`).
 
 ## State variants
 

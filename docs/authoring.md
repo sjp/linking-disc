@@ -527,8 +527,11 @@ rendered as a still is; an archive's image; or a black card of 544×333), at its
 in the middle, at the quantiser of decision 0004, in a pool of `--jobs` threads gathered
 in order, with the sound resource the clip names or else the movie's own sound, if it
 has an audio stream, from the sound stage: the part of it the clip plays, cut from the
-decoded samples (`Sound::MoviePart`), for a part of a movie, and none backwards. A clip with no movie (a linking sound over
-black) is the backdrop held still for as many frames as its sound lasts, rounded up
+decoded samples (`Sound::MoviePart`), for a part of a movie, and none backwards. The
+sound resources a clip mixes over it (`ClipSource::mixed`, a click's sounds playing as
+a movie starts) are mixed into that sound from its start, or into silence, for as long
+as the longest lasts (`ld_media::encode_mixed`, in the sound stage). A clip with no
+movie (a linking sound or a click's sound over a look) is the backdrop held still for as many frames as its sound lasts, rounded up
 (`ld_media::encode_held`, in the same stage, keyed on the picture's pixels, the frame
 count, the standard and the encoder's settings). The
 manifest's `clips` stage has one key and one output hash for them all, as `stills` has,
@@ -563,8 +566,8 @@ frame of silence is mono at 128 kbit/s too, so that every menu's audio stream ha
 format; both backends declare it as one channel (dvdauthor reads it from the frame).
 
 The build runs the stage for the soundtrack of every clip whose movie has one, and for
-the linking sounds that links play (the `clips` stage, above); the other sounds (the
-cards' and the clicks') are not on the disc yet. A sound plays only while its clip's pictures do: the muxer leaves out the
+the linking sounds that links play and the sounds of clicks (the `clips` stage, above);
+the cards' background sounds are not on the disc yet. A sound plays only while its clip's pictures do: the muxer leaves out the
 frames that would start after the last picture. `linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the
