@@ -264,10 +264,11 @@ fn every_story_movie_is_played() {
     assert_eq!(played(&game, &STORY), 31);
 }
 
-/// The movies that loop on their cards, by archive: the gulls, the boiler's fire, the
-/// imager's water and the water seen on the way to it, Channelwood's windmills and
-/// pipes, Selenitic's fountain and fires, Atrus seen from afar.
-const LOOPS: [(&str, &[&str]); 4] = [
+/// The movies that loop on their cards, by archive: the gulls, the boiler's fire and
+/// gauge, the imager's water and the water seen on the way to it, the butterflies (on
+/// arrival), Channelwood's windmills and pipes, Selenitic's fountain and fires, Atrus
+/// seen from afar; and the scrubbed and simulated movies, as clips of their redesigns.
+const LOOPS: [(&str, &[&str]); 6] = [
     (
         "myst",
         &[
@@ -276,6 +277,7 @@ const LOOPS: [(&str, &[&str]); 4] = [
             "myst/birds3",
             "myst/cabfire",
             "myst/cabfirfr",
+            "myst/gar4wbf2",
             "myst/vlt1watr",
             "myst/vlt2watr",
             "myst/vlt3watr",
@@ -331,6 +333,25 @@ const LOOPS: [(&str, &[&str]); 4] = [
         &["selen/calnorth", "selen/calsouth", "selen/fountn"],
     ),
     (
+        "stone",
+        &[
+            "stone/achholo",
+            "stone/generatr",
+            "stone/sirsphee",
+            "stone/sirsphww",
+        ],
+    ),
+    (
+        "mechan",
+        &[
+            "mech/birdcrnk",
+            "mech/hcgears",
+            "mech/holoon",
+            "mech/lwrgear2",
+            "mech/s_bird",
+        ],
+    ),
+    (
         "dunny",
         &[
             "dunny/atrleft",
@@ -345,11 +366,11 @@ const LOOPS: [(&str, &[&str]); 4] = [
 
 #[test]
 #[ignore = "needs the archives extracted from the real source disc in work/"]
-fn every_loop_is_played() {
+fn every_loop_and_continuous_movie_is_played() {
     let Some(game) = lowered() else {
         return;
     };
-    assert_eq!(played(&game, &LOOPS), 57);
+    assert_eq!(played(&game, &LOOPS), 67);
     // The brothers' messages loop on their books, by the pages in them: seven looks of
     // one still, each with its own motion.
     let book = game

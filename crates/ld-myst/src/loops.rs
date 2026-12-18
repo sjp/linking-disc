@@ -20,6 +20,7 @@ use crate::clips::{
     ClipBackdrop, ClipLayer, ClipPart, ClipPlace, ClipSource, ClipSpan, edge, millis,
 };
 use crate::movie_name;
+use crate::one_shots::{FORTRESS_TURN, HOLOGRAM_RISEN};
 
 /// The switch variable that stands for no variable (*guess*).
 const NO_VARIABLE: u16 = 0xFFFF;
@@ -208,6 +209,28 @@ const HANDLER_LOOPS: &[HandlerLoop] = &[
         handler: 218,
         number: 307,
         movies: &[None, held("myst/cabcgfar", 254, 137, GAUGE_FULL)],
+    },
+    // Mechanical's fortress gears, held at the direction the fortress faces (var 5):
+    // their movie holds two directions 3 s apart and loops round.
+    HandlerLoop {
+        stack: "mechan",
+        card: 6156,
+        handler: 205,
+        number: 5,
+        movies: &[
+            held("mech/hcgears", 246, 0, 0),
+            held("mech/hcgears", 246, 0, FORTRESS_TURN),
+            held("mech/hcgears", 246, 0, 0),
+            held("mech/hcgears", 246, 0, FORTRESS_TURN),
+        ],
+    },
+    // Stoneship: Achenar's hologram, held where it has risen while it is on (var 29).
+    HandlerLoop {
+        stack: "stone",
+        card: 2013,
+        handler: 200,
+        number: 29,
+        movies: &[None, held("stone/achholo", 192, 7, HOLOGRAM_RISEN)],
     },
     // The imager, while it shows the water (var 45).
     HandlerLoop {

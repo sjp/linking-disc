@@ -290,6 +290,39 @@ const SHAFT: [u32; 4] = [2950, 5900, 8850, 11800];
 /// The outside view of the elevator, down from the fortress and back up; 960 600ths.
 const ELEVATOR_TURN: u32 = 1600;
 
+/// Every card whose movie the game plays once as the card is shown, besides the
+/// story's: the buttons that arrive on it play it.
+pub(crate) const ARRIVALS: &[Arrival] = &[
+    // Myst Island's garden: the butterflies, which handler 206 plays from the card's
+    // movie record (hotspot 5) the first time the card is shown; the disc plays them
+    // on every arrival.
+    Arrival {
+        stack: "myst",
+        card: 4256,
+        cases: &[case(
+            &[],
+            &[shot("myst/gar4wbf2", 192, 155, Over::LookOf(4256))],
+        )],
+    },
+    // Mechanical's fortress simulator: its start-up movie, as the card is shown. The
+    // simulation it then runs changes nothing, and its levers have no button.
+    Arrival {
+        stack: "mechan",
+        card: 6044,
+        cases: &[case(
+            &[],
+            &[shot("mech/holoon", 208, 1, Over::LookOf(6044))],
+        )],
+    },
+];
+
+/// Where Achenar's hologram (Stoneship) has risen: 400 of the game's 600ths of a
+/// second.
+pub(crate) const HOLOGRAM_RISEN: u32 = 667;
+/// How far the fortress's gears (Mechanical) turn from one direction to the next: 1,800
+/// of the game's 600ths of a second.
+pub(crate) const FORTRESS_TURN: u32 = 3000;
+
 /// Every hotspot that plays one-shot clips, by archive, card and hotspot.
 pub(crate) const ONE_SHOTS: &[OneShot] = &[
     // Myst Island. The library elevator, up and down, over the pictures its scripts draw.
@@ -594,6 +627,44 @@ pub(crate) const ONE_SHOTS: &[OneShot] = &[
         1,
         &[case(&[], &[shot("stone/tuncup", 259, 161, Over::Look)])],
     ),
+    // Achenar's hologram (card 2013): its button turns it on, playing it as far as
+    // it rises (0 to 400 of the game's 600ths of a second), or off (1,800 to 2,000);
+    // the slider that scrubs it while on has no button, so it stays where it rose.
+    hotspot(
+        "stone",
+        2013,
+        1,
+        &[
+            case(
+                &[(29, 0)],
+                &[shot("stone/achholo", 192, 7, Over::Look).part(0, Some(HOLOGRAM_RISEN))],
+            ),
+            case(
+                &[(29, 1)],
+                &[shot("stone/achholo", 192, 7, Over::Look).part(3000, Some(3333))],
+            ),
+        ],
+    ),
+    // The generator's handle, cranked once to charge the battery.
+    hotspot(
+        "stone",
+        2161,
+        0,
+        &[case(&[], &[shot("stone/generatr", 233, 223, Over::Look)])],
+    ),
+    // Sirrus's cloud orbs, which spin while the pointer is over them.
+    own(
+        "stone",
+        2205,
+        0,
+        &[case(&[], &[shot("stone/sirsphee", 220, 66, Over::Look)])],
+    ),
+    own(
+        "stone",
+        2207,
+        0,
+        &[case(&[], &[shot("stone/sirsphww", 216, 67, Over::Look)])],
+    ),
     // Mechanical. The snake box, which only moves.
     own(
         "mechan",
@@ -692,6 +763,54 @@ pub(crate) const ONE_SHOTS: &[OneShot] = &[
             &[shot("mech/sstairs", 199, 109, Over::Image(6264))],
         )],
     ),
+    // The elevator rotation's lever: the cog turns and runs down, and the elevator
+    // turns a step.
+    hotspot(
+        "mechan",
+        6180,
+        1,
+        &[case(&[], &[shot("mech/lwrgear2", 149, -2, Over::Look)])],
+    ),
+    // The fortress rotation's speed lever: the gears turn the fortress on to the next
+    // direction. Their movie holds two directions, 3 s apart, and loops round.
+    hotspot(
+        "mechan",
+        6156,
+        1,
+        &[
+            case(
+                &[(5, 0)],
+                &[shot("mech/hcgears", 246, 0, Over::Look).part(0, Some(FORTRESS_TURN))],
+            ),
+            case(
+                &[(5, 1)],
+                &[shot("mech/hcgears", 246, 0, Over::Look)
+                    .part(FORTRESS_TURN, Some(2 * FORTRESS_TURN))],
+            ),
+            case(
+                &[(5, 2)],
+                &[shot("mech/hcgears", 246, 0, Over::Look).part(0, Some(FORTRESS_TURN))],
+            ),
+            case(
+                &[(5, 3)],
+                &[shot("mech/hcgears", 246, 0, Over::Look)
+                    .part(FORTRESS_TURN, Some(2 * FORTRESS_TURN))],
+            ),
+        ],
+    ),
+    // Sirrus's mechanical bird: the crank, turned once, then the bird's song.
+    own(
+        "mechan",
+        6220,
+        0,
+        &[case(
+            &[],
+            &[
+                shot("mech/birdcrnk", 254, 221, Over::Look),
+                shot("mech/s_bird", 218, 26, Over::Look),
+            ],
+        )],
+    ),
 ];
 
 /// The card of a scene: the lower 16 bits of its ID.
@@ -748,6 +867,23 @@ pub(crate) struct Arrival {
     pub cases: &'static [Case],
 }
 
+/// Whether a button or an arrival of the tables plays `movie`: a movie the engine holds
+/// paused as its card is shown, until a button plays it.
+pub(crate) fn played_by_buttons(movie: &str) -> bool {
+    ONE_SHOTS
+        .iter()
+        .chain(crate::story::STORY)
+        .flat_map(|e| e.cases)
+        .chain(
+            crate::story::ARRIVALS
+                .iter()
+                .chain(ARRIVALS)
+                .flat_map(|e| e.cases),
+        )
+        .flat_map(|c| c.shots)
+        .any(|s| s.movie == movie)
+}
+
 /// The variables that choose the clips of `stack`'s buttons and arrivals, as `model`
 /// reads them: the lowering keeps the effects on them, so that the clips can be chosen
 /// by them.
@@ -758,6 +894,7 @@ pub(crate) fn chosen_by(stack: &Stack, model: &mut StateModel<'_>) -> BTreeSet<V
         .map(|e| (e.stack, e.card, e.cases));
     let arrivals = crate::story::ARRIVALS
         .iter()
+        .chain(ARRIVALS)
         .map(|e| (e.stack, e.card, e.cases));
     let mut chosen = BTreeSet::new();
     for (name, card, cases) in hotspots.chain(arrivals) {
@@ -910,6 +1047,7 @@ pub(crate) fn lower_one_shots(
     }
     for entry in crate::story::ARRIVALS
         .iter()
+        .chain(ARRIVALS)
         .filter(|e| e.stack == stack.name)
     {
         arrive(stack, entry, model, disc, &mut made);

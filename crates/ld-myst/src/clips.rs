@@ -109,6 +109,8 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("mech/hcelev", 3200),
     movie("mech/hhstairs", 2800),
     movie("mech/sstairs", 2500),
+    // Myst Island's butterflies, played as their card is shown ([`ARRIVALS`](crate::one_shots::ARRIVALS)).
+    movie("myst/gar4wbf2", 9167),
     // The movies the engine loops by itself ([`loops`](crate::loops)): the gulls, the
     // boiler's fire and gauge.
     movie("myst/birds1", 17_533),
@@ -118,6 +120,18 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("myst/cabfirfr", 2917),
     movie("myst/cabingau", 2083),
     movie("myst/cabcgfar", 2083),
+    // The movies the engine scrubs or simulates, as a clip per step of their redesign:
+    // Mechanical's fortress gears, simulator, elevator cog and bird; Stoneship's
+    // hologram, generator handle and orbs.
+    movie("mech/hcgears", 6133),
+    movie("mech/holoon", 10_567),
+    movie("mech/lwrgear2", 6200),
+    movie("mech/birdcrnk", 2400),
+    movie("mech/s_bird", 1917),
+    movie("stone/achholo", 3333),
+    movie("stone/generatr", 3300),
+    movie("stone/sirsphee", 3600),
+    movie("stone/sirsphww", 8000),
     // The fires on Selenitic's two cards (movie hotspots that loop by themselves).
     movie("selen/calnorth", 3333),
     movie("selen/calsouth", 3333),
@@ -545,7 +559,11 @@ pub(crate) fn lower_clips(stack: &Stack, disc: &mut Disc) -> BTreeMap<ContentHas
             let Some(listed) = CLIP_MOVIES.iter().find(|m| m.movie == movie) else {
                 continue;
             };
-            if words.len() < 6 || words[5] != 1 || words[2] == 1 {
+            if words.len() < 6
+                || words[5] != 1
+                || words[2] == 1
+                || crate::one_shots::played_by_buttons(&movie)
+            {
                 continue;
             }
             let (left, top) = (edge(words[0]), edge(words[1]) + 1);
