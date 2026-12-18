@@ -108,7 +108,9 @@ Observations:
   words say; `templalt` (a pinwheel that opens and closes) and `sirsdsk` play once
   when their hotspot is used ([lowering.md › One-shot clips](lowering.md#one-shot-clips)).
   The clock tower's gears and weight (`cl1wg1` to `cl1wg3`, `cl1wlfch`, `cl1wggat`)
-  play together as one clip of several movies.
+  play together as one clip of several movies. The library elevator's `libelev` is
+  unused: no script or handler of the archives names it, and the rides play `libup`
+  and `libdown`; so 46 of the 47 one-shot movies are played.
 
 ### Movie positions
 
@@ -145,8 +147,8 @@ Matches are clear: on most the best place scores 1.5 to 7 and the next best plac
 
 - The **library elevator**'s window movies are darker than the stills; by correlation
   they fit the window at 216, 78, where the scripts around handler 119 draw the
-  window's parts. `libelev` is played by no handler we know of; its first picture is
-  the window at the bottom, so it is given that card.
+  window's parts. `libelev` is played by nothing in the archives, and taken to be
+  unused; its first picture is the window at the bottom, so it is given that card.
 - **Atrus at his desk without the page** (`atr1nopg`) scores 12 by correlation at
   219, 78 against 1 to 5 for his other three movies at 215, 77 or 78; it looks right
   by eye.

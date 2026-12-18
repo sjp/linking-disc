@@ -768,8 +768,10 @@ lever's buttons are shown in has its own clip, so its buttons become a copy for 
 reaches, and the build leaves their looks and clips out
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
 
-Not played: the library elevator's `libelev`, which no script or handler we know of
-plays.
+Not played: the library elevator's `libelev`. No script or handler of the archives names
+it (the movies the engine plays are named only in the engine); the library elevator's
+rides, the only place it could belong, play `libup` and `libdown`, and its first
+picture is the window at the bottom, where the ride down ends. It is taken to be unused.
 
 The lowering report lists, for every movie the scenes play, the number of places that
 play it (`StateReport::movies`: a scene that plays it on arrival or as a look's motion,

@@ -139,8 +139,8 @@ pub const MOVIE_POSITIONS: &[MoviePosition] = &[
     at("myst/fpout", "myst", 4166, 167, 5),
     at("myst/gar4wbf1", "myst", 4256, 192, 155),
     at("myst/gears", "myst", 4006, 305, 34),
-    // The library elevator's window. `libelev` is played by no handler that we know of;
-    // its first picture is the window at the bottom.
+    // The library elevator's window. `libelev` is played by nothing in the archives,
+    // and is taken to be unused; its first picture is the window at the bottom.
     at("myst/libelev", "myst", 4379, 216, 78),
     at("myst/libup", "myst", 4379, 216, 78),
     at("myst/libup", "myst", 4383, 216, 78),
