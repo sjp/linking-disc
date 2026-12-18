@@ -399,8 +399,17 @@ so the card always starts at 0 and no entry effect depends on var 40. While the 
 are shut, the card's still draws each gear and the weight as the game does, its movie
 held at the picture of its position or step over the card's picture of the gears shut
 (`gears.rs`), a still for each combination play reaches; once they are open it is the
-card's picture of the gears open. The movies played as a lever turns them are left for
-later.
+card's picture of the gears open. Each of the levers' buttons plays the movies as the
+game does, together in one clip over the card's picture of the gears shut, every gear
+and the weight drawn where it stands: a pull turns the lever's gear and the middle one
+and lets the weight down a step; held, the middle gear turns once more and the weight
+goes down another step once those movies have played; when the gears open, the weight
+then drops to the floor and the gate opens. The reset lever's button turns each gear on
+to where it starts, winds the weight up and shuts the gate if it was open, together
+(*likely*: which way the engine turns the gears back is not in the data). The movies
+have no sound. As the clip differs in each state the buttons are shown in,
+they become a copy for each, which do what the button did
+([lowering.md › One-shot clips](lowering.md#one-shot-clips)).
 
 The clock's time is part of the island's state that the reachability check explores
 as a product (the shore draws the wheels' picture by it, and the hands' close-ups the

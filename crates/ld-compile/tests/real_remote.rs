@@ -43,13 +43,15 @@ fn myst_island_dispatcher_command_counts() {
         .unwrap()
         .disc;
 
-    // Four scenes have 309 menus each, more than a titleset holds under either
-    // backend's limits until the menus no play reaches are pruned; the native writer
-    // takes up to 32,767 program chains per domain, so the counts are for titlesets of
-    // 512 menus and of 320, just above that.
-    for menus_per_titleset in [512, 320] {
+    // Some scenes have more menus than a titleset holds under either backend's limits
+    // until the menus no play reaches are pruned, the clock tower's gears the most
+    // (1,467), whose clips could also take more bytes than a titleset's menus hold; the
+    // native writer takes up to 32,767 program chains per domain, so the counts are for
+    // titlesets of 2,048 menus and of 1,500, just above that.
+    for menus_per_titleset in [2048, 1500] {
         let limits = Limits {
             menus_per_titleset,
+            menu_vob_bytes: u64::MAX,
             ..Limits::NATIVE
         };
         let name = format!("native, {menus_per_titleset} menus per titleset");

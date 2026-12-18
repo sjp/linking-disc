@@ -32,8 +32,9 @@ use ld_compile::{AdjacencyOverrides, Limits, allocate};
 use ld_dvd::{Backend, ClipMedia, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
 use ld_ir::{MediaKind, MediaRef, SceneId, VideoStandard};
 use ld_media::{
-    Backdrop, Held, Layer, Line, MOVIE_QUANTISER, Screen, Sound, composite, draw_lines,
-    encode_clip, encode_held, encode_sound, encode_still,
+    Backdrop, Held, Layer, LayerPart, LayeredClip, Line, MOVIE_QUANTISER, MovieLayer, Screen,
+    Sound, composite, draw_lines, encode_clip, encode_held, encode_layered, encode_sound,
+    encode_still,
 };
 use ld_mohawk::{Archive, Tag, decode_image};
 use ld_myst::{
@@ -918,6 +919,50 @@ fn make_clips(
                 (None, _) => None,
             };
             let encoded = match &source.movie {
+                None if !source.layers.is_empty() => {
+                    let paths: Vec<_> = source
+                        .layers
+                        .iter()
+                        .map(|l| files.join("qtw").join(format!("{}.mov", l.movie)))
+                        .collect();
+                    let parts: Vec<Vec<LayerPart>> = source
+                        .layers
+                        .iter()
+                        .map(|l| {
+                            l.parts
+                                .iter()
+                                .map(|p| LayerPart {
+                                    start_millis: p.start_millis,
+                                    span: media_span(p.span),
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    let layers: Vec<MovieLayer<'_>> = source
+                        .layers
+                        .iter()
+                        .zip(&paths)
+                        .zip(&parts)
+                        .map(|((l, path), parts)| MovieLayer {
+                            movie: path,
+                            left: l.left,
+                            top: l.top,
+                            parts,
+                        })
+                        .collect();
+                    encode_layered(
+                        cache,
+                        &ffmpeg,
+                        &ffprobe,
+                        &LayeredClip {
+                            look: &look,
+                            layers: &layers,
+                            standard,
+                            quantiser: MOVIE_QUANTISER,
+                        },
+                    )
+                    .with_context(|| format!("cannot encode clip {}", clip.hash))?
+                }
                 Some(movie) => {
                     let path = files.join("qtw").join(format!("{movie}.mov"));
                     let (left, top) = match source.place {
@@ -943,11 +988,7 @@ fn make_clips(
                             },
                             standard,
                             quantiser: MOVIE_QUANTISER,
-                            span: ld_media::Span {
-                                from_millis: source.span.from_millis,
-                                to_millis: source.span.to_millis,
-                                backwards: source.span.backwards,
-                            },
+                            span: media_span(source.span),
                         },
                     )
                     .with_context(|| format!("cannot encode clip {} of {movie}", clip.hash))?
@@ -1058,6 +1099,15 @@ fn render_still<R: Read + Seek>(
         );
     }
     Ok(picture)
+}
+
+/// The part of a movie a clip plays, as ld-media takes it.
+fn media_span(span: ClipSpan) -> ld_media::Span {
+    ld_media::Span {
+        from_millis: span.from_millis,
+        to_millis: span.to_millis,
+        backwards: span.backwards,
+    }
 }
 
 /// The pictures of movies that stills draw held, each decoded once by the worker that

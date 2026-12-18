@@ -76,11 +76,13 @@ fn player() -> Option<Player> {
     let stack = Stack::read("myst", &mut archive).unwrap();
     let graph = NavGraph::build(&stack, start_card("myst").unwrap()).unwrap();
     let lowering = lower_stack_with_state(&stack, &graph, &mut archive).unwrap();
-    // Some scenes have more menus than a titleset holds until the menus no play
+    // Some scenes have more menus than a titleset holds, and the clock tower's gears
+    // clips that could take more bytes than its menus hold, until the menus no play
     // reaches are pruned; the native writer takes up to 32,767 program chains in a
     // titleset's menu domain.
     let limits = Limits {
         menus_per_titleset: 4096,
+        menu_vob_bytes: u64::MAX,
         ..Limits::NATIVE
     };
     Some(Player::new(lowering.disc, &limits))

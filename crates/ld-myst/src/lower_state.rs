@@ -346,7 +346,8 @@ fn movies_played(
         let mut places: Vec<BTreeSet<&str>> = vec![
             arrival
                 .chain(looks)
-                .filter_map(|c| clips.get(&c.media.hash)?.movie.as_deref())
+                .filter_map(|c| clips.get(&c.media.hash))
+                .flat_map(crate::ClipSource::movies)
                 .collect(),
         ];
         for b in &scene.buttons {
@@ -354,7 +355,8 @@ fn movies_played(
                 b.action
                     .clips
                     .iter()
-                    .filter_map(|c| clips.get(&c.media.hash)?.movie.as_deref())
+                    .filter_map(|c| clips.get(&c.media.hash))
+                    .flat_map(crate::ClipSource::movies)
                     .collect(),
             );
         }

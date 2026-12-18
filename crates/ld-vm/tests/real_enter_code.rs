@@ -62,11 +62,13 @@ fn the_code_shown_loads_the_checkpoint_back() {
         .disc;
     let checkpoints = disc.checkpoints.clone().unwrap();
     let codes = SaveCodes::new(&disc).unwrap().unwrap();
-    // Some scenes have more menus than a titleset holds until the menus no play
+    // Some scenes have more menus than a titleset holds, and the clock tower's gears
+    // clips that could take more bytes than its menus hold, until the menus no play
     // reaches are pruned; the native writer takes up to 32,767 program chains in a
     // titleset's menu domain.
     let limits = Limits {
         menus_per_titleset: 4096,
+        menu_vob_bytes: u64::MAX,
         ..Limits::NATIVE
     };
     let program = compile(

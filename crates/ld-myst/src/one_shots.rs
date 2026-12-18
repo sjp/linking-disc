@@ -10,7 +10,10 @@
 //! shown in, the button becomes one copy per set of clips, each shown in its states, so
 //! that every clip ends on the look the player then sees. A hotspot that changes nothing
 //! (a box that only plays its movie) gets a button of its own that plays the clips and
-//! shows the card again. The same machinery plays the story's movies
+//! shows the card again. A machine whose parts move together, each drawn by a movie
+//! (the clock tower's gears and weight), has its clip worked out from its state before
+//! and after the press instead ([`Composed`]): its movies played together, each where
+//! it stands. The same machinery plays the story's movies
 //! ([`story`](crate::story)), also on every button that arrives on a card whose movie
 //! starts as it is shown ([`Arrival`]). The place, part and way of each movie are plain facts: the
 //! places as `docs/media.md` (Movie positions) finds them, the parts of the movies that
@@ -25,7 +28,8 @@ use ld_ir::{
 };
 
 use crate::Stack;
-use crate::clips::{ClipBackdrop, ClipPlace, ClipSource, ClipSpan, millis};
+use crate::clips::{ClipBackdrop, ClipLayer, ClipPlace, ClipSource, ClipSpan, millis};
+use crate::gears;
 use crate::lower_state::BUTTON_ID_STEP;
 use crate::state::{Read, StateModel, Tri, factor, in_set};
 
@@ -46,7 +50,27 @@ pub(crate) struct OneShot {
     pub own_button: bool,
     /// What its buttons play: the first case that holds.
     pub cases: &'static [Case],
+    /// What its buttons play, worked out from the state, in place of cases.
+    pub composed: Option<Composed>,
 }
+
+/// The clip a hotspot's buttons play worked out from the values before and after the
+/// press, for a machine whose parts the game draws with a movie each: the parts' movies
+/// played together over the card's own picture, each where it stands.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Composed {
+    /// The catalogue numbers it is worked out from, read as the card reads them.
+    pub numbers: &'static [u16],
+    /// The movies, from each number's value before the press and after it; none where
+    /// the button plays nothing.
+    pub layers: ComposeLayers,
+}
+
+/// The values of catalogue numbers, as a composed clip reads them.
+pub(crate) type Values<'a> = &'a dyn Fn(u16) -> u16;
+
+/// The movies of a composed clip, from the values before the press and after it.
+pub(crate) type ComposeLayers = fn(Values<'_>, Values<'_>) -> Option<Vec<ClipLayer>>;
 
 /// The clips a hotspot's button plays when its case holds.
 #[derive(Clone, Copy, Debug)]
@@ -150,6 +174,24 @@ pub(crate) const fn hotspot(
         hotspot,
         own_button: false,
         cases,
+        composed: None,
+    }
+}
+
+const fn composed(
+    stack: &'static str,
+    card: u16,
+    hotspot: u16,
+    numbers: &'static [u16],
+    layers: ComposeLayers,
+) -> OneShot {
+    OneShot {
+        stack,
+        card,
+        hotspot,
+        own_button: false,
+        cases: &[],
+        composed: Some(Composed { numbers, layers }),
     }
 }
 
@@ -160,6 +202,7 @@ const fn own(stack: &'static str, card: u16, hotspot: u16, cases: &'static [Case
         hotspot,
         own_button: true,
         cases,
+        composed: None,
     }
 }
 
@@ -232,6 +275,30 @@ pub(crate) const ONE_SHOTS: &[OneShot] = &[
         4006,
         0,
         &[case(&[(12, 0)], &[shot("myst/gears", 305, 34, Over::Look)])],
+    ),
+    // The gears in the clock tower: each lever turns its gear and the middle one and
+    // lets the weight down, and the reset lever winds it up again, the movies of every
+    // gear, the weight and the gate played together.
+    composed(
+        gears::STACK,
+        gears::CARD,
+        4,
+        gears::NUMBERS,
+        |before, after| gears::lever_clip(gears::Lever::Left, before, after),
+    ),
+    composed(
+        gears::STACK,
+        gears::CARD,
+        3,
+        gears::NUMBERS,
+        |before, after| gears::lever_clip(gears::Lever::Right, before, after),
+    ),
+    composed(
+        gears::STACK,
+        gears::CARD,
+        2,
+        gears::NUMBERS,
+        gears::reset_clip,
     ),
     // The imager's play button, by the recording selected (var 51: 0 none, 1 the
     // mountain, 2 the water, 3 Atrus's message, 4 the marker switches) and whether it is
@@ -635,6 +702,15 @@ pub(crate) fn chosen_by(stack: &Stack, model: &mut StateModel<'_>) -> BTreeSet<V
             chosen.extend(model.sources_of(&read));
         }
     }
+    for entry in ONE_SHOTS.iter().filter(|e| e.stack == stack.name) {
+        let (Some(card), Some(composed)) = (stack.cards.get(&entry.card), entry.composed) else {
+            continue;
+        };
+        for &n in composed.numbers {
+            let read = model.read(card, n);
+            chosen.extend(model.sources_of(&read));
+        }
+    }
     chosen
 }
 
@@ -671,6 +747,12 @@ pub(crate) fn lower_one_shots(
             .cases
             .iter()
             .flat_map(|c| c.when.iter().map(|&(n, _)| n))
+            .chain(
+                entry
+                    .composed
+                    .iter()
+                    .flat_map(|c| c.numbers.iter().copied()),
+            )
             .collect();
         let reads: BTreeMap<u16, Read> = numbers
             .into_iter()
@@ -786,6 +868,7 @@ fn arrive(
         hotspot: 0,
         own_button: false,
         cases: entry.cases,
+        composed: None,
     };
     for index in 0..disc.scenes.len() {
         let scene = disc.scenes[index].id;
@@ -871,7 +954,7 @@ fn split(
             })
         })
         .collect();
-    if cases.is_empty() {
+    if cases.is_empty() && entry.composed.is_none() {
         return vec![button];
     }
     // The values that choose the clips and the looks they end on.
@@ -926,12 +1009,22 @@ fn split(
                     .all(|&(n, v)| model.eval_any(&reads[&n], &value) == v)
             });
             let after_value = |id: VariableId| at(id).map_or(0, |k| after[k]);
-            let clips: Vec<Clip> = case.map_or_else(Vec::new, |c| {
-                c.shots
-                    .iter()
-                    .map(|s| clip(stack, s, look_of(s.over), &after_value, made))
-                    .collect()
-            });
+            let clips: Vec<Clip> = match entry.composed {
+                Some(composed) => {
+                    let before = |n: u16| model.eval_any(&reads[&n], &value);
+                    let after = |n: u16| model.eval_any(&reads[&n], &after_value);
+                    (composed.layers)(&before, &after)
+                        .map(|layers| layered(stack, entry.card, layers, made))
+                        .into_iter()
+                        .collect()
+                }
+                None => case.map_or_else(Vec::new, |c| {
+                    c.shots
+                        .iter()
+                        .map(|s| clip(stack, s, look_of(s.over), &after_value, made))
+                        .collect()
+                }),
+            };
             match groups.iter_mut().find(|(c, _)| *c == clips) {
                 Some((_, rows)) => {
                     rows.insert(row.clone());
@@ -1011,10 +1104,38 @@ fn clip(
         },
         sound: None,
         span: shot.span,
+        layers: Vec::new(),
     };
     let whole = millis(shot.movie).expect("the movie's length is known");
     let to = shot.span.to_millis.unwrap_or(whole).min(whole);
     let clip = source.clip(to.saturating_sub(shot.span.from_millis).max(1));
+    made.sources.insert(clip.media.hash, source);
+    clip
+}
+
+/// The clip that plays `layers` together over the picture `card` of `stack` shows by
+/// default, its own.
+fn layered(stack: &Stack, card: u16, layers: Vec<ClipLayer>, made: &mut OneShots) -> Clip {
+    let image = stack
+        .cards
+        .get(&card)
+        .and_then(crate::Card::default_image)
+        .expect("a card of the stack has a picture");
+    let source = ClipSource {
+        movie: None,
+        backdrop: ClipBackdrop::Image {
+            stack: stack.name.clone(),
+            image,
+        },
+        place: ClipPlace::At { left: 0, top: 0 },
+        sound: None,
+        span: ClipSpan::WHOLE,
+        layers,
+    };
+    let length = source
+        .layers_millis(millis)
+        .expect("the layers' movies' lengths are known");
+    let clip = source.clip(length.max(1));
     made.sources.insert(clip.media.hash, source);
     clip
 }
@@ -1140,6 +1261,7 @@ mod tests {
             hotspot: 5,
             own_button: false,
             cases: CASES,
+            composed: None,
         };
         let mut next = 1;
         let mut fresh = || {

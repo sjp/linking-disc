@@ -20,11 +20,17 @@ use ld_myst::{Age, BUTTON_ID_STEP, NavGraph, Stack, lower_game, start_card};
 const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"];
 
 /// The one-shot movies the game plays from a hotspot, by archive: rides, doors,
-/// stairs, bridges and the rest; and the two fires of Selenitic, which loop.
+/// stairs, bridges, the clock tower's gears and the rest; and the two fires of
+/// Selenitic, which loop.
 const PLAYED: [(&str, &[&str]); 5] = [
     (
         "myst",
         &[
+            "myst/cl1wg1",
+            "myst/cl1wg2",
+            "myst/cl1wg3",
+            "myst/cl1wggat",
+            "myst/cl1wlfch",
             "myst/fpin",
             "myst/fpout",
             "myst/gears",
@@ -265,7 +271,7 @@ fn every_one_shot_movie_is_played_by_its_hotspot() {
         return;
     };
     // Every one-shot movie is played, by the reports.
-    assert_eq!(played(&game, &PLAYED), 41);
+    assert_eq!(played(&game, &PLAYED), 46);
 
     // The copies of a button do what it did, and are never shown together.
     for scene in &game.disc.scenes {

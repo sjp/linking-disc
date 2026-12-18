@@ -107,6 +107,8 @@ Observations:
   Since then: `calnorth` and `calsouth` show a fire, and loop on the disc, as their
   words say; `templalt` (a pinwheel that opens and closes) and `sirsdsk` play once
   when their hotspot is used ([lowering.md › One-shot clips](lowering.md#one-shot-clips)).
+  The clock tower's gears and weight (`cl1wg1` to `cl1wg3`, `cl1wlfch`, `cl1wggat`)
+  play together as one clip of several movies.
 
 ### Movie positions
 

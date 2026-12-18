@@ -148,7 +148,16 @@ fn player(name: &str, start: u16) -> Option<Player> {
     }];
     let mut disc = lower_game(&mut ages).unwrap().disc;
     disc.entry = SceneId(start.into());
-    Some(Player::new(disc, &Limits::NATIVE))
+    // The clock tower's gears have more looks than a titleset holds, and clips that
+    // could take more bytes than its menus hold, until the menus no play reaches are
+    // pruned; the native writer takes up to 32,767 program chains in a titleset's menu
+    // domain.
+    let limits = Limits {
+        menus_per_titleset: 4096,
+        menu_vob_bytes: u64::MAX,
+        ..Limits::NATIVE
+    };
+    Some(Player::new(disc, &limits))
 }
 
 impl Player {

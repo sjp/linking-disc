@@ -61,15 +61,15 @@ pub(crate) const MIDDLE_GEAR: u16 = 1114;
 pub(crate) const BOTTOM_GEAR: u16 = 1115;
 pub(crate) const WEIGHT: u16 = 1116;
 /// The steps the weight goes down before it reaches the floor.
-const WEIGHT_BOTTOM: u16 = 9;
+pub(crate) const WEIGHT_BOTTOM: u16 = 9;
 /// The gears open, var 40. While it is 1 the gears are where the engine opens them
 /// and the weight is on the floor, which the disc keeps with the gears and the weight
 /// at 0; while it is 0, the gears' values are their positions, 0 for the one the gears
 /// start at when wound up.
 pub(crate) const GEARS_OPEN: u16 = 40;
 /// The positions, top to bottom, that open the gears, on the same scale.
-const ANSWER_GEARS: [u16; 3] = [2, 2, 1];
-const GEAR_VALUES: u16 = 3;
+pub(crate) const ANSWER_GEARS: [u16; 3] = [2, 2, 1];
+pub(crate) const GEAR_VALUES: u16 = 3;
 
 /// The gears' levers, each by its mouse-down, drag and mouse-up handlers: the left
 /// lever turns the top and the middle gears, the right the middle and the bottom ones.

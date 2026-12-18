@@ -749,10 +749,27 @@ open and backwards to shut. A part is a clip of its own (`ClipSpan`), with the p
 movie's sound it covers, if the movie has one and plays forwards; the one-shot movies
 played in parts have none.
 
+The clock tower's gears (card 4113) play several movies at once: a lever turns two
+gears and lets the weight down, and the reset lever turns all three and winds the weight
+up. Their buttons play one clip of all the machine's movies together over the card's own
+picture (the gears shut), each at its place (`ClipSource::layers`, made with
+`ld_media::LayeredClip`): every gear and the weight is drawn where it stands, moving or
+held, so the clip starts on the look before the press and ends on the look after it,
+whose still draws them the same way ([Looks](#looks)). The clip is worked out from the
+gears, the weight and var 40 before and after the press, in place of the table's cases
+(`one_shots::Composed`, from `gears.rs`): a pull turns its gear and the middle one a
+position each (half a second of each gear's movie) and the weight a step, together;
+held, the middle gear and the weight go on once more after that; if the gears are then
+at the engine's positions, the weight drops to the floor and the gate opens, together.
+The reset lever turns each gear on to where it starts, winds the weight up (its movie
+backwards) and, if they were open, shuts the gate (its movie backwards). Each state the
+lever's buttons are shown in has its own clip, so its buttons become a copy for each
+([puzzles.md](puzzles.md#myst-island-the-clock-tower)); most of those states no play
+reaches, and the build leaves their looks and clips out
+([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
+
 Not played: the library elevator's `libelev`, which no script or handler we know of
-plays, and the clock tower's gears (`cl1wg1` to `cl1wg3`, `cl1wggat`, `cl1wlfch`), whose
-movies play together, two gears and the weight at once, which one clip of one movie
-cannot show.
+plays.
 
 The lowering report lists, for every movie the scenes play, the number of places that
 play it (`StateReport::movies`: a scene that plays it on arrival or as a look's motion,

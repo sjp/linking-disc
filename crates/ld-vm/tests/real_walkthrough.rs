@@ -1029,7 +1029,15 @@ fn every_ending_is_reached_by_a_key_script_on_both_standards() {
         disc.variables.len(),
         t.elapsed().as_secs_f64()
     );
-    let limits = Limits::NATIVE;
+    // The clock tower's gears have more looks than a titleset holds, and clips that
+    // could take more bytes than its menus hold, until the menus no play reaches are
+    // pruned; the native writer takes up to 32,767 program chains in a titleset's menu
+    // domain.
+    let limits = Limits {
+        menus_per_titleset: 4096,
+        menu_vob_bytes: u64::MAX,
+        ..Limits::NATIVE
+    };
     let mut p = Player::new(disc.clone(), &limits);
     println!(
         "compiled: {} menus, in {:.0} s",

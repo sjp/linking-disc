@@ -70,6 +70,11 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("myst/fpin", 5000),
     movie("myst/fpout", 4800),
     movie("myst/gears", 2250),
+    movie("myst/cl1wg1", 1583),
+    movie("myst/cl1wg2", 1583),
+    movie("myst/cl1wg3", 1583),
+    movie("myst/cl1wggat", 2167),
+    movie("myst/cl1wlfch", 3083),
     movie("myst/vltblnk", 4407),
     movie("myst/vltwater", 10_200),
     movie("myst/vltmrkr", 14_067),
@@ -211,6 +216,34 @@ pub struct ClipSource {
     pub sound: Option<ClipSound>,
     /// The part of the movie it plays, and which way.
     pub span: ClipSpan,
+    /// Movies played together over the backdrop, each at its own place, in place of
+    /// `movie` (which is then none, `place` and `span` unused): a clip of a machine
+    /// whose parts the game draws with a movie each.
+    pub layers: Vec<ClipLayer>,
+}
+
+/// A movie of a clip of several, at its own place on the backdrop, playing parts of
+/// itself at given times and holding its picture between them (`ld_media::MovieLayer`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ClipLayer {
+    /// The movie, as [`movie_name`] names it.
+    pub movie: String,
+    /// Its left edge on the backdrop.
+    pub left: i32,
+    /// Its top edge.
+    pub top: i32,
+    /// Its parts, in the order they start.
+    pub parts: Vec<ClipPart>,
+}
+
+/// A part of a layer's movie and when it starts; one of no length (its end at its start)
+/// holds the picture at its start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClipPart {
+    /// When it starts, in milliseconds from the clip's start.
+    pub start_millis: u32,
+    /// The part of the movie, and which way.
+    pub span: ClipSpan,
 }
 
 /// The part of a movie a clip plays, and which way: the whole movie forwards, or a part
@@ -286,7 +319,31 @@ impl ClipSource {
             place: ClipPlace::At { left, top },
             sound: None,
             span: ClipSpan::WHOLE,
+            layers: Vec::new(),
         }
+    }
+
+    /// The movies it plays: its movie, or its layers'.
+    pub fn movies(&self) -> impl Iterator<Item = &str> {
+        self.movie
+            .as_deref()
+            .into_iter()
+            .chain(self.layers.iter().map(|l| l.movie.as_str()))
+    }
+
+    /// How long its layers play, in milliseconds, with each movie's length as `length`
+    /// gives it: until the last part has played.
+    pub fn layers_millis(&self, length: impl Fn(&str) -> Option<u32>) -> Option<u32> {
+        let mut end = 0;
+        for layer in &self.layers {
+            let whole = length(&layer.movie)?;
+            for part in &layer.parts {
+                let to = part.span.to_millis.unwrap_or(whole).min(whole);
+                let from = part.span.from_millis.min(to);
+                end = end.max(part.start_millis + (to - from));
+            }
+        }
+        Some(end)
     }
 
     /// The clip's name: the SHA-256 of a text listing what it is made from.
@@ -299,7 +356,10 @@ impl ClipSource {
                 place: ClipPlace::At { left, top },
                 sound: None,
                 span: ClipSpan::WHOLE,
-            } => format!("clip\nmovie {movie}\nstill {still}\nat {left} {top}\n"),
+                layers,
+            } if layers.is_empty() => {
+                format!("clip\nmovie {movie}\nstill {still}\nat {left} {top}\n")
+            }
             _ => {
                 let mut text = String::from("clip\n");
                 match &self.movie {
@@ -320,15 +380,14 @@ impl ClipSource {
                 if let Some(sound) = &self.sound {
                     text += &format!("sound {} {}\n", sound.stack, sound.id);
                 }
-                let span = self.span;
-                if span != ClipSpan::WHOLE {
-                    let to = span.to_millis.map_or("end".to_owned(), |t| t.to_string());
-                    let way = if span.backwards {
-                        "backwards"
-                    } else {
-                        "forwards"
-                    };
-                    text += &format!("span {} {to} {way}\n", span.from_millis);
+                if self.span != ClipSpan::WHOLE {
+                    text += &format!("span {}\n", span_text(self.span));
+                }
+                for layer in &self.layers {
+                    text += &format!("layer {} {} {}\n", layer.movie, layer.left, layer.top);
+                    for part in &layer.parts {
+                        text += &format!("part {} {}\n", part.start_millis, span_text(part.span));
+                    }
                 }
                 text
             }
@@ -346,6 +405,17 @@ impl ClipSource {
             millis,
         }
     }
+}
+
+/// A span's start, end and way, as a clip's name lists them.
+fn span_text(span: ClipSpan) -> String {
+    let to = span.to_millis.map_or("end".to_owned(), |t| t.to_string());
+    let way = if span.backwards {
+        "backwards"
+    } else {
+        "forwards"
+    };
+    format!("{} {to} {way}", span.from_millis)
 }
 
 /// A movie hotspot's word for an edge: signed, with 10,000 added on some records.
@@ -501,6 +571,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                     id,
                 }),
                 span: ClipSpan::WHOLE,
+                layers: Vec::new(),
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -516,6 +587,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                 place: ClipPlace::Centred,
                 sound: None,
                 span: ClipSpan::WHOLE,
+                layers: Vec::new(),
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -559,6 +631,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
             place,
             sound: None,
             span: ClipSpan::WHOLE,
+            layers: Vec::new(),
         };
         disc_opening.push(source.clip(millis(movie).expect("the opening's movies are listed")));
         lowered[0].clips.insert(source.hash(), source);
@@ -594,6 +667,7 @@ mod tests {
                 id: 3029,
             }),
             span: ClipSpan::WHOLE,
+            layers: Vec::new(),
         };
         let other_sound = ClipSource {
             sound: Some(ClipSound {
@@ -612,6 +686,7 @@ mod tests {
             place: ClipPlace::At { left: 312, top: 71 },
             sound: None,
             span: ClipSpan::WHOLE,
+            layers: Vec::new(),
         };
         assert_ne!(image.hash(), held.hash());
         // A part of a movie, or the movie backwards, is a clip of its own.
