@@ -298,23 +298,31 @@ fn the_gears_open_only_at_the_engine_s_positions() {
         if open == 0 {
             shut.insert((gears, weight));
         }
-        for key in Key::ARROWS.into_iter().chain([Key::Enter]) {
+        // The levers play clips, which end on a wait.
+        for key in Key::ARROWS.into_iter().chain([Key::Enter, Key::Wait]) {
             let next = vm.press(state, key).unwrap();
             if p.scene_in(&next) != GEARS_CARD {
                 continue;
             }
             if key == Key::Enter && open == 0 {
                 let menu = p.program.menu(state.menu).unwrap();
-                let source = menu.button(state.button).unwrap().source;
-                let button = scene.buttons.iter().find(|b| b.id == source).unwrap();
-                if let Some((own, held)) = lever_of(button) {
+                // A clip's menus have no buttons of the scene's.
+                let button = menu
+                    .button(state.button)
+                    .and_then(|b| scene.buttons.iter().find(|s| s.id == b.source));
+                if let Some((own, held)) = button.and_then(lever_of) {
                     let mut to = gears;
                     to[own] = (to[own] + 1) % 3;
                     to[1] = (to[1] + if held { 2 } else { 1 }) % 3;
                     let steps = if held { 2 } else { 1 };
                     assert!(weight + steps <= WEIGHT_BOTTOM);
                     let opens = to == ANSWER_GEARS;
-                    assert_eq!(p.value_in(&next, GEARS_OPEN), u16::from(opens));
+                    // The lever's clip plays before the gears open.
+                    let mut after = next;
+                    while p.program.menu(after.menu).unwrap().plays_clips() {
+                        after = vm.press(after, Key::Wait).unwrap();
+                    }
+                    assert_eq!(p.value_in(&after, GEARS_OPEN), u16::from(opens));
                     opened += usize::from(opens);
                 }
             }
