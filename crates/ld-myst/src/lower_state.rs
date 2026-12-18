@@ -31,6 +31,7 @@ use crate::generator;
 use crate::handlers::{HOVER_KIND, control_handlers, control_words};
 use crate::imager;
 use crate::links::link_target;
+use crate::loops::{self, CardLoop, LoopMovie};
 use crate::lower::{hint, read_still, source_rect};
 use crate::nav::{
     HANDLER_KINDS, NO_VARIABLE, changes_state, default_cursor, entries, first_change, zoom_sources,
@@ -1388,6 +1389,9 @@ enum LookPlace {
         held: gears::Held,
         at: (i32, i32),
     },
+    /// A movie that loops on the look, picked by a read's value as a switch picks its
+    /// branch.
+    Loop(CardLoop),
 }
 
 /// The place of a slider of `panel`, on `variable`, whose image list has `entries` and
@@ -1510,12 +1514,16 @@ enum FactorDim {
 /// together.
 const MAX_JOINT: usize = 1 << 12;
 
-/// The stills of a card: the default, the variants and the size of every one.
+/// The looks of a card: the default, the variants and the size of every one. A look is
+/// a still and the movies that loop on it.
 struct CardLooks {
-    still: ContentHash,
-    variants: Vec<(Condition, ContentHash)>,
+    still: Look,
+    variants: Vec<(Condition, Look)>,
     size: SourceSize,
 }
+
+/// A still and the movies that loop on it.
+type Look = (ContentHash, Vec<LoopMovie>);
 
 impl<R: Read + Seek> Lowerer<'_, R> {
     /// The looks a card's state can give it.
@@ -1645,6 +1653,11 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 at: gears::place(held.movie),
             });
         }
+        places.extend(
+            loops::card_loops(stack, card)
+                .into_iter()
+                .map(LookPlace::Loop),
+        );
         // The reads, in order of first use, that are not fixed.
         let mut dims: Vec<(ReadKey, crate::state::Read)> = Vec::new();
         let mut place_values: Vec<Option<usize>> = Vec::new();
@@ -1656,6 +1669,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 | LookPlace::Slider { number, .. }
                 | LookPlace::Movie { number, .. } => Some(*number),
                 LookPlace::List { number, .. } => *number,
+                LookPlace::Loop(card_loop) => card_loop.number,
             };
             let Some(number) = number else {
                 place_values.push(None);
@@ -1765,7 +1779,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 }
             })
             .collect();
-        let mut by_still: Vec<(ContentHash, BTreeSet<Vec<u16>>)> = Vec::new();
+        let mut by_still: Vec<(Look, BTreeSet<Vec<u16>>)> = Vec::new();
         let mut size = None;
         let mut default = None;
         for combination in product(&domains) {
@@ -1795,6 +1809,8 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             let mut layers = Vec::new();
             let mut lines = Vec::new();
             let mut movies = Vec::new();
+            let mut looping = Vec::new();
+            let mut held = Vec::new();
             for (i, place) in places.iter().enumerate() {
                 match place {
                     LookPlace::Base { images, .. } => {
@@ -1825,6 +1841,16 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                         left: at.0,
                         top: at.1,
                     }),
+                    LookPlace::Loop(card_loop) => match card_loop.pick(value(i)) {
+                        Some(m) if m.held => held.push(StillMovie {
+                            movie: m.movie.clone(),
+                            millis: m.span.from_millis,
+                            left: m.left,
+                            top: m.top,
+                        }),
+                        Some(m) => looping.push(m.clone()),
+                        None => {}
+                    },
                 }
             }
             // Movies are held over the card's own picture only: its others show the
@@ -1832,26 +1858,28 @@ impl<R: Read + Seek> Lowerer<'_, R> {
             if base != default_image {
                 movies.clear();
             }
+            movies.extend(held);
             let (hash, still_size) = self.still(card.id, base, &layers, &lines, &movies)?;
             match size {
                 None => size = Some(still_size),
                 Some(s) if s != still_size => return Err(Error::StillSizes(card.id)),
                 Some(_) => {}
             }
+            let look = (hash, looping);
             if combination == initial {
-                default = Some(hash);
+                default = Some(look.clone());
             }
-            match by_still.iter_mut().find(|(h, _)| *h == hash) {
+            match by_still.iter_mut().find(|(l, _)| *l == look) {
                 Some((_, rows)) => {
                     rows.insert(combination);
                 }
-                None => by_still.push((hash, BTreeSet::from([combination]))),
+                None => by_still.push((look, BTreeSet::from([combination]))),
             }
         }
         let still = default.expect("the initial state is one of the combinations");
         let mut variants = Vec::new();
-        for (hash, rows) in by_still {
-            if hash == still {
+        for (look, rows) in by_still {
+            if look == still {
                 continue;
             }
             let leaf = |d: usize, set: &BTreeSet<u16>| match factor_dims[d] {
@@ -1859,7 +1887,7 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 FactorDim::Var(id) => in_set(id, self.model.range(id).0, set),
             };
             if let Tri::When(when) = factor(&domains, &rows, &leaf) {
-                variants.push((when, hash));
+                variants.push((when, look));
             }
         }
         Ok(CardLooks {
@@ -2468,6 +2496,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let mut report_state = StateReport::default();
     let mut max_buttons = 0;
     let mut lowered_buttons: BTreeSet<(u16, u16)> = BTreeSet::new();
+    let mut motions = BTreeMap::new();
     for &scene in &kept {
         let (card_id, origin) = keys[scene];
         let look = &looks[&card_id];
@@ -2566,23 +2595,29 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             report_state.varying_scenes += 1;
         }
         report_state.variants += look.variants.len();
+        let mut motion = |(hash, looping): &Look| {
+            let (source, millis) = loops::motion_source(*hash, looping)?;
+            let clip = source.clip(millis);
+            motions.insert(clip.media.hash, source);
+            Some(clip)
+        };
         scenes.push(Scene {
             id: scene_id(keys[scene]),
-            still: media(look.still),
+            still: media(look.still.0),
             variants: look
                 .variants
                 .iter()
-                .map(|(when, hash)| Variant {
+                .map(|(when, look)| Variant {
                     when: when.clone(),
-                    still: media(*hash),
-                    motion: None,
+                    still: media(look.0),
+                    motion: motion(look),
                 })
                 .collect(),
             on_enter: on_enter[scene].to_vec(),
             buttons: list,
             source_size: look.size,
             clips: Vec::new(),
-            motion: None,
+            motion: motion(&look.still),
         });
     }
 
@@ -2642,6 +2677,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     disc.sort_by_id();
     report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;
     let mut clips = crate::clips::lower_clips(stack, &mut disc);
+    clips.extend(motions);
     // The sounds held over looks: the maze runner's hints.
     let mut sounds = BTreeMap::new();
     if stack.name == "selen" {

@@ -264,6 +264,109 @@ fn every_story_movie_is_played() {
     assert_eq!(played(&game, &STORY), 31);
 }
 
+/// The movies that loop on their cards, by archive: the gulls, the boiler's fire, the
+/// imager's water and the water seen on the way to it, Channelwood's windmills and
+/// pipes, Selenitic's fountain and fires, Atrus seen from afar.
+const LOOPS: [(&str, &[&str]); 4] = [
+    (
+        "myst",
+        &[
+            "myst/birds1",
+            "myst/birds2",
+            "myst/birds3",
+            "myst/cabfire",
+            "myst/cabfirfr",
+            "myst/vlt1watr",
+            "myst/vlt2watr",
+            "myst/vlt3watr",
+            "myst/vlt4watr",
+            "myst/vlt5watr",
+            "myst/vltwater",
+        ],
+    ),
+    (
+        "channel",
+        &[
+            "channel/ph1naxl",
+            "channel/ph1nup",
+            "channel/ph1nupax",
+            "channel/ph2naxl",
+            "channel/ph4nwmil",
+            "channel/ph5nup",
+            "channel/sirdskwm",
+            "channel/sirwmill",
+            "channel/v43ewmil",
+            "channel/v44ewmil",
+            "channel/v45ewmil",
+            "channel/v8nwmil",
+            "channel/vh12nwm",
+            "channel/vh8ewmil",
+            "channel/vs1dwmil",
+            "channel2/wmill10n",
+            "channel2/wmill11n",
+            "channel2/wmill14n",
+            "channel2/wmill17n",
+            "channel2/wmill19n",
+            "channel2/wmill20n",
+            "channel2/wmill22n",
+            "channel2/wmill24n",
+            "channel2/wmill28n",
+            "channel2/wmill29n",
+            "channel2/wmill30n",
+            "channel2/wmill31n",
+            "channel2/wmill32n",
+            "channel2/wmill34n",
+            "channel2/wmill35n",
+            "channel2/wmill36n",
+            "channel2/wmill38n",
+            "channel2/wmill39n",
+            "channel2/wmill40n",
+            "channel2/wmill45n",
+            "channel2/wmill47n",
+            "channel2/wmill8n",
+        ],
+    ),
+    (
+        "selen",
+        &["selen/calnorth", "selen/calsouth", "selen/fountn"],
+    ),
+    (
+        "dunny",
+        &[
+            "dunny/atrleft",
+            "dunny/atrmid",
+            "dunny/atrmidc",
+            "dunny/atrmidc2",
+            "dunny/atrmidfa",
+            "dunny/atrrocks",
+        ],
+    ),
+];
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn every_loop_is_played() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    assert_eq!(played(&game, &LOOPS), 57);
+    // The brothers' messages loop on their books, by the pages in them: seven looks of
+    // one still, each with its own motion.
+    let book = game
+        .disc
+        .scenes
+        .iter()
+        .find(|s| s.id.0 & 0xFFFF == 4363)
+        .unwrap();
+    let motions: BTreeSet<_> = std::iter::once(&book.motion)
+        .chain(book.variants.iter().map(|v| &v.motion))
+        .map(|m| m.as_ref().map(|c| c.media.hash))
+        .collect();
+    assert_eq!(motions.len(), 7);
+    assert!(motions.iter().all(Option::is_some));
+    assert!(book.clips.is_empty());
+}
+
 #[test]
 #[ignore = "needs the archives extracted from the real source disc in work/"]
 fn every_one_shot_movie_is_played_by_its_hotspot() {

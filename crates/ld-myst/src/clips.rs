@@ -109,9 +109,71 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("mech/hcelev", 3200),
     movie("mech/hhstairs", 2800),
     movie("mech/sstairs", 2500),
+    // The movies the engine loops by itself ([`loops`](crate::loops)): the gulls, the
+    // boiler's fire and gauge.
+    movie("myst/birds1", 17_533),
+    movie("myst/birds2", 22_400),
+    movie("myst/birds3", 22_400),
+    movie("myst/cabfire", 3247),
+    movie("myst/cabfirfr", 2917),
+    movie("myst/cabingau", 2083),
+    movie("myst/cabcgfar", 2083),
     // The fires on Selenitic's two cards (movie hotspots that loop by themselves).
     movie("selen/calnorth", 3333),
     movie("selen/calsouth", 3333),
+    // The loops that play by themselves ([`loops`](crate::loops)): Selenitic's fountain,
+    movie("selen/fountn", 4000),
+    // Channelwood's windmills and the water in its pipes,
+    movie("channel/ph1naxl", 2500),
+    movie("channel/ph1nup", 1750),
+    movie("channel/ph1nupax", 2500),
+    movie("channel/ph2naxl", 2500),
+    movie("channel/v43ewmil", 1000),
+    movie("channel/v44ewmil", 1000),
+    movie("channel/v45ewmil", 1000),
+    movie("channel/v8nwmil", 1000),
+    movie("channel/vh12nwm", 1000),
+    movie("channel/vh8ewmil", 1000),
+    movie("channel/vs1dwmil", 1000),
+    movie("channel/ph4nwmil", 1000),
+    movie("channel/ph5nup", 1000),
+    movie("channel/sirdskwm", 1000),
+    movie("channel/sirwmill", 1000),
+    movie("channel2/wmill10n", 1000),
+    movie("channel2/wmill11n", 1000),
+    movie("channel2/wmill14n", 1000),
+    movie("channel2/wmill17n", 1000),
+    movie("channel2/wmill19n", 1000),
+    movie("channel2/wmill20n", 1000),
+    movie("channel2/wmill22n", 1000),
+    movie("channel2/wmill24n", 1000),
+    movie("channel2/wmill28n", 1000),
+    movie("channel2/wmill29n", 1000),
+    movie("channel2/wmill30n", 1000),
+    movie("channel2/wmill31n", 1000),
+    movie("channel2/wmill32n", 1000),
+    movie("channel2/wmill34n", 1000),
+    movie("channel2/wmill35n", 1000),
+    movie("channel2/wmill36n", 1000),
+    movie("channel2/wmill38n", 1000),
+    movie("channel2/wmill39n", 1000),
+    movie("channel2/wmill40n", 1000),
+    movie("channel2/wmill45n", 1000),
+    movie("channel2/wmill47n", 1000),
+    movie("channel2/wmill8n", 1083),
+    // the water the imager shows, seen on the way to it, on Myst Island,
+    movie("myst/vlt1watr", 2000),
+    movie("myst/vlt2watr", 2500),
+    movie("myst/vlt3watr", 5000),
+    movie("myst/vlt4watr", 5000),
+    movie("myst/vlt5watr", 5000),
+    // and Atrus at his desk, seen from elsewhere in D'ni.
+    movie("dunny/atrleft", 23_067),
+    movie("dunny/atrmid", 31_200),
+    movie("dunny/atrmidc", 31_200),
+    movie("dunny/atrmidc2", 38_933),
+    movie("dunny/atrmidfa", 31_200),
+    movie("dunny/atrrocks", 25_533),
     // The maze runner's moves ([`MAZE`](crate::maze::MAZE)), in the cockpit's window.
     movie("selen/forwa1", 24_300),
     movie("selen/forwe0", 24_767),
@@ -456,7 +518,7 @@ fn span_text(span: ClipSpan) -> String {
 }
 
 /// A movie hotspot's word for an edge: signed, with 10,000 added on some records.
-fn edge(word: u16) -> i32 {
+pub(crate) fn edge(word: u16) -> i32 {
     let value = i32::from(word as i16);
     if value >= 10_000 {
         value - 10_000
@@ -466,7 +528,8 @@ fn edge(word: u16) -> i32 {
 }
 
 /// Gives the scenes of `disc`, lowered from `stack`, the clips of their cards' movie
-/// hotspots, and returns how to make each.
+/// hotspots that play once as the card is shown, and returns how to make each. Movies
+/// that loop are the motion of the looks they loop on ([`loops`](crate::loops)).
 pub(crate) fn lower_clips(stack: &Stack, disc: &mut Disc) -> BTreeMap<ContentHash, ClipSource> {
     let mut sources = BTreeMap::new();
     for scene in &mut disc.scenes {
@@ -482,30 +545,14 @@ pub(crate) fn lower_clips(stack: &Stack, disc: &mut Disc) -> BTreeMap<ContentHas
             let Some(listed) = CLIP_MOVIES.iter().find(|m| m.movie == movie) else {
                 continue;
             };
-            if words.len() < 6 || words[5] != 1 {
+            if words.len() < 6 || words[5] != 1 || words[2] == 1 {
                 continue;
             }
             let (left, top) = (edge(words[0]), edge(words[1]) + 1);
-            let mut clip = |still: MediaRef| {
-                let source = ClipSource::over_still(&movie, still.hash, left, top);
-                let clip = source.clip(listed.millis);
-                sources.insert(clip.media.hash, source);
-                clip
-            };
-            if words[2] == 1 {
-                let Scene {
-                    still,
-                    motion,
-                    variants,
-                    ..
-                } = scene;
-                *motion = Some(clip(*still));
-                for v in variants {
-                    v.motion = Some(clip(v.still));
-                }
-            } else {
-                scene.clips.push(clip(scene.still));
-            }
+            let source = ClipSource::over_still(&movie, scene.still.hash, left, top);
+            let clip = source.clip(listed.millis);
+            sources.insert(clip.media.hash, source);
+            scene.clips.push(clip);
         }
     }
     sources

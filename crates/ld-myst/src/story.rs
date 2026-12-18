@@ -4,9 +4,12 @@
 //! Channelwood's monitor and hologram; and Atrus's scene in D'ni, which decides the
 //! ending.
 //!
-//! Each plays where the game plays it, chosen as the game chooses it, by the same
-//! machinery as the one-shot clips ([`one_shots`](crate::one_shots)): by a hotspot's
-//! buttons ([`STORY`]; the imager's recording is with the imager's other pictures in
+//! Each plays where the game plays it, chosen as the game chooses it. The brothers'
+//! messages and endings loop while their card is shown, as their movie records say:
+//! they are the motion of its looks, by the pages in the book
+//! ([`loops`](crate::loops)). The others play by the same machinery as the one-shot
+//! clips ([`one_shots`](crate::one_shots)): by a hotspot's buttons ([`STORY`]; the
+//! imager's recording is with the imager's other pictures in
 //! [`ONE_SHOTS`](crate::one_shots::ONE_SHOTS)), or by every button that arrives on a
 //! card ([`ARRIVALS`]), for the movies the game starts as a card is shown; and as the
 //! motion of the looks of a card that a movie loops over ([`LOOK_MOTIONS`]). In D'ni,
@@ -37,62 +40,10 @@ pub(crate) const ASKED: u32 = 22_958;
 /// hand held out loops between the two.
 pub(crate) const WAITED: u32 = 23_958;
 
-/// The cases of a brother's book, card `card`, whose pages the catalogue number `count`
-/// reads: its movies by the count, the static of an empty book, one message for each
-/// of one to five pages, and the last once the book is complete, at `left`, `top`.
-macro_rules! book {
-    ($card:expr, $count:expr, $left:expr, $top:expr, [$($n:expr => $movie:expr),* $(,)?]) => {
-        Arrival {
-            stack: "myst",
-            card: $card,
-            cases: &[$(case(
-                &[($count, $n)],
-                &[shot($movie, $left, $top, Over::LookOf($card))],
-            )),*],
-        }
-    };
-}
-
 /// Every card whose story movie starts as the card is shown, by archive and card: the
 /// buttons that arrive on it play it, chosen by the state before they are pressed.
 pub(crate) const ARRIVALS: &[Arrival] = &[
-    // Myst Island. Sirrus's red book (var 46) and Achenar's blue book (var 47).
-    book!(4363, 46, 314, 88, [
-        0 => "myst/spage0",
-        1 => "myst/spage1",
-        2 => "myst/spage2",
-        3 => "myst/spage3",
-        4 => "myst/spage4",
-        5 => "myst/spage5",
-        6 => "myst/sextra",
-    ]),
-    book!(4371, 47, 313, 85, [
-        0 => "myst/apage0",
-        1 => "myst/apage1",
-        2 => "myst/apage2",
-        3 => "myst/apage3",
-        4 => "myst/apage4",
-        5 => "myst/apage5",
-        6 => "myst/aextra",
-    ]),
-    // The endings in which a brother is freed, Sirrus's and Achenar's.
-    Arrival {
-        stack: "myst",
-        card: 4739,
-        cases: &[case(
-            &[],
-            &[shot("myst/slose", 191, 98, Over::LookOf(4739))],
-        )],
-    },
-    Arrival {
-        stack: "myst",
-        card: 4741,
-        cases: &[case(
-            &[],
-            &[shot("myst/alose", 197, 117, Over::LookOf(4741))],
-        )],
-    },
-    // Atrus's green book: his message the first time it is opened (var 302), a shorter
+    // Myst Island. Atrus's green book: his message the first time it is opened (var 302), a shorter
     // one after; after the good ending, nothing.
     Arrival {
         stack: "myst",
@@ -131,20 +82,6 @@ pub(crate) const ARRIVALS: &[Arrival] = &[
 
 /// Every hotspot whose buttons play a story movie, by archive, card and hotspot.
 pub(crate) const STORY: &[OneShot] = &[
-    // Myst Island. On the cards of the two endings in which a brother is freed, the one
-    // button plays the brother's last message again.
-    hotspot(
-        "myst",
-        4739,
-        0,
-        &[case(&[], &[shot("myst/slose", 191, 98, Over::Look)])],
-    ),
-    hotspot(
-        "myst",
-        4741,
-        0,
-        &[case(&[], &[shot("myst/alose", 197, 117, Over::Look)])],
-    ),
     // Channelwood. The monitor's four buttons, each playing its recording.
     hotspot(
         "channel",
@@ -318,9 +255,37 @@ mod tests {
     use crate::MoviePlace;
     use std::collections::BTreeSet;
 
-    /// Every story movie: the brothers' 16, Atrus's green book's two, the imager's,
-    /// Channelwood's eight recordings and Atrus's four in D'ni.
-    const STORY_MOVIES: usize = 31;
+    /// Every story movie played by a button, on arrival or as a look's motion here:
+    /// Atrus's green book's two, the imager's, Channelwood's eight recordings and Atrus's
+    /// four in D'ni. The brothers' 16 loop as their movie records say.
+    const STORY_MOVIES: usize = 15;
+
+    /// The brothers' messages and endings, which loop on their cards.
+    const BROTHERS: [&str; 16] = [
+        "myst/spage0",
+        "myst/spage1",
+        "myst/spage2",
+        "myst/spage3",
+        "myst/spage4",
+        "myst/spage5",
+        "myst/sextra",
+        "myst/slose",
+        "myst/apage0",
+        "myst/apage1",
+        "myst/apage2",
+        "myst/apage3",
+        "myst/apage4",
+        "myst/apage5",
+        "myst/aextra",
+        "myst/alose",
+    ];
+
+    #[test]
+    fn the_brothers_messages_have_their_lengths() {
+        for movie in BROTHERS {
+            assert!(millis(movie).is_some(), "{movie} has no length");
+        }
+    }
 
     #[test]
     fn every_story_movie_is_played_and_has_its_length() {

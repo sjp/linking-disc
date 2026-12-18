@@ -41,6 +41,7 @@ mod generator;
 mod handlers;
 mod imager;
 mod links;
+mod loops;
 mod lower;
 mod lower_state;
 mod maze;
