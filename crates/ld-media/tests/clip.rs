@@ -10,8 +10,8 @@ use image::{Rgb, RgbImage};
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_ir::{SourceRect, SourceSize, VideoStandard};
 use ld_media::{
-    Backdrop, Clip, FrameGeometry, Held, MOVIE_QUANTISER, decode_frames, encode_clip, encode_held,
-    frame_plan, frame_times, still_frame,
+    Backdrop, Clip, FrameGeometry, Held, MOVIE_QUANTISER, Span, decode_frames, encode_clip,
+    encode_held, frame_plan, frame_times, still_frame,
 };
 use ld_testkit::ScratchDir;
 
@@ -128,6 +128,7 @@ fn two_runs_give_the_same_bytes() {
                 backdrop,
                 standard,
                 quantiser: MOVIE_QUANTISER,
+                span: Span::WHOLE,
             };
             let a = encode_clip(&Cache::new(dir.join("a")), &ffmpeg, &ffprobe, &clip).unwrap();
             let b = encode_clip(&Cache::new(dir.join("b")), &ffmpeg, &ffprobe, &clip).unwrap();
@@ -166,6 +167,7 @@ fn a_movie_lands_at_its_mapped_place_to_the_pixel() {
                 },
                 standard,
                 quantiser: MOVIE_QUANTISER,
+                span: Span::WHOLE,
             };
             let encoded =
                 encode_clip(&Cache::new(dir.join("cache")), &ffmpeg, &ffprobe, &clip).unwrap();
@@ -264,6 +266,7 @@ fn frame_rates_change_only_by_repeating_and_dropping_pictures() {
                 },
                 standard,
                 quantiser: MOVIE_QUANTISER,
+                span: Span::WHOLE,
             };
             let encoded =
                 encode_clip(&Cache::new(dir.join("cache")), &ffmpeg, &ffprobe, &clip).unwrap();
@@ -366,5 +369,82 @@ fn a_held_picture_lasts_its_frames_and_shows_as_a_still() {
                 "mean error {diff}"
             );
         }
+    }
+}
+
+#[test]
+fn a_span_plays_its_part_of_the_movie_forwards_or_backwards() {
+    let Some((ffmpeg, ffprobe)) = tools() else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-clip-span");
+    let look = RgbImage::new(CARD.0, CARD.1);
+    let step = 20;
+    let path = movie(&ffmpeg, dir.path(), "numbered", 10, &numbered(10, step));
+    let times = frame_times(&ffprobe, &path).unwrap();
+    for standard in STANDARDS {
+        let geometry = FrameGeometry::new(
+            SourceSize {
+                width: CARD.0,
+                height: CARD.1,
+            },
+            standard,
+        )
+        .unwrap();
+        let place = geometry
+            .map_rect(SourceRect {
+                left: 200,
+                top: 150,
+                right: 232,
+                bottom: 182,
+            })
+            .unwrap();
+        let (cx, cy) = (
+            (place.left + place.right) / 2,
+            (place.top + place.bottom) / 2,
+        );
+        // The second half of the movie, backwards: pictures 9 to 5.
+        let span = Span {
+            from_millis: 500,
+            to_millis: None,
+            backwards: true,
+        };
+        let clip = Clip {
+            movie: &path,
+            backdrop: Backdrop::Card {
+                look: &look,
+                left: 200,
+                top: 150,
+            },
+            standard,
+            quantiser: MOVIE_QUANTISER,
+            span,
+        };
+        let encoded =
+            encode_clip(&Cache::new(dir.join("cache")), &ffmpeg, &ffprobe, &clip).unwrap();
+        let shown: Vec<u32> = decoded(&ffmpeg, &encoded.path, standard)
+            .iter()
+            .map(|frame| {
+                let grey = u32::from(frame.get_pixel(cx, cy).0[1]);
+                (grey + step / 2) / step - 1
+            })
+            .collect();
+        let plan = ld_media::span_plan(&times, standard.frame_rate(), span);
+        let expected: Vec<u32> = plan
+            .iter()
+            .enumerate()
+            .rev()
+            .flat_map(|(n, &times)| std::iter::repeat_n(n as u32, times as usize))
+            .collect();
+        assert_eq!(shown, expected, "{standard}");
+        assert_eq!(shown.first(), Some(&9));
+        assert_eq!(shown.last(), Some(&5));
+        // Another span of the same movie is another clip.
+        let whole = Clip {
+            span: Span::WHOLE,
+            ..clip
+        };
+        let other = encode_clip(&Cache::new(dir.join("cache")), &ffmpeg, &ffprobe, &whole).unwrap();
+        assert_ne!(other.key, encoded.key);
     }
 }

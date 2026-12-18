@@ -918,6 +918,7 @@ fn make_clips(
                             },
                             standard,
                             quantiser: MOVIE_QUANTISER,
+                            span: ld_media::Span::WHOLE,
                         },
                     )
                     .with_context(|| format!("cannot encode clip {} of {movie}", clip.hash))?

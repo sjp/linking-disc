@@ -48,8 +48,8 @@ mod yuv;
 
 pub use clip::{
     Backdrop, CLIP_FILE, Clip, EncodedClip, FrameTimes, Held, MOVIE_MAX_BITRATE, MOVIE_QUANTISER,
-    STAGE as CLIP_STAGE, clip_encoder_args, clip_frame, clip_run, encode_clip, encode_held,
-    frame_plan, frame_times, held_run,
+    STAGE as CLIP_STAGE, Span, clip_encoder_args, clip_frame, clip_run, encode_clip, encode_held,
+    frame_plan, frame_times, held_run, span_plan,
 };
 pub use composite::{Layer, Line, composite, draw_lines};
 pub use error::{Error, ParseError, Result};

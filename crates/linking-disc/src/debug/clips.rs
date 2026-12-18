@@ -159,6 +159,7 @@ pub fn encode_movies(
                 backdrop,
                 standard: item.standard,
                 quantiser,
+                span: ld_media::Span::WHOLE,
             };
             let encoded = encode_clip(&cache, &ffmpeg, &ffprobe, &clip)
                 .with_context(|| format!("cannot encode {}", item.movie))?;

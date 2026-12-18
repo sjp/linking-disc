@@ -494,6 +494,14 @@ key holds the movie file's hash, the look's pixels and the place, the standard, 
 quantiser, the scaling, conversion and frame-rate rules, the encoder arguments and the
 ffmpeg and ffprobe versions.
 
+A clip may play a part of its movie, forwards or backwards (`ld_media::Span`), as the
+game plays half of a movie that holds two moves (a bridge raised, then lowered) or a
+door's movie backwards to shut it: the pictures from the one showing at the part's start
+to the part's end, the frame rate planned for the part alone as if it were the whole
+movie, and, backwards, the same frames in the reverse order (the part's pictures are
+then held in memory until it has been decoded). A part adds its start, end and way to
+the cache key; the whole movie forwards adds nothing, so its key is unchanged.
+
 The build runs the stage, after the stills, for every clip the compiled program plays
 (the IR's clips, [lowering.md › Clips](lowering.md#clips)): the movie
 `qtw/<movie>.mov` of the extracted files over the backdrop the lowering names (a look,

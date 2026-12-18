@@ -11,7 +11,8 @@
 //!    the last picture's end, rounded the same way ([`frame_plan`]). So each picture is
 //!    shown a whole number of times, perhaps none: frames are only repeated or dropped,
 //!    never blended. This is what ffmpeg's `fps` filter does with `round=near`, which the
-//!    trial encodes used.
+//!    trial encodes used. A clip of a part of the movie ([`Span`]) plans its part
+//!    alone ([`span_plan`]) and may show it backwards.
 //! 3. **Decode** the pictures with the pinned `ffmpeg` ([`decode_frames`]), each as it
 //!    was coded, none repeated or dropped.
 //! 4. **Composite** each picture over the card's look in the look's own pixels, at the
@@ -36,9 +37,9 @@
 //! # Cache
 //!
 //! Each clip is a run of the [`STAGE`] stage, keyed on the hash of the movie file, the
-//! look's pixels and the place (or full screen), the standard, the quantiser, the
-//! filter, conversion and frame-rate rule names, the encoder arguments and the ffmpeg
-//! and ffprobe versions. The entry holds one file, [`CLIP_FILE`].
+//! look's pixels and the place (or full screen), the span if it is not the whole movie,
+//! the standard, the quantiser, the filter, conversion and frame-rate rule names, the
+//! encoder arguments and the ffmpeg and ffprobe versions. The entry holds one file, [`CLIP_FILE`].
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -107,6 +108,44 @@ pub struct Clip<'a> {
     pub standard: VideoStandard,
     /// The quantiser scale, 1 to 31: [`MOVIE_QUANTISER`] on the disc.
     pub quantiser: u32,
+    /// Which of the movie's pictures play, and in which order.
+    pub span: Span,
+}
+
+/// Which of a movie's pictures a clip plays, and in which order: a part of the movie,
+/// forwards or backwards, as the game plays a part of a movie that holds two moves (a
+/// bridge raised, then lowered again), or a door's movie backwards to shut it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Span {
+    /// Where the part starts, in milliseconds from the movie's first picture: the
+    /// picture showing then is the part's first, shown from then on.
+    pub from_millis: u32,
+    /// Where the part ends, in milliseconds from the movie's first picture; the movie's
+    /// end if none.
+    pub to_millis: Option<u32>,
+    /// Whether the part plays backwards: its pictures in the reverse order, each shown
+    /// as long as it is forwards.
+    pub backwards: bool,
+}
+
+impl Span {
+    /// The whole movie, forwards.
+    pub const WHOLE: Span = Span {
+        from_millis: 0,
+        to_millis: None,
+        backwards: false,
+    };
+
+    /// The span's setting in cache keys.
+    fn setting(&self) -> String {
+        let to = self.to_millis.map_or("end".to_owned(), |t| t.to_string());
+        let way = if self.backwards {
+            "backwards"
+        } else {
+            "forwards"
+        };
+        format!("{}-{to} {way}", self.from_millis)
+    }
 }
 
 /// A clip encoded as an MPEG-2 elementary stream.
@@ -268,6 +307,63 @@ pub fn frame_plan(times: &FrameTimes, rate: ld_ir::Rational) -> Vec<u32> {
         .collect()
 }
 
+/// How many times each picture is shown at `rate` frames per second when only the
+/// pictures of `span` play: [`frame_plan`] of the part alone, whose first picture is
+/// taken to start at the part's start and whose last to end at the part's end; 0 for
+/// every picture outside it. The order `span` plays the pictures in does not change
+/// how often each is shown.
+pub fn span_plan(times: &FrameTimes, rate: ld_ir::Rational, span: Span) -> Vec<u32> {
+    let n = times.timestamps.len();
+    if span.from_millis == 0 && span.to_millis.is_none() || n == 0 {
+        return frame_plan(times, rate);
+    }
+    // Each picture's start, from the first, as `frame_plan` takes them, and the end.
+    let first = times.timestamps[0];
+    let mut starts = Vec::with_capacity(n);
+    let mut latest = 0i128;
+    for &ts in &times.timestamps {
+        latest = latest.max(i128::from(ts) - i128::from(first));
+        starts.push(latest);
+    }
+    let last_duration = times.last_duration.map(i128::from).unwrap_or_else(|| {
+        if n >= 2 {
+            starts[n - 1] - starts[n - 2]
+        } else {
+            0
+        }
+    });
+    let end = starts[n - 1] + last_duration.max(0);
+    // A time in milliseconds in the time base, rounded down.
+    let tb = times.time_base;
+    let at = |millis: u32| -> i128 {
+        i128::from(millis) * i128::from(tb.den) / (1000 * i128::from(tb.num))
+    };
+    let from = at(span.from_millis).min(end);
+    let to = span.to_millis.map_or(end, at).clamp(from, end);
+    let next = |k: usize| starts.get(k + 1).copied().unwrap_or(end);
+    let chosen: Vec<usize> = (0..n)
+        .filter(|&k| starts[k] < to && next(k) > from)
+        .collect();
+    let mut plan = vec![0; n];
+    let (Some(&head), Some(&tail)) = (chosen.first(), chosen.last()) else {
+        return plan;
+    };
+    let part = FrameTimes {
+        time_base: tb,
+        timestamps: chosen
+            .iter()
+            .map(|&k| i64::try_from(starts[k].max(from)).expect("a time of the movie"))
+            .collect(),
+        last_duration: Some(
+            i64::try_from(next(tail).min(to) - starts[tail].max(from)).expect("a time"),
+        ),
+    };
+    for (k, count) in (head..=tail).zip(frame_plan(&part, rate)) {
+        plan[k] = count;
+    }
+    plan
+}
+
 /// The ffmpeg arguments that encode a clip's raw frames (after the input) for `standard`
 /// at `quantiser`.
 pub fn clip_encoder_args(standard: VideoStandard, quantiser: u32) -> Vec<String> {
@@ -314,6 +410,10 @@ pub fn clip_run(
             .setting("place", format!("{left},{top}")),
         Backdrop::FullScreen => run.setting("place", "full-screen"),
     };
+    // A whole movie forwards has no setting, so that its key is as it always was.
+    if clip.span != Span::WHOLE {
+        run = run.setting("span", clip.span.setting());
+    }
     run.setting("video_standard", clip.standard.name())
         .setting("scale_filter", SCALE_FILTER_NAME)
         .setting("conversion", CONVERSION_NAME)
@@ -362,7 +462,7 @@ pub fn encode_clip(
         return encoded(entry.files_dir().join(CLIP_FILE), key);
     }
     let times = frame_times(ffprobe, path)?;
-    let plan = frame_plan(&times, clip.standard.frame_rate());
+    let plan = span_plan(&times, clip.standard.frame_rate(), clip.span);
     let (width, height) = picture_size(ffprobe, path)?;
 
     let pending = cache.begin(&run)?;
@@ -430,28 +530,43 @@ fn encode_frames(
     let mut sink = BufWriter::with_capacity(1 << 20, stdin);
     let mut index = 0usize;
     let mut failure: Option<Error> = None;
+    let mut write = |picture: &RgbImage, times: u32| -> Result<()> {
+        let frame = clip_frame(picture, clip.backdrop, standard)?;
+        let bytes = Yuv420::from_rgb(&frame)
+            .expect("frame sizes are even")
+            .to_bytes();
+        for _ in 0..times {
+            sink.write_all(&bytes).map_err(|source| Error::Io {
+                path: output.to_owned(),
+                source,
+            })?;
+        }
+        Ok(())
+    };
+    // A part played backwards is held until it has all been decoded: only short parts
+    // of small movies are.
+    let mut held = Vec::new();
     let decoded = decode_frames(ffmpeg, path, width, height, |picture| {
         let times = plan.get(index).copied().unwrap_or(0);
         index += 1;
         if failure.is_some() || times == 0 {
             return;
         }
-        let result = clip_frame(&picture, clip.backdrop, standard).and_then(|frame| {
-            let bytes = Yuv420::from_rgb(&frame)
-                .expect("frame sizes are even")
-                .to_bytes();
-            for _ in 0..times {
-                sink.write_all(&bytes).map_err(|source| Error::Io {
-                    path: output.to_owned(),
-                    source,
-                })?;
-            }
-            Ok(())
-        });
-        if let Err(e) = result {
+        if clip.span.backwards {
+            held.push((picture, times));
+        } else if let Err(e) = write(&picture, times) {
             failure = Some(e);
         }
     });
+    for (picture, times) in held.iter().rev() {
+        if failure.is_some() {
+            break;
+        }
+        if let Err(e) = write(picture, *times) {
+            failure = Some(e);
+        }
+    }
+    drop(write);
     // Closing the encoder's input ends its stream.
     if let Err(e) = sink.into_inner() {
         failure.get_or_insert(Error::Io {
@@ -649,6 +764,49 @@ mod tests {
         assert_eq!(plan, vec![1, 0, 0, 2, 2]);
         assert_eq!(frame_plan(&times((1, 25), &[7], None), PAL), vec![1]);
         assert!(frame_plan(&times((1, 25), &[], None), PAL).is_empty());
+    }
+
+    #[test]
+    fn a_span_shows_its_part_alone_from_its_start_to_its_end() {
+        // 12 pictures a second for two seconds, the second second the first backwards.
+        let ts: Vec<i64> = (0..24).map(|i| i * 50).collect();
+        let t = times((1, 600), &ts, Some(50));
+        let whole = frame_plan(&t, PAL);
+        assert_eq!(span_plan(&t, PAL, Span::WHOLE), whole);
+        let first = Span {
+            from_millis: 0,
+            to_millis: Some(1000),
+            backwards: false,
+        };
+        let plan = span_plan(&t, PAL, first);
+        assert_eq!(plan[..12], whole[..12]);
+        assert!(plan[12..].iter().all(|&n| n == 0));
+        let second = Span {
+            from_millis: 1000,
+            to_millis: None,
+            backwards: true,
+        };
+        let plan = span_plan(&t, PAL, second);
+        assert!(plan[..12].iter().all(|&n| n == 0));
+        assert_eq!(plan.iter().sum::<u32>(), 25);
+        // A start inside a picture shows it from there.
+        let late = Span {
+            from_millis: 1050,
+            to_millis: Some(1500),
+            backwards: false,
+        };
+        let plan = span_plan(&t, PAL, late);
+        assert_eq!(plan[..12].iter().sum::<u32>(), 0);
+        assert!(plan[12] > 0);
+        assert_eq!(plan.iter().sum::<u32>(), 11, "0.45 s at 25 fps, rounded");
+        assert!(plan[18..].iter().all(|&n| n == 0));
+        // A span past the end plays nothing.
+        let past = Span {
+            from_millis: 5000,
+            to_millis: None,
+            backwards: false,
+        };
+        assert!(span_plan(&t, PAL, past).iter().all(|&n| n == 0));
     }
 
     #[test]
