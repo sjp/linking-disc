@@ -607,6 +607,12 @@ pub fn wave_millis(bytes: &[u8]) -> Option<u32> {
     u32::try_from(data? * 1000 / per_second).ok()
 }
 
+/// The `MSND` an `MJMP` resource names: its first word, little-endian as the cards'
+/// words are.
+fn jump_target(jump: &[u8]) -> Option<u16> {
+    Some(u16::from_le_bytes(jump.get(..2)?.try_into().ok()?))
+}
+
 /// The sound resource `id` of `archive`: its `MSND`, or the `MSND` its `MJMP` names.
 pub(crate) fn sound_resource<R: Read + Seek>(
     archive: &mut Archive<R>,
@@ -617,8 +623,7 @@ pub(crate) fn sound_resource<R: Read + Seek>(
     let id = if has(archive, MSND, id) {
         id
     } else if has(archive, MJMP, id) {
-        let jump = archive.read(MJMP, id).ok()?;
-        u16::from_be_bytes(jump.get(..2)?.try_into().ok()?)
+        jump_target(&archive.read(MJMP, id).ok()?)?
     } else {
         return None;
     };
@@ -862,5 +867,11 @@ mod tests {
         assert_eq!(wave_millis(&wave), Some(1500));
         assert_eq!(wave_millis(b"RIFF\0\0\0\0WAVE"), None);
         assert_eq!(wave_millis(b"not a wave"), None);
+    }
+
+    #[test]
+    fn a_jump_names_its_sound_by_a_little_endian_word() {
+        assert_eq!(jump_target(&[0x01, 0x10]), Some(4097));
+        assert_eq!(jump_target(&[0x01]), None);
     }
 }

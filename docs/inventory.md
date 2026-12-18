@@ -59,7 +59,7 @@ Mac layout.
 | `INIT` | 166 | 2,414 | some cards | Actions run when a card is entered (*guess*) | [scripts](formats/scripts.md) |
 | `EXIT` | 36 | 602 | some cards | Actions run when a card is left (*guess*) | [scripts](formats/scripts.md) |
 | `CLRC` | 73 | 292 | all but `help`, `system` | Two 16-bit values per cursor image: its hot point (*guess*) | [hotspots](formats/hotspots.md) |
-| `MJMP` | 451 | 902 | Myst, Channelwood, Mechanical | One 16-bit card ID each; about half name a card in the same archive | — |
+| `MJMP` | 451 | 902 | Myst, Channelwood, Mechanical | One little-endian 16-bit word each: the ID of an `MSND` of the same archive, which every one names | — |
 | `MSND` | 472 | 167,031,398 | all but `help`, `system` | RIFF WAVE sounds, all named | — |
 | `HELP` | 825 | 71,638 | `help` only | Help pages, mostly ASCII text (*guess*) | — |
 | `RSFL` | 1 | 2 | `system` only | Two zero bytes | — |
