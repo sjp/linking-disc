@@ -9,7 +9,8 @@ use std::process::Stdio;
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_ir::VideoStandard;
 use ld_media::{
-    AC3_FRAME_BYTES, AC3_FRAME_SAMPLES, EncodedSound, SAMPLE_RATE, Sound, encode_sound,
+    AC3_FRAME_BYTES, AC3_FRAME_SAMPLES, EncodedSound, SAMPLE_RATE, Sound, encode_mixed,
+    encode_sound,
 };
 use ld_testkit::ScratchDir;
 
@@ -264,4 +265,35 @@ fn a_part_of_a_soundtrack_lasts_the_part() {
     )
     .unwrap();
     check_part(&ffmpeg, &rest, 2.0);
+}
+
+#[test]
+fn sounds_mixed_add_up_from_their_starts_for_as_long_as_the_longest() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-sound-mixed");
+    let cache = Cache::new(dir.join("cache"));
+    // A 3 s soundtrack and a 1 s sound over its start: the same sine, in phase, so their
+    // levels add up while both play.
+    let path = movie(&ffmpeg, &dir, "adpcm_ima_qt", 1, 3.0, 0.2);
+    let click = wave(SOURCE_RATE, &sine(SOURCE_RATE, 1.0, 0.1));
+    let mixed = encode_mixed(&cache, &ffmpeg, Some(Sound::Movie(&path)), &[&click]).unwrap();
+    check_part(&ffmpeg, &mixed, 3.0);
+    let decoded = decode(&ffmpeg, &mixed.path);
+    let rate = SAMPLE_RATE as usize;
+    let level = |from: f64, to: f64| {
+        rms(&decoded[(from * rate as f64) as usize..(to * rate as f64) as usize])
+    };
+    let db = |got: f64, want: f64| 20.0 * (got / want).log10();
+    assert!(db(level(0.25, 0.75), 0.3 / 2f64.sqrt()).abs() < 0.3);
+    assert!(db(level(1.5, 2.5), 0.2 / 2f64.sqrt()).abs() < 0.3);
+    // Encoded once; a different sound is another stream.
+    let again = encode_mixed(&cache, &ffmpeg, Some(Sound::Movie(&path)), &[&click]).unwrap();
+    assert_eq!(again, mixed);
+    // With no soundtrack, the added sounds alone, as long as the longer.
+    let long = wave(SOURCE_RATE, &sine(SOURCE_RATE, 2.0, 0.1));
+    let alone = encode_mixed(&cache, &ffmpeg, None, &[&click, &long]).unwrap();
+    assert_ne!(alone.key, mixed.key);
+    check_part(&ffmpeg, &alone, 2.0);
 }

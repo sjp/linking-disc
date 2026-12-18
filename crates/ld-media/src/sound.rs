@@ -237,6 +237,157 @@ pub fn encode_sound(
     encoded(entry.files_dir().join(SOUND_FILE), key)
 }
 
+/// The ffmpeg arguments that mix `inputs` sounds, each decoded, mixed down to mono and
+/// resampled as [`sound_args`] does (the first cut to `part` first, if given), added
+/// together from their starts at full level, and encoded as one, for as long as the
+/// longest plays.
+fn mix_args(inputs: usize, part: Option<(u32, Option<u32>)>) -> Vec<String> {
+    let resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
+    let mut graph = String::new();
+    for i in 0..inputs {
+        let mut chain = resample.clone();
+        if i == 0
+            && let Some((from, to)) = part
+        {
+            let seconds = |millis: u32| format!("{}.{:03}", millis / 1000, millis % 1000);
+            let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
+            chain = format!(
+                "atrim=start={}{end},asetpts=PTS-STARTPTS,{chain}",
+                seconds(from)
+            );
+        }
+        graph += &format!("[{i}:a:0]{chain}[a{i}];");
+    }
+    for i in 0..inputs {
+        graph += &format!("[a{i}]");
+    }
+    graph += &format!("amix=inputs={inputs}:duration=longest:normalize=0[mix]");
+    let bitrate = SOUND_BITRATE.to_string();
+    [
+        "-filter_complex",
+        &graph,
+        "-map",
+        "[mix]",
+        "-c:a",
+        "ac3",
+        "-b:a",
+        &bitrate,
+        "-threads",
+        "1",
+        "-flags",
+        "+bitexact",
+        "-fflags",
+        "+bitexact",
+        "-f",
+        "ac3",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+/// Encodes `base` with the sound resources `added` (RIFF WAVE files) played over it from
+/// its start, as one sound, with `ffmpeg` (the pinned tool), or returns the stream
+/// already in `cache`: a movie's soundtrack with the sounds of the click that starts
+/// it. With no `base`, the added sounds alone, together. The mix adds the sounds at
+/// their own levels; it lasts as long as the longest of them.
+pub fn encode_mixed(
+    cache: &Cache,
+    ffmpeg: &ExternalTool,
+    base: Option<Sound<'_>>,
+    added: &[&[u8]],
+) -> Result<EncodedSound> {
+    let part = match base {
+        Some(Sound::MoviePart {
+            from_millis,
+            to_millis,
+            ..
+        }) => Some((from_millis, to_millis)),
+        _ => None,
+    };
+    let inputs = usize::from(base.is_some()) + added.len();
+    let args = mix_args(inputs, part);
+    let mut sources = Vec::new();
+    match base {
+        Some(Sound::Wave(bytes)) => sources.push(Digest::of_bytes(bytes)),
+        Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => {
+            let io = |source| Error::Io {
+                path: path.to_owned(),
+                source,
+            };
+            sources.push(
+                Digest::of_reader(File::open(path).map_err(io)?)
+                    .map_err(io)?
+                    .0,
+            );
+        }
+        None => {}
+    }
+    sources.extend(added.iter().map(|bytes| Digest::of_bytes(bytes)));
+    let listed: Vec<String> = sources.iter().map(ToString::to_string).collect();
+    let run = args_run(
+        Digest::of_bytes(listed.join("\n").as_bytes()),
+        &args,
+        ffmpeg,
+    );
+    let key = run.key();
+    if let Some(entry) = cache.lookup(&run)? {
+        return encoded(entry.files_dir().join(SOUND_FILE), key);
+    }
+    let pending = cache.begin(&run)?;
+    let dir = pending.files_dir();
+    let output = dir.join(SOUND_FILE);
+    let mut paths = Vec::new();
+    let mut written = Vec::new();
+    let mut write = |name: String, bytes: &[u8]| -> Result<PathBuf> {
+        let path = dir.join(name);
+        fs::write(&path, bytes).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
+        written.push(path.clone());
+        Ok(path)
+    };
+    match base {
+        Some(Sound::Wave(bytes)) => paths.push(write("base.wav".to_owned(), bytes)?),
+        Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => paths.push(path.to_owned()),
+        None => {}
+    }
+    for (i, bytes) in added.iter().enumerate() {
+        paths.push(write(format!("added-{i}.wav"), bytes)?);
+    }
+    let mut command = ffmpeg.command();
+    command
+        .args(["-v", "error", "-hide_banner", "-nostdin", "-y"])
+        .args(["-threads", "1"]);
+    for path in &paths {
+        command.arg("-i").arg(file_url(path));
+    }
+    let result = command
+        .args(&args)
+        .arg(file_url(&output))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|source| Error::Spawn {
+            tool: ffmpeg.name().to_owned(),
+            path: paths[0].clone(),
+            source,
+        })?;
+    if !result.status.success() {
+        return Err(Error::Failed {
+            tool: ffmpeg.name().to_owned(),
+            path: paths[0].clone(),
+            status: result.status.to_string(),
+            stderr: String::from_utf8_lossy(&result.stderr).trim().to_owned(),
+        });
+    }
+    for path in written {
+        fs::remove_file(&path).map_err(|source| Error::Io { path, source })?;
+    }
+    check_frames(&output)?;
+    let entry = pending.commit()?;
+    encoded(entry.files_dir().join(SOUND_FILE), key)
+}
+
 fn encoded(path: PathBuf, key: Digest) -> Result<EncodedSound> {
     let bytes = file_size(&path)?;
     Ok(EncodedSound {

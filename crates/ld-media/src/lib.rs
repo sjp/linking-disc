@@ -81,7 +81,7 @@ pub use silence::{
 };
 pub use sound::{
     AC3_FRAME_BYTES, AC3_FRAME_SAMPLES, EncodedSound, SAMPLE_RATE, SOUND_BITRATE, SOUND_FILE,
-    STAGE as SOUND_STAGE, Sound, encode_sound, sound_args, sound_run,
+    STAGE as SOUND_STAGE, Sound, encode_mixed, encode_sound, sound_args, sound_run,
 };
 pub use spu::{
     DecodedSpu, MAX_SPU_SIZE, PALETTE_BLACK, SpuColours, SpuError, Subpicture, decode_spu,
