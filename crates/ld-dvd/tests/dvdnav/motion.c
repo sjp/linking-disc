@@ -9,7 +9,9 @@
  * The program writes to <output>:
  *
  *     cell <titleset> <pgc> <cell>              a cell starts
- *     nav <n> pgc <pgc> buttons <b> button <s>  NAV pack n: its buttons, the selected one
+ *     nav <n> pgc <pgc> buttons <b> button <s> ptm <start> <end>
+ *                                               NAV pack n: its buttons, the selected
+ *                                               one, its VOBU's start and end time
  *     press <key>                               a key is pressed
  *     packs <video> <audio> <subpicture>        the packs of each stream in the cell
  *     still <pgc> <seconds>                     a still (255: until a button is pressed)
@@ -96,8 +98,8 @@ int main(int argc, char **argv) {
       int32_t selected = 0;
       dvdnav_get_current_highlight(nav, &selected);
       navs++;
-      fprintf(out, "nav %d pgc %d buttons %d button %d\n", navs, current_pgc(nav), pci->hli.hl_gi.btn_ns,
-              selected);
+      fprintf(out, "nav %d pgc %d buttons %d button %d ptm %u %u\n", navs, current_pgc(nav),
+              pci->hli.hl_gi.btn_ns, selected, pci->pci_gi.vobu_s_ptm, pci->pci_gi.vobu_e_ptm);
       while (next_press + 1 < argc && atoi(argv[next_press]) == navs) {
         press(nav, argv[next_press + 1]);
         next_press += 2;

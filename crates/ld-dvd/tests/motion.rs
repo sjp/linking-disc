@@ -2,8 +2,10 @@
 //! the pinned ffmpeg, muxed into VOBUs and read back with a demuxer of the test's own
 //! and with ffmpeg; then a motion menu with sound and buttons, authored with the native
 //! IFO writer, built twice and played in libdvdnav through a small C program
-//! (`tests/dvdnav/motion.c`). Skipped, with a message, where ffmpeg, ffprobe, a C
-//! compiler or libdvdnav's development files are missing.
+//! (`tests/dvdnav/motion.c`). Then a still held over 10 s of sound in VOBUs of sound
+//! only, read back the same way and played as a menu in libdvdnav. Skipped, with a
+//! message, where ffmpeg, ffprobe, a C compiler or libdvdnav's development files are
+//! missing.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -23,8 +25,8 @@ use ld_dvd::ifo::{
 use ld_dvd::{MotionStreams, MuxError, MuxedVob};
 use ld_ir::{ButtonHint, VideoStandard};
 use ld_media::{
-    Backdrop, Clip, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, Span, encode_clip,
-    encode_sound,
+    Backdrop, Clip, Held, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, Span,
+    encode_clip, encode_held, encode_sound,
 };
 use ld_testkit::ScratchDir;
 
@@ -912,6 +914,433 @@ fn a_motion_menu_with_sound_and_buttons_plays_in_libdvdnav() {
         // The first button, pressed in the second cell: menu 3.
         let into_second = first.navs().len() + 1;
         let lines = play(&[(into_second, "Enter")]);
+        assert_eq!(
+            lines.last().unwrap(),
+            "still 3 255",
+            "{standard}: {lines:?}"
+        );
+    }
+}
+
+/// A still of one picture and 10 s of sound, encoded for `standard`.
+struct HeldMedia {
+    dir: ScratchDir,
+    video: Vec<u8>,
+    sound: Vec<u8>,
+}
+
+fn held_media(name: &str, standard: VideoStandard) -> Option<HeldMedia> {
+    let ffmpeg = tool("ffmpeg")?;
+    tool("ffprobe")?;
+    let dir = ScratchDir::new(name);
+    let cache = Cache::new(dir.join("cache"));
+    let picture = RgbImage::from_fn(544, 332, |x, y| Rgb([(x / 3) as u8, (y * 3 / 4) as u8, 90]));
+    let held = Held {
+        picture: &picture,
+        frames: 1,
+        standard,
+        quantiser: MOVIE_QUANTISER,
+    };
+    let video = fs::read(encode_held(&cache, &ffmpeg, &held).unwrap().path).unwrap();
+    let sound = encode_sound(&cache, &ffmpeg, Sound::Wave(&wave(10.0))).unwrap();
+    let sound = fs::read(sound.path).unwrap();
+    Some(HeldMedia { dir, video, sound })
+}
+
+#[test]
+fn a_still_is_held_over_its_sound_in_vobus_of_sound_only() {
+    for standard in VideoStandard::ALL {
+        let Some(m) = held_media(&format!("ld-dvd-held-mux-{standard}"), standard) else {
+            return;
+        };
+        let frame = frame_ticks(standard);
+        let vobu_frames = if standard == VideoStandard::Pal {
+            12
+        } else {
+            15
+        };
+        assert_eq!(pictures(&m.video).len(), 1, "one picture");
+        let overlay = overlay(standard);
+        let subpicture = overlay.subpicture().unwrap();
+        let streams = MotionStreams {
+            standard,
+            video: &m.video,
+            audio: &m.sound,
+            overlay: Some(&overlay),
+        };
+        let muxed = MuxedVob::mux_held(&streams).unwrap();
+        assert_eq!(
+            MuxedVob::mux_held(&streams).unwrap(),
+            muxed,
+            "deterministic"
+        );
+        let commands: [NavCommand; 2] = [Link::Pgc(3).into(), Link::Pgc(2).into()];
+        let vob = muxed.placed(100, 2, &commands).unwrap();
+        let d = demux(&vob);
+
+        // The whole sound, the picture and the subpicture.
+        let sound_frames = m.sound.len() / 512;
+        let sound_ticks = u32::try_from(sound_frames).unwrap() * 2880;
+        assert!(sound_ticks > 9 * 90_000, "{sound_frames} frames");
+        assert_eq!(d.bytes((0xe0, 0)), m.video, "{standard}: the picture");
+        assert_eq!(
+            d.bytes((0xbd, 0x80)),
+            m.sound,
+            "{standard}: the whole sound"
+        );
+        assert_eq!(d.bytes((0xbd, 0x20)), subpicture.spu);
+        let frames = sound_ticks.div_ceil(frame);
+        assert_eq!(
+            muxed.vob().frames,
+            frames,
+            "{standard}: the cell lasts the sound"
+        );
+        assert_eq!(muxed.vob().sectors as usize * SECTOR, vob.len());
+        let navs: Vec<u32> = d.navs.iter().map(|&n| n as u32).collect();
+        assert_eq!(muxed.vob().vobus, navs);
+        assert_eq!(
+            navs.len(),
+            // A VOBU each half second, in which an audio frame starts.
+            1 + (sound_ticks - 2880) as usize / (vobu_frames * frame) as usize,
+            "{standard}: one VOBU each half second"
+        );
+
+        // Clocks, as for a clip.
+        assert!(d.scrs.windows(2).all(|w| w[1] >= w[0] + PACK_TICKS));
+        let start = d.streams[&(0xe0, 0)][0].pts.unwrap();
+        assert_eq!(d.streams[&(0xbd, 0x80)][0].pts, Some(start));
+        for packet in d.streams.values().flatten() {
+            if let Some(pts) = packet.pts {
+                let arrived = (d.scrs[packet.pack] + PACK_TICKS) / 300;
+                assert!(
+                    arrived <= u64::from(packet.dts.unwrap_or(pts)),
+                    "{standard}: late"
+                );
+            }
+        }
+        // The picture is all in the first VOBU, with the sound of its time.
+        assert!(d.streams[&(0xe0, 0)].iter().all(|p| p.pack < d.navs[1]));
+
+        // The NAV packs.
+        let mut s_ptm = start;
+        for (v, &nav) in d.navs.iter().enumerate() {
+            let pack = &vob[nav * SECTOR..(nav + 1) * SECTOR];
+            let pci = &pack[45..45 + 979];
+            let dsi = &pack[1031..];
+            let next = d.navs.get(v + 1).copied().unwrap_or(d.scrs.len());
+            let last = v + 1 == d.navs.len();
+            assert_eq!(be32(pci, 0x0c), s_ptm, "{standard} VOBU {v}: s_ptm");
+            let e_ptm = be32(pci, 0x10);
+            let length = (e_ptm - s_ptm) / frame;
+            assert_eq!((e_ptm - s_ptm) % frame, 0);
+            if last {
+                // Up to the frame in which the last audio frame ends.
+                assert!((1..=vobu_frames + 1).contains(&length), "{length} frames");
+            } else {
+                assert_eq!(length, vobu_frames, "{standard} VOBU {v}");
+            }
+            let sequence_end = if v == 0 { start + frame } else { 0 };
+            assert_eq!(be32(pci, 0x14), sequence_end, "se_e_ptm");
+            assert_eq!(pci[0x18..0x1c], dsi[0x1c..0x20], "elapsed time");
+            let hli = &pci[0x60..];
+            assert_eq!(be16(hli, 0), if v == 0 { 1 } else { 2 }, "hli_ss");
+            assert_eq!(hli[17..19], [2, 2], "two buttons in every VOBU");
+            for (i, command) in commands.iter().enumerate() {
+                let bytes: [u8; 8] = hli[46 + 18 * i + 10..46 + 18 * i + 18].try_into().unwrap();
+                assert_eq!(NavCommand::decode(bytes).unwrap(), *command);
+            }
+            assert_eq!(be32(dsi, 8) as usize, next - 1 - nav, "vobu_ea");
+            let first_ref = be32(dsi, 0x0c);
+            if v == 0 {
+                assert!(first_ref > 0);
+            } else {
+                assert_eq!(
+                    dsi[0x0c..0x18],
+                    [0; 12],
+                    "{standard} VOBU {v}: no reference"
+                );
+            }
+            assert_eq!(be32(dsi, 0x2c), start, "the video's start");
+            assert_eq!(be32(dsi, 0x30), start + frame, "the video's end");
+            let sri = &dsi[0xea..];
+            assert_eq!(be32(sri, 0), 0xbfff_ffff, "no next video");
+            let following = d.navs.get(v + 1).copied();
+            let link = |other: Option<usize>, none| {
+                other.map_or(none, |o: usize| 0x8000_0000 | o.abs_diff(nav) as u32)
+            };
+            assert_eq!(be32(sri, 80), link(following, 0x3fff_ffff), "next VOBU");
+            let previous_video = (v > 0).then_some(d.navs[0]);
+            assert_eq!(be32(sri, 164), link(previous_video, 0xbfff_ffff));
+            // Each VOBU of sound only starts its audio with a frame, which A_SYNCA
+            // gives; the first plays at the VOBU's start or within a frame of it.
+            let synca = be16(dsi, 0x192);
+            if v > 0 {
+                assert!(synca & 0x8000 == 0 && synca > 0, "{standard} VOBU {v}");
+                let audio = &d.streams[&(0xbd, 0x80)];
+                let first = audio.iter().find(|p| p.pack > nav).unwrap();
+                assert_eq!(first.pack, nav + synca as usize);
+                assert_eq!(first.payload[..2], [0x0b, 0x77]);
+                let pts = first.pts.unwrap();
+                assert!(pts >= s_ptm && pts < s_ptm + 2880, "{standard} VOBU {v}");
+                assert!(
+                    audio
+                        .iter()
+                        .filter(|p| p.pack > nav && p.pack < next)
+                        .all(|p| { p.pts.is_none_or(|pts| pts >= s_ptm && pts < e_ptm) })
+                );
+            }
+            assert_eq!(be32(dsi, 0x1a2), 0x7fff_ffff, "sp_synca");
+            s_ptm = e_ptm;
+        }
+        assert_eq!(
+            s_ptm,
+            start + frames * frame,
+            "{standard}: the VOBUs last the sound"
+        );
+
+        // ffmpeg decodes the one picture and every audio frame without a complaint.
+        let path = m.dir.join("held.vob");
+        fs::write(&path, &vob).unwrap();
+        let ffmpeg = tool("ffmpeg").unwrap();
+        let output = ffmpeg
+            .command()
+            .args(["-v", "error", "-nostdin", "-i"])
+            .arg(&path)
+            .args(["-map", "0:v", "-map", "0:a", "-f", "framemd5", "-"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stderr.trim().is_empty(),
+            "{standard}: {stderr}"
+        );
+        let text = String::from_utf8_lossy(&output.stdout);
+        let lines = |stream: &str| -> Vec<&str> {
+            text.lines()
+                .filter(|l| l.starts_with(&format!("{stream},")))
+                .collect()
+        };
+        assert_eq!(lines("0").len(), 1, "{standard}: one picture");
+        assert_eq!(
+            lines("1").len(),
+            sound_frames,
+            "{standard}: every audio frame"
+        );
+        // The last audio frame plays about 10 s after the first.
+        let pts = |line: &str| -> i64 { line.split(',').nth(2).unwrap().trim().parse().unwrap() };
+        let audio = lines("1");
+        let span = pts(audio[audio.len() - 1]) - pts(audio[0]);
+        assert_eq!(
+            span,
+            (sound_frames as i64 - 1) * 1536,
+            "{standard}: 48 kHz samples"
+        );
+        // ffprobe gives the sound its length, within a tenth of a second.
+        let probe = tool("ffprobe").unwrap();
+        let printed = run(probe
+            .command()
+            .args(["-v", "error", "-select_streams", "a", "-show_entries"])
+            .args(["stream=duration", "-of", "csv=p=0"])
+            .arg(&path)
+            .stdin(Stdio::null()));
+        let seconds: f64 = printed.trim().parse().unwrap();
+        let expected = f64::from(sound_ticks) / 90_000.0;
+        assert!((seconds - expected).abs() < 0.1, "{standard}: {seconds} s");
+    }
+}
+
+/// Authors a disc of one titleset whose first menu holds a still over its sound into
+/// `root` (as `root/VIDEO_TS`), and gives the held VOB:
+///
+/// - menu 1 holds the still over the sound with two buttons, the first linking to menu
+///   3 and the second to menu 2, in one cell with a still of 2 s, and then links to
+///   menu 2;
+/// - menus 2 and 3 show the still alone and stay on it;
+/// - the root menu links to menu 1, and first play jumps to it.
+fn held_disc(root: &Path, standard: VideoStandard, m: &HeldMedia) -> MuxedVob {
+    let overlay = overlay(standard);
+    let held = MuxedVob::mux_held(&MotionStreams {
+        standard,
+        video: &m.video,
+        audio: &m.sound,
+        overlay: Some(&overlay),
+    })
+    .unwrap();
+    let plain = MuxedVob::mux_held(&MotionStreams {
+        standard,
+        video: &m.video,
+        audio: &[],
+        overlay: None,
+    })
+    .unwrap();
+    let commands: [NavCommand; 2] = [Link::Pgc(3).into(), Link::Pgc(2).into()];
+    let dir = root.join("VIDEO_TS");
+    fs::create_dir_all(&dir).unwrap();
+    let (menu_at, menu_vobus, menu_sectors) = write_domain(
+        &dir.join("VTS_01_0.VOB"),
+        &[(&held, &commands), (&plain, &[])],
+    );
+    let (_, title_vobus, title_sectors) = write_domain(&dir.join("VTS_01_1.VOB"), &[(&plain, &[])]);
+    let still = |vob: &MuxedVob, id, at| Pgc {
+        entry: None,
+        pre: Vec::new(),
+        post: Vec::new(),
+        cell_commands: Vec::new(),
+        cells: vec![cell(vob, id, at, STILL_FOREVER)],
+        palette: vob.vob().palette,
+        go_up: 0,
+    };
+    let menu = Pgc {
+        entry: None,
+        pre: vec![Instruction::SelectButton(Operand::Constant(1)).into()],
+        post: vec![Link::Pgc(2).into()],
+        cell_commands: Vec::new(),
+        cells: vec![cell(&held, 1, menu_at[0], 2)],
+        palette: held.vob().palette,
+        go_up: 0,
+    };
+    let mut title = still(&plain, 1, 0);
+    title.cells[0].still_time = 0;
+    title.post = vec![
+        Instruction::Call {
+            target: CallTarget::TitlesetMenu(MenuKind::Root),
+            resume_cell: 1,
+        }
+        .into(),
+    ];
+    let layout = VideoTsLayout {
+        standard,
+        provider: PROVIDER.to_owned(),
+        first_play: vec![
+            Instruction::Jump(Target::TitlesetMenu {
+                titleset: 1,
+                title: 1,
+                menu: MenuKind::Root,
+            })
+            .into(),
+        ],
+        manager_menus: Vec::new(),
+        titlesets: vec![TitlesetLayout {
+            menus: Domain {
+                pgcs: vec![
+                    menu,
+                    still(&plain, 2, menu_at[1]),
+                    still(&plain, 2, menu_at[1]),
+                    Pgc::commands(Some(MenuKind::Root), vec![Link::Pgc(1).into()]),
+                ],
+                vob_sectors: menu_sectors,
+                vobus: menu_vobus,
+                streams: Streams {
+                    audio: true,
+                    subpicture: true,
+                },
+            },
+            titles: Domain {
+                pgcs: vec![title],
+                vob_sectors: title_sectors,
+                vobus: title_vobus,
+                streams: Streams::default(),
+            },
+        }],
+    };
+    write(&layout).unwrap().write_to(&dir).unwrap();
+    held
+}
+
+#[test]
+fn a_still_held_over_its_sound_plays_as_a_menu_in_libdvdnav() {
+    for standard in VideoStandard::ALL {
+        let Some(m) = held_media(&format!("ld-dvd-held-disc-{standard}"), standard) else {
+            return;
+        };
+        let Some(motion) = compile_motion(m.dir.path()) else {
+            return;
+        };
+        let root = m.dir.join("disc");
+        let held = held_disc(&root, standard, &m);
+        let navs = held.navs().len();
+        let play = |presses: &[(usize, &str)]| -> Vec<String> {
+            let output = m.dir.join("played.txt");
+            let mut command = Command::new(&motion);
+            command.arg(&root).arg(&output);
+            for (nav, key) in presses {
+                command.arg(nav.to_string()).arg(key);
+            }
+            let printed = run(&mut command);
+            assert!(!printed.contains("CHECK_VALUE"), "{standard}: {printed}");
+            let lines: Vec<String> = fs::read_to_string(&output)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            assert!(!lines.iter().any(|l| l.starts_with("error")), "{lines:?}");
+            lines
+        };
+        // NAV packs of menu 1: the buttons, the selected one, the start and end time.
+        let menu_navs = |lines: &[String]| -> Vec<[u32; 4]> {
+            lines
+                .iter()
+                .filter_map(|l| {
+                    let w: Vec<&str> = l.split(' ').collect();
+                    (w[0] == "nav" && w[3] == "1")
+                        .then(|| [5, 7, 9, 10].map(|i| w[i].parse().unwrap()))
+                })
+                .collect()
+        };
+
+        // Left alone: every NAV pack is read with both buttons, the VOBUs follow each
+        // other for the length of the sound, and only then the still of 2 s and the
+        // post command to menu 2.
+        let lines = play(&[]);
+        let shown = menu_navs(&lines);
+        assert_eq!(shown.len(), navs, "{standard}: {lines:?}");
+        assert!(shown.iter().all(|s| s[0] == 2 && s[1] == 1), "{lines:?}");
+        assert!(shown.windows(2).all(|w| w[0][3] == w[1][2]), "{lines:?}");
+        let ticks = shown[navs - 1][3] - shown[0][2];
+        let sound_ticks = u32::try_from(m.sound.len() / 512).unwrap() * 2880;
+        assert!(
+            ticks >= sound_ticks && ticks < sound_ticks + frame_ticks(standard),
+            "{standard}: {ticks} ticks"
+        );
+        let packs: Vec<Vec<u32>> = lines
+            .iter()
+            .filter(|l| l.starts_with("packs"))
+            .map(|l| l.split(' ').skip(1).map(|n| n.parse().unwrap()).collect())
+            .collect();
+        let audio_packs = u32::try_from(m.sound.len().div_ceil(2048 - 30)).unwrap();
+        assert!(packs[0][0] > 0 && packs[0][1] >= audio_packs, "{packs:?}");
+        let order: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.starts_with("cell") || l.starts_with("still"))
+            .collect();
+        assert_eq!(
+            order,
+            ["cell 1 1 1", "still 1 2", "cell 1 2 1", "still 2 255"],
+            "{standard}"
+        );
+        let last_nav = lines
+            .iter()
+            .rposition(|l| l.starts_with("nav") && l.contains(" pgc 1 "));
+        let still = lines.iter().position(|l| l == "still 1 2");
+        assert!(last_nav < still, "{lines:?}");
+
+        // Moved to the second button and pressed half way through the sound: menu 2,
+        // before the sound ends.
+        let half = navs / 2;
+        let lines = play(&[(3, "Down"), (half, "Enter")]);
+        let shown = menu_navs(&lines);
+        assert_eq!(shown.len(), half, "{standard}: {lines:?}");
+        assert_eq!(shown[half - 1][1], 2, "the second button selected");
+        assert_eq!(
+            lines.last().unwrap(),
+            "still 2 255",
+            "{standard}: {lines:?}"
+        );
+        assert!(!lines.contains(&"still 1 2".to_owned()));
+
+        // The first button, pressed near the end of the sound: menu 3.
+        let lines = play(&[(navs - 1, "Enter")]);
         assert_eq!(
             lines.last().unwrap(),
             "still 3 255",

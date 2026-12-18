@@ -37,18 +37,38 @@
 //!   again with `S` later by however late the latest byte was, in whole frames (the
 //!   test clips start at two frames, 80 or 67 ms). Past 10 s the clip is refused.
 //!
+//! [`MuxedVob::mux_held`] muxes the same streams but keeps the whole sound: after the
+//! clip's VOBUs, the decoder holds the clip's last picture (the clip ends with a
+//! sequence end code) while the rest of the sound plays in **VOBUs of sound only**. A
+//! still with sound is a clip of one picture, one closed GOP of one I-frame, followed
+//! by such VOBUs.
+//!
+//! - Each lasts a whole number of frames, about half a second: 12 frames in PAL
+//!   (0.48 s), 15 in NTSC (0.5 s). The clip's last VOBU, if shorter, lasts as long (a
+//!   still's one VOBU then holds its picture and the sound of its first half second).
+//!   The last lasts until the sound ends, rounded up to a whole frame, and the cell's
+//!   playback time covers the sound.
+//! - Each holds its NAV pack and the audio frames that start playing in its time, its
+//!   first audio pack starting with its first frame; no video. The audio before the
+//!   first of them goes with the clip's VOBUs, which it does not pass, and the first
+//!   starts once the video is all sent. The subpicture goes wherever its time puts it.
+//! - Their NAV packs are as below, with no reference pictures (`VOBU_1STREF_EA` to
+//!   `VOBU_3RDREF_EA` 0), no next VOBU with video, and the clip's last VOBU as the
+//!   previous VOBU with video. The video's start and end time are the clip's, and the
+//!   end of the sequence, the clip's end, is in the clip's last VOBU.
+//!
 //! Each VOBU's NAV pack has, in the PCI, its start and end time, the end of the
-//! sequence in the last VOBU, its elapsed time in the cell, and the same highlight
-//! information as a still menu's (status 1, new, in the first VOBU and 2, as before, in
-//! the others, with every button repeated), shown from `S`; in the DSI, its SCR, its
-//! last pack and the last packs of its first three reference pictures, the cell's
-//! elapsed time, the VOB's video start and end time, the audio sync address (the pack
-//! where the first audio frame playing at or after the VOBU's start begins, backwards
-//! with bit 15 set; `0x3fff` if there is none), the subpicture sync address as for a
-//! still, and the search information: the next and previous VOBU, and the VOBU at or
-//! after each of the forward times (120 s down to 0.5 s) and at or before each backward
-//! time, each as `0x80000000` and its distance in sectors, or "none in the cell". The
-//! VOB is one cell.
+//! sequence in the clip's last VOBU, its elapsed time in the cell, and the same
+//! highlight information as a still menu's (status 1, new, in the first VOBU and 2, as
+//! before, in the others, with every button repeated), shown from `S`; in the DSI, its
+//! SCR, its last pack and the last packs of its first three reference pictures, the
+//! cell's elapsed time, the VOB's video start and end time, the audio sync address (the
+//! pack where the first audio frame playing at or after the VOBU's start begins,
+//! backwards with bit 15 set; `0x3fff` if there is none), the subpicture sync address
+//! as for a still, and the search information: the next and previous VOBU with video
+//! and without, and the VOBU at or after each of the forward times (120 s down to
+//! 0.5 s) and at or before each backward time, each as `0x80000000` and its distance in
+//! sectors, or "none in the cell". The VOB is one cell.
 
 use ld_ir::VideoStandard;
 use ld_media::{Overlay, PALETTE_BLACK};
@@ -95,6 +115,14 @@ const AUDIO_FRAME_TICKS: u32 = 2880;
 
 /// The shortest VOBU, in tenths of a second, before the next GOP starts a new one.
 const MIN_VOBU_TENTHS: u32 = 4;
+
+/// The frames of a VOBU of sound only: about half a second.
+fn sound_vobu_frames(standard: VideoStandard) -> u32 {
+    match standard {
+        VideoStandard::Pal => 12,
+        VideoStandard::Ntsc => 15,
+    }
+}
 
 /// The search information's times, in half seconds.
 const SEARCH_TIMES: [u32; 19] = [
@@ -338,8 +366,9 @@ fn packet(
     (room.min(remain).min(to_next), None)
 }
 
-/// Schedules the packs of `streams`, video in `vobus` (the first unit of each VOBU).
-fn schedule(streams: &mut [Stream<'_>; 3], vobus: &[usize]) -> Schedule {
+/// Schedules the packs of `streams`, video in `vobus` (the first unit of each VOBU) and
+/// then the sound alone in VOBUs whose audio starts at the bytes `sound_vobus`.
+fn schedule(streams: &mut [Stream<'_>; 3], vobus: &[usize], sound_vobus: &[usize]) -> Schedule {
     let video_vobu_end: Vec<usize> = (0..vobus.len())
         .map(|v| {
             vobus
@@ -356,6 +385,7 @@ fn schedule(streams: &mut [Stream<'_>; 3], vobus: &[usize]) -> Schedule {
     loop {
         let mut best: Option<(u64, usize, usize, Option<usize>, bool)> = None;
         let mut waiting = false;
+        let video_sent = streams[V].pos >= streams[V].data.len();
         for which in [S, A, V] {
             let s = &mut streams[which];
             if s.pos >= s.data.len() {
@@ -365,6 +395,16 @@ fn schedule(streams: &mut [Stream<'_>; 3], vobus: &[usize]) -> Schedule {
             let (limit, new_vobu) = if which == V {
                 let v = vobu_of(s.pos);
                 (video_vobu_end[v], v != vobu)
+            } else if which == A && !sound_vobus.is_empty() {
+                // Before the first sound-only VOBU, the audio goes with the video; a
+                // sound-only VOBU starts once the video is all sent.
+                let j = sound_vobus.partition_point(|&at| at <= s.pos);
+                let limit = sound_vobus.get(j).copied().unwrap_or(s.data.len());
+                let new_vobu = j > 0 && vobus.len() + j - 1 != vobu;
+                if new_vobu && !video_sent {
+                    continue;
+                }
+                (limit, new_vobu)
             } else {
                 (s.data.len(), false)
             };
@@ -487,140 +527,190 @@ impl MuxedVob {
     /// Muxes a clip with its sound and buttons as a VOB of many VOBUs: see the module
     /// documentation.
     pub fn mux_motion(streams: &MotionStreams<'_>) -> Result<Self, MuxError> {
-        let MotionStreams {
-            standard,
-            video,
-            audio,
-            overlay,
-        } = *streams;
-        let (buttons, subpicture) = buttons(overlay)?;
-        let frame = frame_ticks(standard);
-        let pictures = pictures(video, standard)?;
-        let frames = u32::try_from(pictures.len()).expect("counted in a u32");
-        // How many frames a picture is decoded before it is shown, at most.
-        let reorder = pictures
-            .iter()
-            .map(|p| p.decode.saturating_sub(p.show))
-            .max()
-            .unwrap_or(0);
-        let mut sound = audio_frames(audio)?;
+        mux_clip(streams, false)
+    }
+
+    /// Muxes a clip with its sound and buttons, holding the clip's last picture for as
+    /// long as the sound plays after it, in VOBUs of sound only: see the module
+    /// documentation. The clip is often one picture, a still with sound.
+    pub fn mux_held(streams: &MotionStreams<'_>) -> Result<Self, MuxError> {
+        mux_clip(streams, true)
+    }
+}
+
+/// Muxes `streams`, the sound cut at the clip's end, or held past it with `hold`.
+fn mux_clip(streams: &MotionStreams<'_>, hold: bool) -> Result<MuxedVob, MuxError> {
+    let MotionStreams {
+        standard,
+        video,
+        audio,
+        overlay,
+    } = *streams;
+    let (buttons, subpicture) = buttons(overlay)?;
+    let frame = frame_ticks(standard);
+    let pictures = pictures(video, standard)?;
+    let frames = u32::try_from(pictures.len()).expect("counted in a u32");
+    // How many frames a picture is decoded before it is shown, at most.
+    let reorder = pictures
+        .iter()
+        .map(|p| p.decode.saturating_sub(p.show))
+        .max()
+        .unwrap_or(0);
+    let mut sound = audio_frames(audio)?;
+    if !hold {
         sound.truncate(
             usize::try_from((frames * frame).div_ceil(AUDIO_FRAME_TICKS)).expect("small"),
         );
-        let audio = &audio[..sound.last().map_or(0, |f| f.end)];
-        let spu = subpicture
-            .as_ref()
-            .map(|s| s.spu.clone())
-            .unwrap_or_default();
-        let spu_units = if spu.is_empty() {
-            Vec::new()
-        } else {
-            vec![Unit {
-                start: 0,
-                at: 0,
-                end: spu.len(),
-                kind: 0,
-                gop: false,
-                show: 0,
-                decode: 0,
-            }]
-        };
-
-        // VOBUs: whole GOPs, a new one once the VOBU lasts long enough.
-        let rate = standard.frame_rate();
-        let min_frames = (MIN_VOBU_TENTHS * rate.num).div_ceil(10 * rate.den);
-        let mut vobus = vec![0usize];
-        let mut in_vobu = 0;
-        for (k, p) in pictures.iter().enumerate() {
-            if p.gop && k > 0 && in_vobu >= min_frames {
-                vobus.push(k);
-                in_vobu = 0;
-            }
-            in_vobu += 1;
-        }
-
-        // Mux with the start moved later until nothing arrives late.
-        let mut start = (reorder + 1) * frame;
-        let (schedule, streams) = loop {
-            // Ticks from the first picture shown, and from it less the reordering delay.
-            let stamps =
-                |shown: u32, decoded: u32| (start + shown, start + decoded - reorder * frame);
-            let mut streams = [
-                Stream {
-                    data: video,
-                    stamps: pictures
-                        .iter()
-                        .map(|p| stamps(p.show * frame, p.decode * frame))
-                        .collect(),
-                    deadlines: Vec::new(),
-                    units: pictures.clone(),
-                    buffer: VIDEO_BUFFER,
-                    pos: 0,
-                    removed: 0,
-                },
-                Stream {
-                    data: audio,
-                    stamps: (0..sound.len() as u32)
-                        .map(|i| {
-                            let at = i * AUDIO_FRAME_TICKS;
-                            (start + at, start + at)
-                        })
-                        .collect(),
-                    deadlines: Vec::new(),
-                    units: sound.clone(),
-                    buffer: AUDIO_BUFFER,
-                    pos: 0,
-                    removed: 0,
-                },
-                Stream {
-                    data: &spu,
-                    stamps: spu_units.iter().map(|_| (start, start)).collect(),
-                    deadlines: Vec::new(),
-                    units: spu_units.clone(),
-                    buffer: SUBPICTURE_BUFFER,
-                    pos: 0,
-                    removed: 0,
-                },
-            ];
-            for s in &mut streams {
-                s.deadlines = s
-                    .stamps
-                    .iter()
-                    .map(|&(_, dts)| u64::from(dts) * 300)
-                    .collect();
-            }
-            let schedule = schedule(&mut streams, &vobus);
-            if schedule.late == 0 {
-                break (schedule, streams);
-            }
-            let later = u32::try_from(schedule.late.div_ceil(300)).map_err(|_| MuxError::Late)?;
-            start = start
-                .checked_add(later.div_ceil(frame) * frame)
-                .ok_or(MuxError::Late)?;
-            if start > 90_000 * 10 {
-                return Err(MuxError::Late);
-            }
-        };
-        Ok(assemble(
-            &schedule,
-            &Muxed {
-                standard,
-                streams: &streams,
-                vobus: &vobus,
-                start,
-                buttons: &buttons,
-                subpicture: subpicture.as_ref(),
-            },
-        ))
     }
+    let audio = &audio[..sound.last().map_or(0, |f| f.end)];
+    let spu = subpicture
+        .as_ref()
+        .map(|s| s.spu.clone())
+        .unwrap_or_default();
+    let spu_units = if spu.is_empty() {
+        Vec::new()
+    } else {
+        vec![Unit {
+            start: 0,
+            at: 0,
+            end: spu.len(),
+            kind: 0,
+            gop: false,
+            show: 0,
+            decode: 0,
+        }]
+    };
+
+    // VOBUs: whole GOPs, a new one once the VOBU lasts long enough.
+    let rate = standard.frame_rate();
+    let min_frames = (MIN_VOBU_TENTHS * rate.num).div_ceil(10 * rate.den);
+    let mut vobus = vec![0usize];
+    let mut in_vobu = 0;
+    for (k, p) in pictures.iter().enumerate() {
+        if p.gop && k > 0 && in_vobu >= min_frames {
+            vobus.push(k);
+            in_vobu = 0;
+        }
+        in_vobu += 1;
+    }
+    // Each VOBU's first picture shown and its number of pictures.
+    let mut spans: Vec<(u32, u32)> = (0..vobus.len())
+        .map(|v| {
+            let end = vobus.get(v + 1).copied().unwrap_or(pictures.len());
+            let range = &pictures[vobus[v]..end];
+            let first = range.iter().map(|p| p.show).min().expect("a GOP");
+            (first, u32::try_from(range.len()).expect("small"))
+        })
+        .collect();
+
+    // The sound past the clip's end: VOBUs of the same number of frames, each starting
+    // with the first audio frame that plays at or after its start, the last one lasting
+    // until the sound ends. The clip's last VOBU lasts at least as long.
+    let mut sound_vobus = Vec::new();
+    if hold {
+        let ticks = u32::try_from(sound.len()).expect("small") * AUDIO_FRAME_TICKS;
+        let total = ticks.div_ceil(frame).max(frames);
+        let last = spans.last().expect("a VOBU").0;
+        let mut first = frames.max(last + sound_vobu_frames(standard));
+        while first < total {
+            let i = usize::try_from((first * frame).div_ceil(AUDIO_FRAME_TICKS)).expect("small");
+            let Some(unit) = sound.get(i) else {
+                break;
+            };
+            sound_vobus.push(unit.start);
+            spans.push((first, 0));
+            first += sound_vobu_frames(standard);
+        }
+        for k in vobus.len() - 1..spans.len() {
+            let end = spans.get(k + 1).map_or(total, |s| s.0);
+            spans[k].1 = end - spans[k].0;
+        }
+    }
+
+    // Mux with the start moved later until nothing arrives late.
+    let mut start = (reorder + 1) * frame;
+    let (schedule, streams) = loop {
+        // Ticks from the first picture shown, and from it less the reordering delay.
+        let stamps = |shown: u32, decoded: u32| (start + shown, start + decoded - reorder * frame);
+        let mut streams = [
+            Stream {
+                data: video,
+                stamps: pictures
+                    .iter()
+                    .map(|p| stamps(p.show * frame, p.decode * frame))
+                    .collect(),
+                deadlines: Vec::new(),
+                units: pictures.clone(),
+                buffer: VIDEO_BUFFER,
+                pos: 0,
+                removed: 0,
+            },
+            Stream {
+                data: audio,
+                stamps: (0..sound.len() as u32)
+                    .map(|i| {
+                        let at = i * AUDIO_FRAME_TICKS;
+                        (start + at, start + at)
+                    })
+                    .collect(),
+                deadlines: Vec::new(),
+                units: sound.clone(),
+                buffer: AUDIO_BUFFER,
+                pos: 0,
+                removed: 0,
+            },
+            Stream {
+                data: &spu,
+                stamps: spu_units.iter().map(|_| (start, start)).collect(),
+                deadlines: Vec::new(),
+                units: spu_units.clone(),
+                buffer: SUBPICTURE_BUFFER,
+                pos: 0,
+                removed: 0,
+            },
+        ];
+        for s in &mut streams {
+            s.deadlines = s
+                .stamps
+                .iter()
+                .map(|&(_, dts)| u64::from(dts) * 300)
+                .collect();
+        }
+        let schedule = schedule(&mut streams, &vobus, &sound_vobus);
+        if schedule.late == 0 {
+            break (schedule, streams);
+        }
+        let later = u32::try_from(schedule.late.div_ceil(300)).map_err(|_| MuxError::Late)?;
+        start = start
+            .checked_add(later.div_ceil(frame) * frame)
+            .ok_or(MuxError::Late)?;
+        if start > 90_000 * 10 {
+            return Err(MuxError::Late);
+        }
+    };
+    Ok(assemble(
+        &schedule,
+        &Muxed {
+            standard,
+            streams: &streams,
+            vobus: &vobus,
+            spans: &spans,
+            start,
+            buttons: &buttons,
+            subpicture: subpicture.as_ref(),
+        },
+    ))
 }
 
 /// What [`assemble`] needs besides the schedule.
 struct Muxed<'a> {
     standard: VideoStandard,
     streams: &'a [Stream<'a>; 3],
-    /// The first picture of each VOBU.
+    /// The first picture of each VOBU of the clip.
     vobus: &'a [usize],
+    /// Each VOBU's first frame shown and its number of frames, the clip's and then the
+    /// sound-only ones.
+    spans: &'a [(u32, u32)],
     /// The PTS of the first picture shown.
     start: u32,
     buttons: &'a [ld_media::OverlayButton],
@@ -637,8 +727,7 @@ fn search(distance: Option<usize>, none: u32) -> u32 {
 /// Writes out the packs of `schedule`.
 fn assemble(schedule: &Schedule, m: &Muxed<'_>) -> MuxedVob {
     let frame = frame_ticks(m.standard);
-    let pictures = &m.streams[V].units;
-    let frames = u32::try_from(pictures.len()).expect("counted in a u32");
+    let frames = m.spans.last().map_or(0, |&(first, count)| first + count);
     let total = schedule.packs.len();
     let navs: Vec<usize> = (0..total)
         .filter(|&n| matches!(schedule.packs[n].1, Content::Nav(_)))
@@ -654,23 +743,15 @@ fn assemble(schedule: &Schedule, m: &Muxed<'_>) -> MuxedVob {
         let p = &packets[stream];
         p[p.partition_point(|&(from, _)| from <= byte) - 1].1
     };
-    // Each VOBU's first picture shown, its number of pictures and its start time.
-    let shown: Vec<(u32, u32)> = (0..m.vobus.len())
-        .map(|v| {
-            let end = m.vobus.get(v + 1).copied().unwrap_or(pictures.len());
-            let range = &pictures[m.vobus[v]..end];
-            let first = range.iter().map(|p| p.show).min().expect("a GOP");
-            (first, u32::try_from(range.len()).expect("small"))
-        })
-        .collect();
-    let starts: Vec<u32> = shown.iter().map(|&(b, _)| m.start + b * frame).collect();
+    // Each VOBU's start time.
+    let starts: Vec<u32> = m.spans.iter().map(|&(b, _)| m.start + b * frame).collect();
 
     let mut packs = vec![0u8; total * SECTOR];
     let mut nav_packs = Vec::new();
     for (n, &(scr, content)) in schedule.packs.iter().enumerate() {
         let pack = match content {
             Content::Nav(v) => {
-                let nav = nav_pack(m, scr, n, v, &navs, &shown, &starts, &pack_of, total);
+                let nav = nav_pack(m, scr, n, v, &navs, &starts, &pack_of, total);
                 nav_packs.push((
                     u32::try_from(n).expect("a small VOB"),
                     NavPack {
@@ -736,25 +817,26 @@ fn nav_pack(
     n: usize,
     v: usize,
     navs: &[usize],
-    shown: &[(u32, u32)],
     starts: &[u32],
     pack_of: &impl Fn(usize, usize) -> usize,
     total: usize,
 ) -> Vec<u8> {
     let frame = frame_ticks(m.standard);
     let pictures = &m.streams[V].units;
-    let (first, count) = shown[v];
+    let (first, count) = m.spans[v];
     let s_ptm = starts[v];
     let e_ptm = s_ptm + count * frame;
-    let last_vobu = v + 1 == navs.len();
+    // The clip's last VOBU, which holds the sequence end.
+    let sequence_end = v + 1 == m.vobus.len();
     let eltm = time(first, m.standard);
     let rel = |k: usize| u32::try_from(k - n).expect("a small VOB");
 
     let mut nav = nav_skeleton(scr);
     put32(&mut nav, PCI + pci::S_PTM, s_ptm);
     put32(&mut nav, PCI + pci::E_PTM, e_ptm);
-    if last_vobu {
-        put32(&mut nav, PCI + pci::SE_E_PTM, e_ptm);
+    if sequence_end {
+        let video_end = m.start + u32::try_from(pictures.len()).expect("small") * frame;
+        put32(&mut nav, PCI + pci::SE_E_PTM, video_end);
     }
     nav[PCI + pci::E_ELTM..PCI + pci::E_ELTM + 4].copy_from_slice(&eltm);
     if let Some(subpicture) = m.subpicture {
@@ -765,11 +847,13 @@ fn nav_pack(
     let last = navs.get(v + 1).map_or(total, |&k| k) - 1;
     put32(&mut nav, DSI + dsi::SCR, (scr / 300) as u32);
     put32(&mut nav, DSI + dsi::VOBU_EA, rel(last));
-    let end = m.vobus.get(v + 1).copied().unwrap_or(pictures.len());
-    let references = pictures[m.vobus[v]..end]
-        .iter()
-        .filter(|p| p.kind != 3)
-        .take(3);
+    // A VOBU of sound only has no reference pictures.
+    let range = match (m.vobus.get(v), m.vobus.get(v + 1)) {
+        (Some(&from), Some(&to)) => from..to,
+        (Some(&from), None) => from..pictures.len(),
+        _ => 0..0,
+    };
+    let references = pictures[range].iter().filter(|p| p.kind != 3).take(3);
     for (k, p) in references.enumerate() {
         put32(
             &mut nav,
@@ -791,7 +875,10 @@ fn nav_pack(
     let sri = DSI + dsi::SRI;
     let next = navs.get(v + 1).map(|&k| k - n);
     let previous = v.checked_sub(1).map(|w| n - navs[w]);
-    put32(&mut nav, sri, search(next, SRI_NO_VIDEO));
+    // The next and previous VOBUs with video: VOBUs of sound only come last.
+    let next_video = next.filter(|_| v + 1 < m.vobus.len());
+    let previous_video = v.checked_sub(1).map(|w| n - navs[w.min(m.vobus.len() - 1)]);
+    put32(&mut nav, sri, search(next_video, SRI_NO_VIDEO));
     for (j, &half) in SEARCH_TIMES.iter().enumerate() {
         let ahead = s_ptm + half * 45_000;
         let forward = (v + 1..navs.len())
@@ -810,7 +897,7 @@ fn nav_pack(
     }
     put32(&mut nav, sri + 4 * 20, search(next, SRI_END_OF_CELL));
     put32(&mut nav, sri + 4 * 21, search(previous, SRI_END_OF_CELL));
-    put32(&mut nav, sri + 4 * 41, search(previous, SRI_NO_VIDEO));
+    put32(&mut nav, sri + 4 * 41, search(previous_video, SRI_NO_VIDEO));
 
     let audio = &m.streams[A];
     if !audio.units.is_empty() {

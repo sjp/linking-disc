@@ -312,6 +312,22 @@ moving to the second button during the first clip keeps it selected over the fol
 VOBUs, and pressing it leads to its target before the clip ends; pressing the first
 button in the second cell leads to its. libdvdread prints no `CHECK_VALUE` warning.
 
+**A still with sound.** `MuxedVob::mux_held` muxes the same streams but keeps the whole
+sound: after the clip's VOBUs the player holds its last picture (the stream ends with a
+sequence end code) while the rest of the sound plays in VOBUs of sound only, 12 frames
+(PAL) or 15 (NTSC) each, about 0.5 s, the last until the sound ends; the clip's last
+VOBU lasts at least as long. A still with sound is a clip of one I-frame
+(`encode_held` with one frame) and then such VOBUs, the cell's playback time the
+sound's. Each holds its NAV pack and the audio frames that start in its time, its
+first audio pack starting with a frame (the audio sync address); no reference
+pictures, no next VOBU with video, the clip's last VOBU as the previous one with video,
+the video's start and end as the clip's, and the buttons as in every VOBU. The same
+test file encodes a one-picture still and 10 s of sine and checks the VOB likewise
+(ffmpeg decodes one picture and every audio frame; ffprobe gives the sound's length),
+then plays a menu of it in libdvdnav: every NAV pack with both buttons and VOBU times
+that follow each other for the sound's length, then the cell's still of 2 s and its
+post command; a button pressed half way through or near the end leads to its target.
+
 ## The native backend
 
 `NativeBackend` writes `VIDEO_TS` with `author_native` in one run of the `author` stage.
