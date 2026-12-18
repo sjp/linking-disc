@@ -1463,6 +1463,7 @@ fn clip(
         span: shot.span,
         layers: Vec::new(),
         mixed: Vec::new(),
+        cut: None,
     };
     let whole = millis(shot.movie).expect("the movie's length is known");
     let to = shot.span.to_millis.unwrap_or(whole).min(whole);
@@ -1494,6 +1495,7 @@ fn held(
         span: ClipSpan::WHOLE,
         layers: Vec::new(),
         mixed: Vec::new(),
+        cut: None,
     };
     let clip = source.clip(millis.max(1));
     made.sources.insert(clip.media.hash, source);
@@ -1519,6 +1521,7 @@ fn layered(stack: &Stack, card: u16, layers: Vec<ClipLayer>, made: &mut OneShots
         span: ClipSpan::WHOLE,
         layers,
         mixed: Vec::new(),
+        cut: None,
     };
     let length = source
         .layers_millis(millis)

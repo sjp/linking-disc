@@ -336,7 +336,13 @@ pub struct ClipSource {
     /// Sound resources played over the clip from its start, mixed with its own sound:
     /// the sounds of the click that starts a movie, which play on while it does.
     pub mixed: Vec<ClipSound>,
+    /// How many milliseconds of `sound` play, fading out over their last
+    /// [`CUE_FADE_MILLIS`]: the start of a piece of music; the whole sound if none.
+    pub cut: Option<u32>,
 }
+
+/// How long a cut sound fades out at its end, in milliseconds.
+pub const CUE_FADE_MILLIS: u32 = 2000;
 
 /// A movie of a clip of several, at its own place on the backdrop, playing parts of
 /// itself at given times and holding its picture between them (`ld_media::MovieLayer`).
@@ -437,6 +443,7 @@ impl ClipSource {
             span: ClipSpan::WHOLE,
             layers: Vec::new(),
             mixed: Vec::new(),
+            cut: None,
         }
     }
 
@@ -475,6 +482,7 @@ impl ClipSource {
                 span: ClipSpan::WHOLE,
                 layers,
                 mixed,
+                cut: None,
             } if layers.is_empty() && mixed.is_empty() => {
                 format!("clip\nmovie {movie}\nstill {still}\nat {left} {top}\n")
             }
@@ -509,6 +517,9 @@ impl ClipSource {
                 }
                 for sound in &self.mixed {
                     text += &format!("mixed {} {}\n", sound.stack, sound.id);
+                }
+                if let Some(cut) = self.cut {
+                    text += &format!("cut {cut}\n");
                 }
                 text
             }
@@ -691,6 +702,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                 span: ClipSpan::WHOLE,
                 layers: Vec::new(),
                 mixed: Vec::new(),
+                cut: None,
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -708,6 +720,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                 span: ClipSpan::WHOLE,
                 layers: Vec::new(),
                 mixed: Vec::new(),
+                cut: None,
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -753,6 +766,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
             span: ClipSpan::WHOLE,
             layers: Vec::new(),
             mixed: Vec::new(),
+            cut: None,
         };
         disc_opening.push(source.clip(millis(movie).expect("the opening's movies are listed")));
         lowered[0].clips.insert(source.hash(), source);
@@ -790,6 +804,7 @@ mod tests {
             span: ClipSpan::WHOLE,
             layers: Vec::new(),
             mixed: Vec::new(),
+            cut: None,
         };
         let other_sound = ClipSource {
             sound: Some(ClipSound {
@@ -810,6 +825,7 @@ mod tests {
             span: ClipSpan::WHOLE,
             layers: Vec::new(),
             mixed: Vec::new(),
+            cut: None,
         };
         assert_ne!(image.hash(), held.hash());
         // A part of a movie, or the movie backwards, is a clip of its own.

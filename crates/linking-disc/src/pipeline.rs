@@ -38,8 +38,9 @@ use ld_media::{
 };
 use ld_mohawk::{Archive, Tag, decode_image};
 use ld_myst::{
-    Age, CARD_SIZE, ClipBackdrop, ClipPlace, ClipSound, ClipSpan, Game, ImageRef, NavGraph, Stack,
-    Still, end_screens, lower_game_with_movies, lower_stack_with_state, start_card,
+    Age, CARD_SIZE, CUE_FADE_MILLIS, ClipBackdrop, ClipPlace, ClipSound, ClipSpan, Game, ImageRef,
+    NavGraph, Stack, Still, end_screens, lower_game_with_movies, lower_stack_with_state,
+    start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
@@ -892,7 +893,14 @@ fn make_clips(
                 .as_ref()
                 .map(|movie| files.join("qtw").join(format!("{movie}.mov")));
             let base = match (&named, &path) {
-                (Some(bytes), _) => Some(Sound::Wave(bytes)),
+                (Some(bytes), _) => Some(match source.cut {
+                    Some(millis) => Sound::WaveCut {
+                        bytes,
+                        millis,
+                        fade_millis: CUE_FADE_MILLIS,
+                    },
+                    None => Sound::Wave(bytes),
+                }),
                 (None, Some(path)) if !source.span.backwards => {
                     let info = ld_media::probe(&ffprobe, path)?;
                     let audio = info

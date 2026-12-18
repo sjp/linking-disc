@@ -563,6 +563,7 @@ fn held(
         span: ClipSpan::WHOLE,
         layers: Vec::new(),
         mixed: Vec::new(),
+        cut: None,
     };
     let clip = source.clip(millis.max(1));
     sources.insert(clip.media.hash, source);

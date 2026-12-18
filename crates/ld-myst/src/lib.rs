@@ -71,8 +71,8 @@ pub use actions::end_screens;
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
 pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
 pub use clips::{
-    CARD_SIZE, CLIP_MOVIES, ClipBackdrop, ClipLayer, ClipMovie, ClipPart, ClipPlace, ClipSound,
-    ClipSource, ClipSpan, FLY_BYS, OPENING, OpeningPlace, wave_millis,
+    CARD_SIZE, CLIP_MOVIES, CUE_FADE_MILLIS, ClipBackdrop, ClipLayer, ClipMovie, ClipPart,
+    ClipPlace, ClipSound, ClipSource, ClipSpan, FLY_BYS, OPENING, OpeningPlace, wave_millis,
 };
 pub use copies::original_scene;
 pub use error::Error;

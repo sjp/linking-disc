@@ -374,6 +374,7 @@ pub(crate) fn motion_source(still: ContentHash, movies: &[LoopMovie]) -> Option<
         span: ClipSpan::WHOLE,
         layers,
         mixed: Vec::new(),
+        cut: None,
     };
     Some((source, longest))
 }
