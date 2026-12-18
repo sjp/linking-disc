@@ -6,7 +6,10 @@
 //! [`decode_frames`] decodes a movie's pictures with `ffmpeg`, and
 //! [`locate`] finds where a picture sits on a card's still. [`encode_clip`] makes a
 //! movie, composited over the look of the card it plays on and brought to the frame
-//! rate of a standard by repeating and dropping pictures, an MPEG-2 clip.
+//! rate of a standard by repeating and dropping pictures, an MPEG-2 clip;
+//! [`encode_layered`] makes one of several movies played together over a card's look,
+//! each at its own place, and [`movie_picture`] gives the picture a movie shows at a
+//! time, for a still to draw.
 //!
 //! [`FrameGeometry`] maps source pictures and rectangles into the output frame of a
 //! video standard, the same way for stills and for buttons.
@@ -36,6 +39,7 @@ mod font;
 mod frames;
 mod geometry;
 mod json;
+mod layered;
 mod locate;
 mod overlay;
 mod probe;
@@ -49,12 +53,13 @@ mod yuv;
 pub use clip::{
     Backdrop, CLIP_FILE, Clip, EncodedClip, FrameTimes, Held, MOVIE_MAX_BITRATE, MOVIE_QUANTISER,
     STAGE as CLIP_STAGE, Span, clip_encoder_args, clip_frame, clip_run, encode_clip, encode_held,
-    frame_plan, frame_times, held_run, span_plan,
+    frame_plan, frame_times, held_run, picture_at, span_plan,
 };
 pub use composite::{Layer, Line, composite, draw_lines};
 pub use error::{Error, ParseError, Result};
 pub use frames::decode_frames;
 pub use geometry::{EmptySource, FrameGeometry, MIN_BUTTON_SIDE, OutputRect, action_safe};
+pub use layered::{LayerPart, LayeredClip, MovieLayer, encode_layered, layered_run, movie_picture};
 pub use locate::{Located, Metric, NEAR, Placement, locate, score_at};
 pub use overlay::{
     BAND, COMPRESSION, FILTER, GLYPH_HALO, GLYPH_SCALE, GLYPH_SIZE, HIGHLIGHT_PALETTE,

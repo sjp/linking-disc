@@ -10,8 +10,9 @@ use image::{Rgb, RgbImage};
 use ld_cache::{Cache, Error as CacheError, ExternalTool, ToolPin};
 use ld_ir::{SourceRect, SourceSize, VideoStandard};
 use ld_media::{
-    Backdrop, Clip, FrameGeometry, Held, MOVIE_QUANTISER, Span, decode_frames, encode_clip,
-    encode_held, frame_plan, frame_times, still_frame,
+    Backdrop, Clip, FrameGeometry, Held, LayerPart, LayeredClip, MOVIE_QUANTISER, MovieLayer, Span,
+    decode_frames, encode_clip, encode_held, encode_layered, frame_plan, frame_times,
+    movie_picture, picture_at, span_plan, still_frame,
 };
 use ld_testkit::ScratchDir;
 
@@ -447,4 +448,151 @@ fn a_span_plays_its_part_of_the_movie_forwards_or_backwards() {
         let other = encode_clip(&Cache::new(dir.join("cache")), &ffmpeg, &ffprobe, &whole).unwrap();
         assert_ne!(other.key, encoded.key);
     }
+}
+
+/// The centre, in the frame of `standard`, of a 32-pixel square at `left`, `top` on a
+/// card.
+fn centre(standard: VideoStandard, left: i32, top: i32) -> (u32, u32) {
+    let geometry = FrameGeometry::new(
+        SourceSize {
+            width: CARD.0,
+            height: CARD.1,
+        },
+        standard,
+    )
+    .unwrap();
+    let place = geometry
+        .map_rect(SourceRect {
+            left,
+            top,
+            right: left + 32,
+            bottom: top + 32,
+        })
+        .unwrap();
+    (
+        (place.left + place.right) / 2,
+        (place.top + place.bottom) / 2,
+    )
+}
+
+#[test]
+fn layers_play_their_parts_together_and_hold_their_pictures_between_them() {
+    let Some((ffmpeg, ffprobe)) = tools() else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-clip-layered");
+    let look = RgbImage::new(CARD.0, CARD.1);
+    let step = 20;
+    let path = movie(&ffmpeg, dir.path(), "numbered", 10, &numbered(10, step));
+    let times = frame_times(&ffprobe, &path).unwrap();
+    // The first layer plays the movie's first half at once; the second holds the
+    // movie's third picture, then from half a second plays its second half backwards,
+    // and then its first two pictures.
+    let first = [LayerPart {
+        start_millis: 0,
+        span: Span {
+            from_millis: 0,
+            to_millis: Some(500),
+            backwards: false,
+        },
+    }];
+    let second = [
+        LayerPart {
+            start_millis: 0,
+            span: Span {
+                from_millis: 200,
+                to_millis: Some(200),
+                backwards: false,
+            },
+        },
+        LayerPart {
+            start_millis: 500,
+            span: Span {
+                from_millis: 500,
+                to_millis: None,
+                backwards: true,
+            },
+        },
+        LayerPart {
+            start_millis: 1000,
+            span: Span {
+                from_millis: 0,
+                to_millis: Some(200),
+                backwards: false,
+            },
+        },
+    ];
+    let layers = [
+        MovieLayer {
+            movie: &path,
+            left: 100,
+            top: 100,
+            parts: &first,
+        },
+        MovieLayer {
+            movie: &path,
+            left: 300,
+            top: 150,
+            parts: &second,
+        },
+    ];
+    for standard in STANDARDS {
+        let clip = LayeredClip {
+            look: &look,
+            layers: &layers,
+            standard,
+            quantiser: MOVIE_QUANTISER,
+        };
+        let a = encode_layered(&Cache::new(dir.join("a")), &ffmpeg, &ffprobe, &clip).unwrap();
+        let b = encode_layered(&Cache::new(dir.join("b")), &ffmpeg, &ffprobe, &clip).unwrap();
+        assert_eq!(a.key, b.key);
+        assert_eq!(fs::read(&a.path).unwrap(), fs::read(&b.path).unwrap());
+        assert!(fs::read(&a.path).unwrap().ends_with(&[0, 0, 1, 0xB7]));
+        let frames = decoded(&ffmpeg, &a.path, standard);
+        let shown = |left, top| -> Vec<u32> {
+            let (cx, cy) = centre(standard, left, top);
+            frames
+                .iter()
+                .map(|frame| (u32::from(frame.get_pixel(cx, cy).0[1]) + step / 2) / step - 1)
+                .collect()
+        };
+        let rate = standard.frame_rate();
+        let plays = |span: Span| -> Vec<u32> {
+            let plan = span_plan(&times, rate, span);
+            let mut out: Vec<u32> = plan
+                .iter()
+                .enumerate()
+                .flat_map(|(n, &times)| std::iter::repeat_n(n as u32, times as usize))
+                .collect();
+            if span.backwards {
+                out.reverse();
+            }
+            out
+        };
+        // The frame a time in milliseconds starts on, rounded to the nearest.
+        let frame = |millis: u64| -> usize {
+            let num = millis * u64::from(rate.num);
+            let den = 1000 * u64::from(rate.den);
+            ((2 * num + den) / (2 * den)) as usize
+        };
+        // The first layer: its half, then the picture where it stopped.
+        let mut expected = plays(first[0].span);
+        expected.resize(frames.len(), 5);
+        assert_eq!(shown(100, 100), expected, "{standard}");
+        // The second: the third picture held until its second part, the second half
+        // backwards and then the picture it started from, until its last part.
+        let mut expected = vec![2; frame(500)];
+        expected.extend(plays(second[1].span));
+        expected.resize(frame(1000), 5);
+        expected.extend(plays(second[2].span));
+        assert_eq!(shown(300, 150), expected, "{standard}");
+        assert_eq!(frames.len(), expected.len());
+    }
+    // The picture a still draws at a time.
+    assert_eq!(picture_at(&times, 0), Some(0));
+    assert_eq!(picture_at(&times, 199), Some(1));
+    assert_eq!(picture_at(&times, 200), Some(2));
+    assert_eq!(picture_at(&times, 5000), Some(9));
+    let picture = movie_picture(&ffmpeg, &ffprobe, &path, 250).unwrap();
+    assert_eq!(picture.get_pixel(16, 16).0[1], (3 * step) as u8);
 }

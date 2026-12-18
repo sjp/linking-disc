@@ -502,6 +502,21 @@ movie, and, backwards, the same frames in the reverse order (the part's pictures
 then held in memory until it has been decoded). A part adds its start, end and way to
 the cache key; the whole movie forwards adds nothing, so its key is unchanged.
 
+A clip may also be made of several movies played together over a look, each at its own
+place (`ld_media::LayeredClip`), for a machine whose parts the game draws with a movie
+each, such as the clock tower's gears and weight. Each layer plays parts of its movie
+(`LayerPart`: a span and its start time in the clip, each timed alone as a span is) and
+holds the picture where a part stopped until its next part starts: the picture showing
+at the part's end, or at its start for a part played backwards; before its first part
+it shows that part's first picture, and a part of no length only holds the picture at
+its start. Every frame draws each layer's picture of the moment over the look, in the
+layers' order, and is then made a frame as a still is. The clip lasts until its last
+part has played. The layers' pictures are decoded first and held in memory, so only
+small movies are layered. Its key holds the look's pixels, each layer's movie hash,
+place and parts, and the settings of a clip of one movie. `ld_media::movie_picture`
+gives the picture a movie shows at a time, as a part of no length holds it, for a still
+that draws such a machine at rest.
+
 The build runs the stage, after the stills, for every clip the compiled program plays
 (the IR's clips, [lowering.md › Clips](lowering.md#clips)): the movie
 `qtw/<movie>.mov` of the extracted files over the backdrop the lowering names (a look,

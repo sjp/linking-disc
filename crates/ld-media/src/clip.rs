@@ -62,16 +62,16 @@ pub const STAGE: &str = "clip";
 
 /// Bumped whenever the encoded bytes change for the same inputs and settings for a
 /// reason the cache key does not otherwise see.
-const STAGE_VERSION: u32 = 1;
+pub(crate) const STAGE_VERSION: u32 = 1;
 
 /// The name of the encoded clip in its cache entry.
 pub const CLIP_FILE: &str = "clip.m2v";
 
 /// What the encoder printed; removed before the entry is committed.
-const LOG_FILE: &str = "encoder.log";
+pub(crate) const LOG_FILE: &str = "encoder.log";
 
 /// The frame-rate rule's name in cache keys: see [`frame_plan`].
-const FRAME_RATE_RULE: &str = "repeat-or-drop-nearest";
+pub(crate) const FRAME_RATE_RULE: &str = "repeat-or-drop-nearest";
 
 /// The MPEG-2 quantiser scale (`-q:v`) the disc's movies are encoded at (decision 0004).
 pub const MOVIE_QUANTISER: u32 = 4;
@@ -137,7 +137,7 @@ impl Span {
     };
 
     /// The span's setting in cache keys.
-    fn setting(&self) -> String {
+    pub(crate) fn setting(&self) -> String {
         let to = self.to_millis.map_or("end".to_owned(), |t| t.to_string());
         let way = if self.backwards {
             "backwards"
@@ -317,29 +317,13 @@ pub fn span_plan(times: &FrameTimes, rate: ld_ir::Rational, span: Span) -> Vec<u
     if span.from_millis == 0 && span.to_millis.is_none() || n == 0 {
         return frame_plan(times, rate);
     }
-    // Each picture's start, from the first, as `frame_plan` takes them, and the end.
-    let first = times.timestamps[0];
-    let mut starts = Vec::with_capacity(n);
-    let mut latest = 0i128;
-    for &ts in &times.timestamps {
-        latest = latest.max(i128::from(ts) - i128::from(first));
-        starts.push(latest);
-    }
-    let last_duration = times.last_duration.map(i128::from).unwrap_or_else(|| {
-        if n >= 2 {
-            starts[n - 1] - starts[n - 2]
-        } else {
-            0
-        }
-    });
-    let end = starts[n - 1] + last_duration.max(0);
-    // A time in milliseconds in the time base, rounded down.
+    let (starts, end) = picture_starts(times);
     let tb = times.time_base;
-    let at = |millis: u32| -> i128 {
-        i128::from(millis) * i128::from(tb.den) / (1000 * i128::from(tb.num))
-    };
-    let from = at(span.from_millis).min(end);
-    let to = span.to_millis.map_or(end, at).clamp(from, end);
+    let from = in_time_base(times, span.from_millis).min(end);
+    let to = span
+        .to_millis
+        .map_or(end, |t| in_time_base(times, t))
+        .clamp(from, end);
     let next = |k: usize| starts.get(k + 1).copied().unwrap_or(end);
     let chosen: Vec<usize> = (0..n)
         .filter(|&k| starts[k] < to && next(k) > from)
@@ -362,6 +346,47 @@ pub fn span_plan(times: &FrameTimes, rate: ld_ir::Rational, span: Span) -> Vec<u
         plan[k] = count;
     }
     plan
+}
+
+/// Each picture's start, from the first picture's, as [`frame_plan`] takes them (a
+/// timestamp earlier than one before it starts where that one does), and the end of the
+/// last picture, in the time base.
+fn picture_starts(times: &FrameTimes) -> (Vec<i128>, i128) {
+    let n = times.timestamps.len();
+    let Some(&first) = times.timestamps.first() else {
+        return (Vec::new(), 0);
+    };
+    let mut starts = Vec::with_capacity(n);
+    let mut latest = 0i128;
+    for &ts in &times.timestamps {
+        latest = latest.max(i128::from(ts) - i128::from(first));
+        starts.push(latest);
+    }
+    let last_duration = times.last_duration.map(i128::from).unwrap_or_else(|| {
+        if n >= 2 {
+            starts[n - 1] - starts[n - 2]
+        } else {
+            0
+        }
+    });
+    let end = starts[n - 1] + last_duration.max(0);
+    (starts, end)
+}
+
+/// A time in milliseconds from the first picture, in the time base, rounded down.
+fn in_time_base(times: &FrameTimes, millis: u32) -> i128 {
+    let tb = times.time_base;
+    i128::from(millis) * i128::from(tb.den) / (1000 * i128::from(tb.num))
+}
+
+/// The picture showing `millis` milliseconds after the movie's first picture: the last
+/// one that starts then or earlier, as [`span_plan`] counts the times; the last picture
+/// at or after the movie's end. `None` for a movie of no pictures.
+pub fn picture_at(times: &FrameTimes, millis: u32) -> Option<usize> {
+    let (starts, _) = picture_starts(times);
+    let t = in_time_base(times, millis);
+    let after = starts.partition_point(|&s| s <= t);
+    (!starts.is_empty()).then(|| after.saturating_sub(1))
 }
 
 /// The ffmpeg arguments that encode a clip's raw frames (after the input) for `standard`
@@ -479,13 +504,13 @@ pub fn encode_clip(
     encoded(entry.files_dir().join(CLIP_FILE), key)
 }
 
-fn encoded(path: PathBuf, key: Digest) -> Result<EncodedClip> {
+pub(crate) fn encoded(path: PathBuf, key: Digest) -> Result<EncodedClip> {
     let bytes = file_size(&path)?;
     Ok(EncodedClip { path, bytes, key })
 }
 
 /// The picture size of the movie's first video stream.
-fn picture_size(ffprobe: &ExternalTool, path: &Path) -> Result<(u32, u32)> {
+pub(crate) fn picture_size(ffprobe: &ExternalTool, path: &Path) -> Result<(u32, u32)> {
     let info = crate::probe(ffprobe, path)?;
     info.streams
         .iter()
@@ -601,7 +626,7 @@ fn encode_frames(
 }
 
 /// The encoder of raw frames of `standard`, from its standard input to `output`.
-fn encoder_command(
+pub(crate) fn encoder_command(
     ffmpeg: &ExternalTool,
     standard: VideoStandard,
     quantiser: u32,
