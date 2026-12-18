@@ -430,7 +430,9 @@ with the time it took:
    the error names the first in still order;
 6. **author** (cached): `VIDEO_TS`, natively (stage `author`), or with
    `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
-7. **image** (cached): the disc image, written by `ld-udf`.
+7. **image** (cached): the disc image, written by `ld-udf`;
+8. **size**: the check that the disc fits its medium, a DVD-5, and the report of its
+   bytes by age and by part ([below](#the-size-check-and-report)).
 
 The PAL standard is the default. `--stack` builds one age alone, lowered with its state
 from its start card, for debugging: `myst`, `stone`, `mechan`, `selen`, `channel` or
@@ -462,6 +464,8 @@ The image is copied to `<out>/linking-disc-<standard>.iso` (for one age,
   check explored and whether it stopped at its bound, and for each age (`ages`) its
   scenes on the disc, those the check reached (from first play or a checkpoint's code),
   its menus and the menus pruned from it;
+- `sizes`: the image's bytes by age and by part, and the medium
+  ([below](#the-size-check-and-report));
 - `output`: the image's file name, size and SHA-256.
 
 `linking-disc-<standard>.paths.txt`, also beside the image, is the script for
@@ -502,6 +506,38 @@ held the stills. Compiling (twice: the disc fits dvdauthor's titlesets only once
 pruned) takes about 1,100 s of it, and making the
 6,596 menu VOBs with ffmpeg and spumux and running dvdauthor about 320 s
 ([dvd-limits.md](dvd-limits.md#pruning-the-menus-no-play-reaches)).
+
+### The size check and report
+
+The disc must fit a single-layer DVD (DVD-5), taken as 2,295,104 sectors of 2,048
+bytes (4,700,372,992 bytes), the smaller of DVD+R's and DVD-R's. Once `VIDEO_TS` is
+authored the build adds up its files, and fails if they alone do not fit, before the
+image is written; once the image is written, it fails if the image does not fit. Either
+way the error is its own (`TooLarge`), naming the bytes and the medium, and nothing is
+copied to `<out>`.
+
+The report counts every byte of the image once. `ld_dvd::video_ts_bytes` reads the IFOs
+back, finds each titleset menu's cells in its menu VOB (menu `m` is menu chain `m`,
+with either backend) and counts each sector by the stream of its pack's first packet:
+NAV, video, sound (AC-3, LPCM, DTS or MPEG audio), subpicture or padding. A sector that
+several menus play (a clip's VOB shared by a titleset's chains) counts for the first
+in menu order. A menu's bytes go to the age whose scene it shows, or to the disc's own
+(its title, pause and save-code screens); then by part:
+
+- **sound**: every pack of sound, wherever it is: clips' sounds, music cues, each still
+  menu's frame of silence, and VOBUs of sound alone, such as a still held over its
+  background sound would have;
+- **clips**: the other packs of the menus that play clips (chains, motion looks, cues);
+- **stills**: the other packs of the still menus, and the titles' VOBs (the disc's own);
+- **other**: the rest of the image (IFOs, BUPs, file system), the disc's own.
+
+The parts add up to the image's size. `build` prints a line per age, one for the disc's
+own, one for the whole image with the share of the medium it takes, and the largest
+titleset menu VOB (each must stay under 1 GiB, which the compiler bounds:
+[dvd-limits.md](dvd-limits.md#limits)); the manifest's `sizes` holds the same, in bytes:
+`ages` (each with its `stack`), `disc` and `parts` (each with `stills`, `clips`,
+`sound`, `other` and `total`), `medium` (`name`, `bytes`) and `largest_menu_vob`
+(`titleset`, `bytes`).
 
 ## Movie clips
 
