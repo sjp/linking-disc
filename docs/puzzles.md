@@ -1798,7 +1798,9 @@ looks the new position up in a table the engine holds, plays a movie of the move
 the window, turns the compass and, after a move forward or back, plays a sound that
 hints at the way (*likely*). Turning left or right stays at the place and steps the
 heading round its eight; forward goes along the track to the place it leads to, and
-some headings have no way forward; back goes to the place the car came from, whatever
+some headings have no way forward (the engine's table also lists a way forward at
+heading 6 of eight places, to heading 0 of the same place, but the forward light is off
+there and no movie goes with it, so the game never takes it); back goes to the place the car came from, whatever
 the heading. At the entry the car only goes forward into the maze, and at the exit only
 back. The window (hotspot 1, var 7) shows the entry's door, the exit's, the track
 ahead with a red light where there is no way forward (*guess*), or the track going on;

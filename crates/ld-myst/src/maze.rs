@@ -57,7 +57,11 @@ const ENTRY_PLACE: u8 = 36;
 const EXIT_PLACE: u8 = 37;
 
 /// The ways forward from each place: the heading the car must face, and the place and
-/// heading it arrives at. A heading not listed has no way forward.
+/// heading it arrives at. A heading not listed has no way forward. The engine's table
+/// also has a way forward at heading 6 of places 26, 27, 29, 30, 31, 32, 34 and 35, to
+/// heading 0 of the same place; but its forward light, which reads whether the window
+/// shows a way on, is off there and it has no movie for it, so the game never makes
+/// that move, and it is left out.
 const WAYS_FORWARD: [&[(u8, u8, u8)]; PLACES as usize] = [
     &[(0, 1, 0)],
     &[(4, 0, 4), (6, 2, 6)],
@@ -85,16 +89,16 @@ const WAYS_FORWARD: [&[(u8, u8, u8)]; PLACES as usize] = [
     &[(6, 9, 6)],
     &[(0, 9, 0)],
     &[(6, 26, 0)],
-    &[(0, 10, 0), (4, 25, 2), (6, 26, 0)],
-    &[(0, 28, 0), (6, 27, 0)],
+    &[(0, 10, 0), (4, 25, 2)],
+    &[(0, 28, 0)],
     &[(1, 10, 1), (4, 27, 4), (6, 29, 6)],
-    &[(2, 28, 2), (6, 29, 0)],
-    &[(2, 31, 0), (6, 30, 0)],
-    &[(0, 32, 0), (2, 11, 2), (4, 30, 6), (6, 31, 0)],
-    &[(4, 31, 4), (6, 32, 0)],
+    &[(2, 28, 2)],
+    &[(2, 31, 0)],
+    &[(0, 32, 0), (2, 11, 2), (4, 30, 6)],
+    &[(4, 31, 4)],
     &[(0, 35, 0), (3, 12, 3), (6, 34, 6)],
-    &[(2, 33, 2), (6, 34, 0)],
-    &[(4, 33, 4), (6, 35, 0)],
+    &[(2, 33, 2)],
+    &[(4, 33, 4)],
 ];
 
 /// Where back leads from each place, whatever the heading: the place and heading it
@@ -345,6 +349,15 @@ mod tests {
         }
         assert_eq!(display(&[ENTRY]), 0);
         assert_eq!(display(&[EXIT]), 1);
+    }
+
+    #[test]
+    fn forward_is_dark_at_the_engine_s_unused_ways() {
+        for place in [26, 27, 29, 30, 31, 32, 34, 35] {
+            let p = place * HEADINGS + 6;
+            assert_eq!((next(p, FORWARD), forward_allowed(&[p])), (p, 0));
+            assert_eq!(display(&[p]), 2);
+        }
     }
 
     #[test]
