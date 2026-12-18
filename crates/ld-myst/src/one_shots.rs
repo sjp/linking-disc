@@ -10,7 +10,9 @@
 //! shown in, the button becomes one copy per set of clips, each shown in its states, so
 //! that every clip ends on the look the player then sees. A hotspot that changes nothing
 //! (a box that only plays its movie) gets a button of its own that plays the clips and
-//! shows the card again. The place, part and way of each movie are plain facts: the
+//! shows the card again. The same machinery plays the story's movies
+//! ([`story`](crate::story)), also on every button that arrives on a card whose movie
+//! starts as it is shown ([`Arrival`]). The place, part and way of each movie are plain facts: the
 //! places as `docs/media.md` (Movie positions) finds them, the parts of the movies that
 //! hold two moves where their scripts give them (in the game's 600ths of a second) or
 //! where their pictures turn back, as `docs/lowering.md` (One-shot clips) describes.
@@ -85,7 +87,7 @@ pub(crate) enum Over {
     Image(u16),
 }
 
-const fn case(when: &'static [(u16, u16)], shots: &'static [Shot]) -> Case {
+pub(crate) const fn case(when: &'static [(u16, u16)], shots: &'static [Shot]) -> Case {
     Case {
         when,
         to: None,
@@ -101,7 +103,7 @@ const fn going(to: u16, shots: &'static [Shot]) -> Case {
     }
 }
 
-const fn shot(movie: &'static str, left: i32, top: i32, over: Over) -> Shot {
+pub(crate) const fn shot(movie: &'static str, left: i32, top: i32, over: Over) -> Shot {
     Shot {
         movie,
         left,
@@ -113,7 +115,7 @@ const fn shot(movie: &'static str, left: i32, top: i32, over: Over) -> Shot {
 
 impl Shot {
     /// The movie from `from` to `to` milliseconds (its end if `None`).
-    const fn part(self, from: u32, to: Option<u32>) -> Shot {
+    pub(crate) const fn part(self, from: u32, to: Option<u32>) -> Shot {
         Shot {
             span: ClipSpan {
                 from_millis: from,
@@ -136,7 +138,12 @@ impl Shot {
     }
 }
 
-const fn hotspot(stack: &'static str, card: u16, hotspot: u16, cases: &'static [Case]) -> OneShot {
+pub(crate) const fn hotspot(
+    stack: &'static str,
+    card: u16,
+    hotspot: u16,
+    cases: &'static [Case],
+) -> OneShot {
     OneShot {
         stack,
         card,
@@ -227,9 +234,8 @@ pub(crate) const ONE_SHOTS: &[OneShot] = &[
         &[case(&[(12, 0)], &[shot("myst/gears", 305, 34, Over::Look)])],
     ),
     // The imager's play button, by the recording selected (var 51: 0 none, 1 the
-    // mountain, 2 the water, 3 Atrus, whose message is a story of its own, 4 the
-    // marker switches) and whether it is on (var 1109): the mountain and the water
-    // appear as they are turned on.
+    // mountain, 2 the water, 3 Atrus's message, 4 the marker switches) and whether it is
+    // on (var 1109): the mountain and the water appear as they are turned on.
     hotspot(
         "myst",
         4698,
@@ -243,6 +249,7 @@ pub(crate) const ONE_SHOTS: &[OneShot] = &[
                 &[(51, 2), (1109, 0)],
                 &[shot("myst/vltwater", 153, 137, Over::Look)],
             ),
+            case(&[(51, 3)], &[shot("myst/vltatrus", 153, 137, Over::Look)]),
             case(&[(51, 4)], &[shot("myst/vltmrkr", 162, 151, Over::Look)]),
             case(&[(51, 0)], &[shot("myst/vltblnk", 153, 137, Over::Look)]),
         ],
@@ -593,6 +600,44 @@ fn holds(condition: &Condition, value: &impl Fn(VariableId) -> Option<u16>) -> O
     }
 }
 
+/// A card whose movie starts as the card is shown: every button that arrives on it from
+/// another card plays the clips of the first case that holds before it is pressed,
+/// over the look of the card (`Over::LookOf` the card) or an image.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arrival {
+    /// The archive, by file name without `.dat`.
+    pub stack: &'static str,
+    /// The card arrived on.
+    pub card: u16,
+    /// What the buttons play: the first case that holds; its catalogue numbers are read
+    /// as the card arrived on reads them.
+    pub cases: &'static [Case],
+}
+
+/// The variables that choose the clips of `stack`'s buttons and arrivals, as `model`
+/// reads them: the lowering keeps the effects on them, so that the clips can be chosen
+/// by them.
+pub(crate) fn chosen_by(stack: &Stack, model: &mut StateModel<'_>) -> BTreeSet<VariableId> {
+    let hotspots = ONE_SHOTS
+        .iter()
+        .chain(crate::story::STORY)
+        .map(|e| (e.stack, e.card, e.cases));
+    let arrivals = crate::story::ARRIVALS
+        .iter()
+        .map(|e| (e.stack, e.card, e.cases));
+    let mut chosen = BTreeSet::new();
+    for (name, card, cases) in hotspots.chain(arrivals) {
+        let Some(card) = stack.cards.get(&card).filter(|_| name == stack.name) else {
+            continue;
+        };
+        for &(n, _) in cases.iter().flat_map(|c| c.when) {
+            let read = model.read(card, n);
+            chosen.extend(model.sources_of(&read));
+        }
+    }
+    chosen
+}
+
 /// What the one-shot lowering made: how to make each clip, and the buttons that play
 /// them.
 #[derive(Debug, Default)]
@@ -610,7 +655,8 @@ pub(crate) fn lower_one_shots(
     disc: &mut Disc,
 ) -> OneShots {
     let mut made = OneShots::default();
-    for entry in ONE_SHOTS.iter().filter(|e| e.stack == stack.name) {
+    let entries = ONE_SHOTS.iter().chain(crate::story::STORY);
+    for entry in entries.filter(|e| e.stack == stack.name) {
         let Some(card) = stack.cards.get(&entry.card) else {
             continue;
         };
@@ -704,7 +750,85 @@ pub(crate) fn lower_one_shots(
             disc.scenes[index].buttons = kept;
         }
     }
+    for entry in crate::story::ARRIVALS
+        .iter()
+        .filter(|e| e.stack == stack.name)
+    {
+        arrive(stack, entry, model, disc, &mut made);
+    }
     made
+}
+
+/// Gives every button of `disc` that arrives on `entry`'s card from another card the
+/// clips of `entry`'s cases, as copies where they differ between the states it is shown
+/// in.
+fn arrive(
+    stack: &Stack,
+    entry: &Arrival,
+    model: &mut StateModel<'_>,
+    disc: &mut Disc,
+    made: &mut OneShots,
+) {
+    let Some(card) = stack.cards.get(&entry.card) else {
+        return;
+    };
+    let reads: BTreeMap<u16, Read> = entry
+        .cases
+        .iter()
+        .flat_map(|c| c.when.iter().map(|&(n, _)| n))
+        .collect::<BTreeSet<u16>>()
+        .into_iter()
+        .map(|n| (n, model.read(card, n)))
+        .collect();
+    let as_hotspot = OneShot {
+        stack: entry.stack,
+        card: entry.card,
+        hotspot: 0,
+        own_button: false,
+        cases: entry.cases,
+    };
+    for index in 0..disc.scenes.len() {
+        let scene = disc.scenes[index].id;
+        let arrives = |b: &Button| {
+            card_of(scene) != entry.card && b.action.go_to.map(card_of) == Some(entry.card)
+        };
+        if !disc.scenes[index].buttons.iter().any(arrives) {
+            continue;
+        }
+        let mut taken: BTreeSet<ButtonId> =
+            disc.scenes[index].buttons.iter().map(|b| b.id).collect();
+        let mut kept = Vec::new();
+        for button in disc.scenes[index].buttons.clone() {
+            if !arrives(&button) {
+                kept.push(button);
+                continue;
+            }
+            let hotspot = button.id.0 % BUTTON_ID_STEP;
+            let mut fresh = || {
+                let mut copy = 1;
+                loop {
+                    let id = ButtonId(hotspot + copy * BUTTON_ID_STEP);
+                    if taken.insert(id) {
+                        return id;
+                    }
+                    copy += 1;
+                }
+            };
+            kept.extend(split(
+                stack,
+                &as_hotspot,
+                &reads,
+                model,
+                disc,
+                scene,
+                button,
+                &mut fresh,
+                made,
+            ));
+        }
+        kept.sort_by_key(|b| b.id);
+        disc.scenes[index].buttons = kept;
+    }
 }
 
 /// The button `button` of scene `scene`, as one or more copies that each play the clips
@@ -826,7 +950,7 @@ fn split(
     }
     if groups.len() <= 1 {
         if let Some((clips, _)) = groups.pop() {
-            button.action.clips = clips;
+            button.action.clips.extend(clips);
         }
         return vec![button];
     }
@@ -851,7 +975,7 @@ fn split(
             copy.id = fresh();
         }
         copy.when = when;
-        copy.action.clips = clips;
+        copy.action.clips.extend(clips);
         copies.push(copy);
     }
     copies

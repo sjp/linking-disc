@@ -7,8 +7,8 @@
 //! or for them, and links home only after the good ending. The engine keeps the ending
 //! as one value (var 106, shared by every age) and reads it as D'ni's own numbers.
 //!
-//! On the disc the scene is a chain of states, a still each until movies come: entering
-//! the room decides the ending as the game does; the hand is a button while Atrus asks,
+//! On the disc the scene is a chain of states, each with its movies
+//! ([`story`](crate::story)): entering the room decides the ending as the game does; the hand is a button while Atrus asks,
 //! which gives him the page; and while he is away the same button stands for the wait,
 //! bringing him back. `docs/puzzles.md` (D'ni: the ending with Atrus) describes the
 //! design.

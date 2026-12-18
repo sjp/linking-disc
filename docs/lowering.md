@@ -126,7 +126,7 @@ computed ones.
 | 1 | the bookcase (var 0) and whether the books are gone (ending 4) |
 | 13–16 | the tower's position (1100), and for 15 also the gears open (var 40) and the ship afloat (var 10): [puzzles.md](puzzles.md#myst-island-the-tower-rotation) |
 | 24, 25, 102, 103 | the page not in its book, not held, and the books not gone |
-| 46, 47 | the red and the blue book (1001, 1002): the five age pages in it, or 6 once it is complete; they pick the message the book plays |
+| 46, 47 | the red and the blue book (1001, 1002): the five age pages in it, or 6 once it is complete; they pick the message the book plays ([Story clips](#story-clips)) |
 | 26–33 | the box's bit of 1107 (var 26 bit 0), the box always shown: [puzzles.md](puzzles.md#myst-island-the-courtyard-boxes-and-the-ship) |
 | 37 | the clock's hour and minute step, each modulo 3 |
 | 43 | the clock's hour × 12 + minute step |
@@ -749,6 +749,49 @@ cannot show.
 The lowering report lists, for every movie the scenes play, the number of places that
 play it (`StateReport::movies`: a scene that plays it on arrival or as a look's motion,
 or a button).
+
+### Story clips
+
+The 31 story movies (the brothers' messages and endings, Atrus's green book, the
+imager's recording of him, Channelwood's monitor and hologram recordings, and Atrus's
+scene in D'ni) are lowered by the one-shots' machinery (`story.rs`), each where the game
+plays it and chosen by the state the game chooses it by:
+
+- **By a hotspot's buttons** (`STORY`, and the imager's play button in `ONE_SHOTS`):
+  the imager's Atrus recording (var 51 = 3); the monitor's four buttons (card 3012,
+  handler 117, its argument 0 to 3: `monalgh`, `monamth`, `monasirs`, `monsmsg`); the
+  hologram (card 3531 hotspot 3, handler 119), by the recording the monitor last chose
+  (var 17), over the picture of the projector its script draws first (image 3334);
+  the one button of each trapped ending, which plays the brother's last message again.
+- **On arriving at a card** (`ARRIVALS`), for the movies the game starts as the card is
+  shown: every button of another card that goes to it plays the case that holds before
+  it is pressed, over the card's look or an image, as copies where the cases differ
+  (as for one-shots). A brother's book (4363, 4371) plays its movie by the pages in it
+  (var 46 or 47): static for none, one message for each of one to five, the last once
+  the book is complete; the book's movie hotspots are a switch on the count that the
+  game starts on showing the card. The two trapped endings (4739, 4741) play the
+  freed brother's message. The green book (4168, handler 221) plays Atrus's message the
+  first time (var 302 at 0) and the shorter one after; after the good ending, nothing.
+  Var 302, set as the green book's card is left (its `EXIT`), is kept because it
+  chooses the clip: the lowering keeps the effects on every variable that chooses
+  clips (`one_shots::chosen_by`). The game loops each of these movies, or its last
+  part, while the card is shown; the disc plays it once.
+- **Atrus in D'ni** (card 5014; [puzzles.md](puzzles.md#dni-the-ending-with-atrus)).
+  Entering the room before the ending is decided plays, with the white page held, his
+  first movie (`atr1page`) up to where he holds out his hand and has stopped talking
+  (22.958 s), over the room as it is while he asks (image 5018); without it,
+  `atr1nopg`, over the room with him writing (5019). The ending is then decided, by the
+  move's effects after the clips. While he asks, the hand gives him the page and plays
+  the rest of that movie, from the same point (taking the page, writing, linking away,
+  the empty desk); while he is away it stands for the wait and plays his return
+  (`atrus2`), and the good ending follows. The looks loop (`LOOK_MOTIONS`, by the
+  image the look is drawn from): while he asks, a second of him waiting with his hand
+  held out (22.958 to 23.958 s, two pictures that match, without speech), and once he
+  is writing, `atrwrite`. The points in `atr1page` are found from its pictures and its
+  sound: the engine holds its own.
+
+Every story movie is longer than 10 s, so each chain that plays one has the button
+that skips it ([dvd-limits.md › Clips in the menu program](dvd-limits.md#clips-in-the-menu-program)); skipping goes on to what the chain's end does.
 
 ## State variants
 

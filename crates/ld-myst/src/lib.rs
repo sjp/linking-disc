@@ -57,6 +57,7 @@ mod safe;
 mod sound_lock;
 mod stack;
 mod state;
+mod story;
 mod tower;
 mod tree;
 mod variables;

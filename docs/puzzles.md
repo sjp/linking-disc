@@ -645,8 +645,9 @@ the game. The imager gates nothing: its recordings are clues and a message
 **On the disc.** *Redesign* of the erase only. The digit buttons and the play button do
 what they do in the game: each digit button steps its digit, stopping at 9 and at 0,
 and turns the imager off; the play button turns the mountain or the water on or off,
-and for any other picture shows the imager again, where the recording's movie will
-play once movies are carried. The panel draws its digits, a look per selection; the
+and for any other picture plays the recording's movie, Atrus's message among them,
+and shows the imager again ([lowering.md › One-shot clips](lowering.md#one-shot-clips),
+[Story clips](lowering.md#story-clips)). The panel draws its digits, a look per selection; the
 imager and the forechamber's cards that face it show the mountain, the water or
 neither.
 
@@ -1156,8 +1157,9 @@ hidden room finds the buttons out. Halves are numbered 41680 and 41681, close-up
 to 41667 after the button's place; play reaches them only from the grid. The halves'
 hotspots, which the data does not have, take indices 49 and 50. The grid and its
 copies have 99 looks: one for the grid's card and for each half, two for each
-close-up. The buttons' frames and sounds, the fireplace's movies and Atrus's message in
-the green book are left for later.
+close-up. The buttons' frames and sounds are left for later; the fireplace's movies and
+Atrus's message in the green book are clips ([lowering.md › One-shot
+clips](lowering.md#one-shot-clips), [Story clips](lowering.md#story-clips)).
 
 The pages and the green book need nothing new: the pages are taken and put back as the
 library's are, by the page held, and the book's link is a link to D'ni's arrival, which
@@ -2070,8 +2072,8 @@ order of the ending's values and the wait).
 The disc keeps nothing of its own for the scene: the ending, the page and the books are
 the game's progress, which save codes and the pages screen already carry.
 
-**On the disc.** *Redesign.* The scene is a chain of states of the ending, a still each
-until the movies come (Phase 4), each with its own picture of the room. Entering the
+**On the disc.** *Redesign.* The scene is a chain of states of the ending, each with
+its own picture of the room. Entering the
 room decides the ending as the game does: every button into it (from the five cards
 that lead there, and back from the book) carries the decision, asking with the white
 page held and the bad ending without it, only while the ending is not decided. While
@@ -2079,7 +2081,12 @@ Atrus asks, his hand is a button that gives him the page: the wait for his movie
 reach the hand is dropped. While he is away, the same button stands for the wait:
 pressing it brings him back, the good ending, with both books set whole; the remote has
 no clock, and a button on the room, rather than a count of moves away from it, lets
-the player wait where the game has them wait. The game sets the books' six pages; the
+the player wait where the game has them wait. With movies, each state change comes at
+the end of the clip that shows it: entering the room plays Atrus asking for the page
+(to where he holds out his hand) or finding the player came without it, the hand plays
+him taking the page and leaving, and the wait his return; while he asks the room loops
+him waiting with his hand out, and once he writes, his writing
+([lowering.md › Story clips](lowering.md#story-clips)). The game sets the books' six pages; the
 disc also sets each book's "complete" bit, which its five age pages imply, so that a
 save code gives the same state back. After either ending the hand gives no button. The
 Myst book on the desk, its close-up and its link follow var 1 as in the game, so the
@@ -2181,9 +2188,10 @@ shows the drawer or crate open with the page, or without it once it is taken, an
 page's button is there only while it can be seen. Sirrus's bed drawer opens by its
 button and shuts by the button the data gives it, and is shut again on coming back to
 his room, as the room's entry does in the game. The holoprojector's buttons set the
-recording, which the monitor's picture shows; the recordings themselves are movies,
-left for later, as are the telescope's views, the hologram's slider, the cloud orbs'
-movies and the bird's song, which the disc gives no button (nothing they keep is read
+recording, which the monitor's picture shows, and play it; the projector plays the one
+chosen as its hologram ([lowering.md › Story clips](lowering.md#story-clips)). The
+telescope's views, the hologram's slider, the cloud orbs'
+movies and the bird's song are left for later; the disc gives them no button (nothing they keep is read
 again). The crystals are shown unlit (vars 20 to 22 fixed at 0). Each throne's way
 through is a button while its panel's variable is set, whether or not the data
 enables it, as the throne's entry handler does. Nothing the game lets the player take

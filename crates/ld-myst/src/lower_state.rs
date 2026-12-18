@@ -2055,11 +2055,14 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     for &id in plans.keys() {
         looks.insert(id, lowerer.looks(&stack.cards[&id])?);
     }
+    // The state that chooses the clips the buttons play is read too.
+    let chosen = crate::one_shots::chosen_by(stack, &mut lowerer.model);
     let read_variables: BTreeSet<VariableId> = lowerer
         .reads
         .values()
         .flat_map(|r| lowerer.model.sources_of(r))
         .chain(lowerer.model.progress())
+        .chain(chosen)
         .collect();
     for plan in plans.values_mut() {
         plan.on_enter
@@ -2603,6 +2606,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     report_state.copies = copies::split_scenes(&stack.name, &mut disc)?;
     let mut clips = crate::clips::lower_clips(stack, &mut disc);
     clips.extend(crate::one_shots::lower_one_shots(stack, &mut lowerer.model, &mut disc).sources);
+    clips.extend(crate::story::lower_look_motions(stack, &mut disc, &stills));
     report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();

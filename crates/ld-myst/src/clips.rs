@@ -63,7 +63,8 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     movie("channelwood flyby", 21_000),
     movie("selenitic flyby", 19_932),
     movie("stoneship flyby", 21_000),
-    movie("mech age flyby", 19_067), // The movies played once as a hotspot is used ([`ONE_SHOTS`](crate::one_shots)).
+    movie("mech age flyby", 19_067),
+    // The movies played once as a hotspot is used ([`ONE_SHOTS`](crate::one_shots)).
     movie("myst/libup", 13_967),
     movie("myst/libdown", 15_567),
     movie("myst/fpin", 5000),
@@ -106,6 +107,40 @@ pub const CLIP_MOVIES: &[ClipMovie] = &[
     // The fires on Selenitic's two cards (movie hotspots that loop by themselves).
     movie("selen/calnorth", 3333),
     movie("selen/calsouth", 3333),
+    // The story ([`story`](crate::story)): the brothers' messages by the pages in their
+    // books and their endings, Atrus's green book, the imager's recording of him,
+    // Channelwood's monitor and hologram, and Atrus in D'ni.
+    movie("myst/spage0", 11_100),
+    movie("myst/spage1", 60_667),
+    movie("myst/spage2", 99_100),
+    movie("myst/spage3", 115_400),
+    movie("myst/spage4", 125_067),
+    movie("myst/spage5", 260_167),
+    movie("myst/sextra", 32_067),
+    movie("myst/slose", 116_067),
+    movie("myst/apage0", 18_067),
+    movie("myst/apage1", 57_733),
+    movie("myst/apage2", 76_667),
+    movie("myst/apage3", 101_600),
+    movie("myst/apage4", 99_667),
+    movie("myst/apage5", 212_067),
+    movie("myst/aextra", 25_133),
+    movie("myst/alose", 120_667),
+    movie("myst/atrusbk1", 194_167),
+    movie("myst/atrusbk2", 16_233),
+    movie("myst/vltatrus", 65_133),
+    movie("channel/monalgh", 16_433),
+    movie("channel/monamth", 22_583),
+    movie("channel/monasirs", 15_208),
+    movie("channel/monsmsg", 35_817),
+    movie("channel/holoalgh", 15_533),
+    movie("channel/holoamth", 21_733),
+    movie("channel/holoasir", 12_667),
+    movie("channel/holosmsg", 34_667),
+    movie("dunny/atr1page", 76_125),
+    movie("dunny/atr1nopg", 76_958),
+    movie("dunny/atrus2", 165_125),
+    movie("dunny/atrwrite", 49_458),
 ];
 
 /// The movie's length in milliseconds, if [`CLIP_MOVIES`] lists it.

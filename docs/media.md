@@ -91,7 +91,8 @@ Observations:
 
 - **Story is 58 % of the seconds and 59 % of the bytes**, and 77 % of it is on Myst
   Island: the brothers' messages (16 movies, 1,532 s, up to 260 s each), Atrus's green
-  book (2, 210 s) and the imager (65 s). These are the game's plot.
+  book (2, 210 s) and the imager (65 s). These are the game's plot. The disc plays each
+  where the game does ([lowering.md › Story clips](lowering.md#story-clips)).
 - Only the 3 sequences and 5 fly-bys are full screen. Everything else plays inside a
   region of a card (at most 276 pixels wide, most under 150×150) and must be composited over
   the card's still to make a DVD frame.

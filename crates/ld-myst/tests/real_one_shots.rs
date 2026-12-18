@@ -1,6 +1,6 @@
 //! Lowers the whole game from the archives extracted from the real source disc and checks
-//! that every one-shot movie a hotspot plays is played by a button, by the lowering
-//! reports, and that where a button became copies, one for each set of clips, the copies
+//! that every one-shot movie a hotspot plays is played by a button, and every story
+//! movie where the game plays it, by the lowering reports, and that where a button became copies, one for each set of clips, the copies
 //! do what it did and are never shown together. The archives are not in the repository,
 //! so the test is ignored by default; run it with
 //! `cargo test --release -p ld-myst --test real_one_shots -- --ignored --nocapture`
@@ -140,14 +140,84 @@ fn never_together(disc: &Disc, scene: ld_ir::SceneId, copies: &[&Button]) {
     }
 }
 
-#[test]
-#[ignore = "needs the archives extracted from the real source disc in work/"]
-fn every_one_shot_movie_is_played_by_its_hotspot() {
+/// The story movies, by archive: the brothers' messages and endings, Atrus's green
+/// book and the imager's recording; Channelwood's monitor and hologram; Atrus in D'ni.
+const STORY: [(&str, &[&str]); 3] = [
+    (
+        "myst",
+        &[
+            "myst/aextra",
+            "myst/alose",
+            "myst/apage0",
+            "myst/apage1",
+            "myst/apage2",
+            "myst/apage3",
+            "myst/apage4",
+            "myst/apage5",
+            "myst/atrusbk1",
+            "myst/atrusbk2",
+            "myst/sextra",
+            "myst/slose",
+            "myst/spage0",
+            "myst/spage1",
+            "myst/spage2",
+            "myst/spage3",
+            "myst/spage4",
+            "myst/spage5",
+            "myst/vltatrus",
+        ],
+    ),
+    (
+        "channel",
+        &[
+            "channel/holoalgh",
+            "channel/holoamth",
+            "channel/holoasir",
+            "channel/holosmsg",
+            "channel/monalgh",
+            "channel/monamth",
+            "channel/monasirs",
+            "channel/monsmsg",
+        ],
+    ),
+    (
+        "dunny",
+        &[
+            "dunny/atr1nopg",
+            "dunny/atr1page",
+            "dunny/atrus2",
+            "dunny/atrwrite",
+        ],
+    ),
+];
+
+/// Checks that every movie `expected` lists for each archive is played, by the reports
+/// of `game`, and returns how many.
+fn played(game: &ld_myst::Game, expected: &[(&str, &[&str])]) -> usize {
+    let mut count = 0;
+    for lowering in &game.ages {
+        let report = &lowering.report;
+        let movies = &report.state.as_ref().unwrap().movies;
+        println!("{}: {movies:?}", report.stack);
+        let listed = expected
+            .iter()
+            .find(|(stack, _)| *stack == report.stack)
+            .map_or(&[][..], |(_, m)| m);
+        for movie in listed {
+            assert!(movies.contains_key(*movie), "{movie} is not played");
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The whole game lowered from the extracted archives, if they are there.
+fn lowered() -> Option<ld_myst::Game> {
     let mut paths = Vec::new();
     for name in AGES {
         let Some(path) = archive(name) else {
             eprintln!("skipped: no extracted {name}.dat under work/extract");
-            return;
+            return None;
         };
         paths.push(path);
     }
@@ -176,23 +246,26 @@ fn every_one_shot_movie_is_played_by_its_hotspot() {
         .collect();
     let game = lower_game(&mut ages).unwrap();
     assert_eq!(game.disc.validate(), Ok(()));
+    Some(game)
+}
 
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn every_story_movie_is_played() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    assert_eq!(played(&game, &STORY), 31);
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn every_one_shot_movie_is_played_by_its_hotspot() {
+    let Some(game) = lowered() else {
+        return;
+    };
     // Every one-shot movie is played, by the reports.
-    let mut one_shots = 0;
-    for lowering in &game.ages {
-        let report = &lowering.report;
-        let movies = &report.state.as_ref().unwrap().movies;
-        println!("{}: {movies:?}", report.stack);
-        let expected = PLAYED
-            .iter()
-            .find(|(stack, _)| *stack == report.stack)
-            .map_or(&[][..], |(_, m)| m);
-        for movie in expected {
-            assert!(movies.contains_key(*movie), "{movie} is not played");
-            one_shots += 1;
-        }
-    }
-    assert_eq!(one_shots, 41);
+    assert_eq!(played(&game, &PLAYED), 41);
 
     // The copies of a button do what it did, and are never shown together.
     for scene in &game.disc.scenes {
