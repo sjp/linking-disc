@@ -216,3 +216,52 @@ fn movie_soundtracks_keep_their_length_and_level() {
         check_survives(&ffmpeg, &encoded, 2.0, 0.25 / 2f64.sqrt());
     }
 }
+
+/// Checks that `encoded`, decoded, lasts `seconds` within one AC-3 frame, after the
+/// encoder's delay: a part is cut from the source's decoded samples, whose packets may
+/// not start where the part does.
+fn check_part(ffmpeg: &ExternalTool, encoded: &EncodedSound, seconds: f64) {
+    let decoded = decode(ffmpeg, &encoded.path);
+    let source = (seconds * f64::from(SAMPLE_RATE)).round() as i64 + 256;
+    let frame = i64::from(AC3_FRAME_SAMPLES);
+    let length = decoded.len() as i64;
+    assert!(
+        (source - frame..source + frame).contains(&length),
+        "{length} samples for {source}"
+    );
+}
+
+#[test]
+fn a_part_of_a_soundtrack_lasts_the_part() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-sound-part");
+    let cache = Cache::new(dir.join("cache"));
+    let path = movie(&ffmpeg, &dir, "adpcm_ima_qt", 1, 3.0, 0.25);
+    let whole = encode_sound(&cache, &ffmpeg, Sound::Movie(&path)).unwrap();
+    let part = encode_sound(
+        &cache,
+        &ffmpeg,
+        Sound::MoviePart {
+            path: &path,
+            from_millis: 500,
+            to_millis: Some(2000),
+        },
+    )
+    .unwrap();
+    check_part(&ffmpeg, &part, 1.5);
+    assert_ne!(part.key, whole.key);
+    // To the end.
+    let rest = encode_sound(
+        &cache,
+        &ffmpeg,
+        Sound::MoviePart {
+            path: &path,
+            from_millis: 1000,
+            to_millis: None,
+        },
+    )
+    .unwrap();
+    check_part(&ffmpeg, &rest, 2.0);
+}

@@ -861,8 +861,8 @@ fn make_clips(
                 }
                 ClipBackdrop::Black => RgbImage::new(CARD_SIZE.0, CARD_SIZE.1),
             };
-            // The sound: the resource the clip names, or the movie's own if the clip plays
-            // the whole movie forwards.
+            // The sound: the resource the clip names, or the movie's own, or the part of it
+            // that the clip plays, if it plays forwards.
             let sound = match (&source.sound, &source.movie) {
                 (Some(sound), _) => {
                     let mut archive = extract::open_archive(extracted, &sound.stack)?;
@@ -875,7 +875,7 @@ fn make_clips(
                         })?,
                     )
                 }
-                (None, Some(movie)) if source.span == ClipSpan::WHOLE => {
+                (None, Some(movie)) if !source.span.backwards => {
                     let path = files.join("qtw").join(format!("{movie}.mov"));
                     let info = ld_media::probe(&ffprobe, &path)?;
                     let audio = info
@@ -883,8 +883,17 @@ fn make_clips(
                         .iter()
                         .any(|s| matches!(s.kind, ld_media::StreamKind::Audio(_)));
                     if audio {
+                        let sound = if source.span == ClipSpan::WHOLE {
+                            Sound::Movie(&path)
+                        } else {
+                            Sound::MoviePart {
+                                path: &path,
+                                from_millis: source.span.from_millis,
+                                to_millis: source.span.to_millis,
+                            }
+                        };
                         Some(
-                            encode_sound(cache, &ffmpeg, Sound::Movie(&path))
+                            encode_sound(cache, &ffmpeg, sound)
                                 .with_context(|| format!("cannot encode the sound of {movie}"))?,
                         )
                     } else {

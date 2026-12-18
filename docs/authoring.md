@@ -508,7 +508,8 @@ The build runs the stage, after the stills, for every clip the compiled program 
 rendered as a still is; an archive's image; or a black card of 544×333), at its place or
 in the middle, at the quantiser of decision 0004, in a pool of `--jobs` threads gathered
 in order, with the sound resource the clip names or else the movie's own sound, if it
-has an audio stream, from the sound stage. A clip with no movie (a linking sound over
+has an audio stream, from the sound stage: the part of it the clip plays, cut from the
+decoded samples (`Sound::MoviePart`), for a part of a movie, and none backwards. A clip with no movie (a linking sound over
 black) is the backdrop held still for as many frames as its sound lasts, rounded up
 (`ld_media::encode_held`, in the same stage, keyed on the picture's pixels, the frame
 count, the standard and the encoder's settings). The

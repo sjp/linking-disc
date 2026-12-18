@@ -74,6 +74,17 @@ pub enum Sound<'a> {
     Wave(&'a [u8]),
     /// The first audio stream of the movie file at this path.
     Movie(&'a Path),
+    /// A part of the first audio stream of the movie file at this path: from
+    /// `from_millis` to `to_millis` (its end if `None`), in milliseconds from the
+    /// movie's start, as a clip of a part of a movie plays it.
+    MoviePart {
+        /// The movie file.
+        path: &'a Path,
+        /// Where the part starts.
+        from_millis: u32,
+        /// Where it ends; the movie's end if none.
+        to_millis: Option<u32>,
+    },
 }
 
 /// A sound encoded as an AC-3 elementary stream.
@@ -98,8 +109,23 @@ impl EncodedSound {
 
 /// The ffmpeg arguments that encode a sound, after its input and before the output.
 pub fn sound_args() -> Vec<String> {
+    part_args(None)
+}
+
+/// The ffmpeg arguments that encode the part of a sound from `from` to `to`
+/// milliseconds (its end if `None`), or the whole sound: the part is cut from the
+/// decoded samples and starts at time zero, before it is resampled.
+fn part_args(part: Option<(u32, Option<u32>)>) -> Vec<String> {
     let bitrate = SOUND_BITRATE.to_string();
-    let resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
+    let mut resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
+    if let Some((from, to)) = part {
+        let seconds = |millis: u32| format!("{}.{:03}", millis / 1000, millis % 1000);
+        let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
+        resample = format!(
+            "atrim=start={}{end},asetpts=PTS-STARTPTS,{resample}",
+            seconds(from)
+        );
+    }
     [
         "-map",
         "0:a:0",
@@ -124,9 +150,13 @@ pub fn sound_args() -> Vec<String> {
 
 /// The cache run that encodes a sound whose source bytes hash to `source`.
 pub fn sound_run(source: Digest, ffmpeg: &ExternalTool) -> StageRun {
+    args_run(source, &sound_args(), ffmpeg)
+}
+
+fn args_run(source: Digest, args: &[String], ffmpeg: &ExternalTool) -> StageRun {
     StageRun::new(STAGE, STAGE_VERSION)
         .input("source", source)
-        .setting("args", sound_args().join(" "))
+        .setting("args", args.join(" "))
         .external_tool(ffmpeg)
 }
 
@@ -137,9 +167,18 @@ pub fn encode_sound(
     ffmpeg: &ExternalTool,
     sound: Sound<'_>,
 ) -> Result<EncodedSound> {
+    let part = match sound {
+        Sound::MoviePart {
+            from_millis,
+            to_millis,
+            ..
+        } => Some((from_millis, to_millis)),
+        _ => None,
+    };
+    let args = part_args(part);
     let source = match sound {
         Sound::Wave(bytes) => Digest::of_bytes(bytes),
-        Sound::Movie(path) => {
+        Sound::Movie(path) | Sound::MoviePart { path, .. } => {
             let io = |source| Error::Io {
                 path: path.to_owned(),
                 source,
@@ -149,7 +188,7 @@ pub fn encode_sound(
                 .0
         }
     };
-    let run = sound_run(source, ffmpeg);
+    let run = args_run(source, &args, ffmpeg);
     let key = run.key();
     if let Some(entry) = cache.lookup(&run)? {
         return encoded(entry.files_dir().join(SOUND_FILE), key);
@@ -166,14 +205,14 @@ pub fn encode_sound(
             })?;
             (path.clone(), Some(path))
         }
-        Sound::Movie(path) => (path.to_owned(), None),
+        Sound::Movie(path) | Sound::MoviePart { path, .. } => (path.to_owned(), None),
     };
     let result = ffmpeg
         .command()
         .args(["-v", "error", "-hide_banner", "-nostdin", "-y"])
         .args(["-threads", "1", "-i"])
         .arg(file_url(&input))
-        .args(sound_args())
+        .args(&args)
         .arg(file_url(&output))
         .stdin(Stdio::null())
         .output()
@@ -244,6 +283,16 @@ mod tests {
             "{args}"
         );
         assert!(args.contains("-threads 1 -flags +bitexact -fflags +bitexact"));
+        // A part is cut before it is resampled, and starts at time zero.
+        let part = part_args(Some((1500, Some(12_050)))).join(" ");
+        assert!(
+            part.contains(
+                "-af atrim=start=1.500:end=12.050,asetpts=PTS-STARTPTS,aresample=osr=48000"
+            ),
+            "{part}"
+        );
+        let rest = part_args(Some((61_007, None))).join(" ");
+        assert!(rest.contains("-af atrim=start=61.007,asetpts"), "{rest}");
         // 1536 samples at 48 kHz are 32 ms; 32 ms of 128 kbit/s are 512 bytes.
         assert_eq!(
             u64::from(SOUND_BITRATE) * u64::from(AC3_FRAME_SAMPLES) / u64::from(SAMPLE_RATE) / 8,

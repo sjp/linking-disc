@@ -739,8 +739,9 @@ times (Stoneship's book, Mechanical's window and elevator, in the game's 600ths 
 second) the table has them in milliseconds; elsewhere the engine holds them and the table
 has the picture where the movie turns back, found by comparing each picture with the
 first. Channelwood's stair door and Stoneship's chest valve play their movie forwards to
-open and backwards to shut. A part is a clip of its own (`ClipSpan`), without the movie's
-sound; the movies played in parts have none.
+open and backwards to shut. A part is a clip of its own (`ClipSpan`), with the part of the
+movie's sound it covers, if the movie has one and plays forwards; the one-shot movies
+played in parts have none.
 
 Not played: the library elevator's `libelev`, which no script or handler we know of
 plays, and the clock tower's gears (`cl1wg1` to `cl1wg3`, `cl1wggat`, `cl1wlfch`), whose
