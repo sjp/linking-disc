@@ -37,8 +37,8 @@ use ld_media::{
 };
 use ld_mohawk::{Archive, Tag, decode_image};
 use ld_myst::{
-    Age, CARD_SIZE, ClipBackdrop, ClipPlace, Game, ImageRef, NavGraph, Stack, Still, end_screens,
-    lower_game_with_movies, lower_stack_with_state, start_card,
+    Age, CARD_SIZE, ClipBackdrop, ClipPlace, ClipSpan, Game, ImageRef, NavGraph, Stack, Still,
+    end_screens, lower_game_with_movies, lower_stack_with_state, start_card,
 };
 use ld_udf::{GenisoimageWriter, ImageWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
@@ -861,7 +861,8 @@ fn make_clips(
                 }
                 ClipBackdrop::Black => RgbImage::new(CARD_SIZE.0, CARD_SIZE.1),
             };
-            // The sound: the resource the clip names, or the movie's own.
+            // The sound: the resource the clip names, or the movie's own if the clip plays
+            // the whole movie forwards.
             let sound = match (&source.sound, &source.movie) {
                 (Some(sound), _) => {
                     let mut archive = extract::open_archive(extracted, &sound.stack)?;
@@ -874,7 +875,7 @@ fn make_clips(
                         })?,
                     )
                 }
-                (None, Some(movie)) => {
+                (None, Some(movie)) if source.span == ClipSpan::WHOLE => {
                     let path = files.join("qtw").join(format!("{movie}.mov"));
                     let info = ld_media::probe(&ffprobe, &path)?;
                     let audio = info
@@ -890,7 +891,7 @@ fn make_clips(
                         None
                     }
                 }
-                (None, None) => None,
+                (None, _) => None,
             };
             let encoded = match &source.movie {
                 Some(movie) => {
@@ -918,7 +919,11 @@ fn make_clips(
                             },
                             standard,
                             quantiser: MOVIE_QUANTISER,
-                            span: ld_media::Span::WHOLE,
+                            span: ld_media::Span {
+                                from_millis: source.span.from_millis,
+                                to_millis: source.span.to_millis,
+                                backwards: source.span.backwards,
+                            },
                         },
                     )
                     .with_context(|| format!("cannot encode clip {} of {movie}", clip.hash))?

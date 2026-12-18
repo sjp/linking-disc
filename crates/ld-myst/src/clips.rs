@@ -132,6 +132,29 @@ pub struct ClipSource {
     pub place: ClipPlace,
     /// A sound resource played with it, in place of the movie's own sound.
     pub sound: Option<ClipSound>,
+    /// The part of the movie it plays, and which way.
+    pub span: ClipSpan,
+}
+
+/// The part of a movie a clip plays, and which way: the whole movie forwards, or a part
+/// of a movie that holds two moves, or a movie the game plays backwards.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ClipSpan {
+    /// Where the part starts, in milliseconds from the movie's start.
+    pub from_millis: u32,
+    /// Where it ends; the movie's end if none.
+    pub to_millis: Option<u32>,
+    /// Whether it plays backwards.
+    pub backwards: bool,
+}
+
+impl ClipSpan {
+    /// The whole movie, forwards.
+    pub const WHOLE: ClipSpan = ClipSpan {
+        from_millis: 0,
+        to_millis: None,
+        backwards: false,
+    };
 }
 
 /// What a clip plays over.
@@ -185,6 +208,7 @@ impl ClipSource {
             backdrop: ClipBackdrop::Still(still),
             place: ClipPlace::At { left, top },
             sound: None,
+            span: ClipSpan::WHOLE,
         }
     }
 
@@ -197,6 +221,7 @@ impl ClipSource {
                 backdrop: ClipBackdrop::Still(still),
                 place: ClipPlace::At { left, top },
                 sound: None,
+                span: ClipSpan::WHOLE,
             } => format!("clip\nmovie {movie}\nstill {still}\nat {left} {top}\n"),
             _ => {
                 let mut text = String::from("clip\n");
@@ -217,6 +242,16 @@ impl ClipSource {
                 }
                 if let Some(sound) = &self.sound {
                     text += &format!("sound {} {}\n", sound.stack, sound.id);
+                }
+                let span = self.span;
+                if span != ClipSpan::WHOLE {
+                    let to = span.to_millis.map_or("end".to_owned(), |t| t.to_string());
+                    let way = if span.backwards {
+                        "backwards"
+                    } else {
+                        "forwards"
+                    };
+                    text += &format!("span {} {to} {way}\n", span.from_millis);
                 }
                 text
             }
@@ -388,6 +423,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                     stack: name.to_owned(),
                     id,
                 }),
+                span: ClipSpan::WHOLE,
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -402,6 +438,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
                 backdrop: ClipBackdrop::Black,
                 place: ClipPlace::Centred,
                 sound: None,
+                span: ClipSpan::WHOLE,
             };
             clips.push(source.clip(millis));
             lowered[index].clips.insert(source.hash(), source);
@@ -444,6 +481,7 @@ pub(crate) fn lower_links_and_opening<R: Read + Seek>(
             backdrop,
             place,
             sound: None,
+            span: ClipSpan::WHOLE,
         };
         disc_opening.push(source.clip(millis(movie).expect("the opening's movies are listed")));
         lowered[0].clips.insert(source.hash(), source);
@@ -478,6 +516,7 @@ mod tests {
                 stack: "stone".to_owned(),
                 id: 3029,
             }),
+            span: ClipSpan::WHOLE,
         };
         let other_sound = ClipSource {
             sound: Some(ClipSound {
@@ -495,8 +534,29 @@ mod tests {
             },
             place: ClipPlace::At { left: 312, top: 71 },
             sound: None,
+            span: ClipSpan::WHOLE,
         };
         assert_ne!(image.hash(), held.hash());
+        // A part of a movie, or the movie backwards, is a clip of its own.
+        let still = ClipSource::over_still("synth/blink", still, 12, 34);
+        let part = ClipSource {
+            span: ClipSpan {
+                from_millis: 500,
+                to_millis: Some(1000),
+                backwards: false,
+            },
+            ..still.clone()
+        };
+        let backwards = ClipSource {
+            span: ClipSpan {
+                backwards: true,
+                ..ClipSpan::WHOLE
+            },
+            ..still.clone()
+        };
+        assert_ne!(part.hash(), still.hash());
+        assert_ne!(backwards.hash(), still.hash());
+        assert_ne!(backwards.hash(), part.hash());
     }
 
     #[test]
