@@ -349,8 +349,8 @@ impl<'a> SceneMenus<'a> {
 
     /// The commands of button `b`: its effects, the resets of the variables its move
     /// enters from outside, and the jump to its target's entry, or to `show` if it
-    /// has none, or to a chain that plays its clips first. `entry` is the scene's own
-    /// entry.
+    /// has none; or, if it has clips, the jump to a chain that plays them and then
+    /// does all that. `entry` is the scene's own entry.
     fn button(
         &mut self,
         b: &Button,
@@ -392,7 +392,11 @@ impl<'a> SceneMenus<'a> {
             before.extend(resets);
             return Ok((before, command));
         }
-        let mut after = resets;
+        // A chain runs the effects too, after the clips: until they have played the
+        // state is the scene's own, so that a pause during them resumes the scene as it
+        // was before the button.
+        let mut after = before;
+        after.extend(resets);
         after.push(command);
         let known = self
             .transitions
@@ -407,7 +411,7 @@ impl<'a> SceneMenus<'a> {
                 chain
             }
         };
-        Ok((before, local(chain)))
+        Ok((Vec::new(), local(chain)))
     }
 
     /// Whether the condition numbered `j` (the variants' conditions, then those of

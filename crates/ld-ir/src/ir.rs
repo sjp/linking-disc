@@ -322,7 +322,7 @@ impl Button {
     }
 }
 
-/// What a button does when activated: its effects, in order, then its clips, then a move
+/// What a button does when activated: its clips, then its effects, in order, then a move
 /// to its target if it has one. A valid action has effects, clips or a move: one with
 /// clips alone plays them and shows its scene again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -335,7 +335,7 @@ pub struct Action {
     /// state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_to: Option<SceneId>,
-    /// Clips played one after another once the effects apply, before the move (a
+    /// Clips played one after another before the effects apply and the move (a
     /// transition, such as a link to another age); no buttons are live while they
     /// play, except a button that skips them all if one is long.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

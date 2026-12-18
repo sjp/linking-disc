@@ -217,13 +217,15 @@ is the look's menu playing its clip in place of the still, the look's buttons li
 post commands jumping back to it, so that it loops.
 
 A button's clips (`Action::clips`, a transition such as a link to another age) play
-after its effects and before its move: the button's command jumps to a chain of the
+before its effects and its move: the button's command jumps to a chain of the
 button's scene that plays them, made as a scene's chain is, whose post commands (and
-skip button) make the button's move: the resets of the variables it enters from
-outside, then the jump. The resets wait until play leaves the scene, so that while the
-clips play the state is the scene's own, as the check takes it (those variables' bits
-are dead there). Buttons of the scene with the same clips and the
-same move share one chain. The disc's opening (`Disc::opening`) is such a chain of the
+skip button) apply the effects and make the move: the resets of the variables it
+enters from outside, then the jump. The effects and the resets wait until the clips
+have played, so that while they play the state is the scene's own, as the check takes
+it (the reset variables' bits are dead there), and a pause during them resumes the
+scene as it was before the button (the pause menu's *Resume* goes back to the scene,
+not to the chain). Buttons of the scene with the same clips, effects and move share
+one chain. The disc's opening (`Disc::opening`) is such a chain of the
 entry scene, which goes on to the entry scene's entry; first play jumps to it, after
 setting the registers, in place of the entry, so that the opening plays once, and
 coming back to the entry scene, or a new game from the title menu, does not play it.
