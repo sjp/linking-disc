@@ -1,7 +1,8 @@
 //! Lowers the whole game from the archives extracted from the real source disc and checks
 //! that every one-shot movie a hotspot plays is played by a button, and every story
 //! movie where the game plays it, by the lowering reports, and that where a button became copies, one for each set of clips, the copies
-//! do what it did and are never shown together, and that every card that starts music cues it. The archives are not in the repository,
+//! do what it did and are never shown together, that every card that starts music cues it,
+//! and that still looks hold the background sound. The archives are not in the repository,
 //! so the test is ignored by default; run it with
 //! `cargo test --release -p ld-myst --test real_one_shots -- --ignored --nocapture`
 //! after `linking-disc extract --source <image>` has filled `work/`.
@@ -542,4 +543,47 @@ fn cards_that_start_music_play_its_cue() {
         assert!(cued_cards.contains(&card), "{card}");
     }
     assert_eq!(cued_cards.len(), 60);
+}
+
+#[test]
+#[ignore = "needs the archives extracted from the real source disc in work/"]
+fn still_looks_hold_the_background_sound_play_arrives_with() {
+    let Some(game) = lowered() else {
+        return;
+    };
+    for lowering in &game.ages {
+        let state = lowering.report.state.as_ref().unwrap();
+        let mut still = 0;
+        for scene in &lowering.disc.scenes {
+            let looks = std::iter::once((scene.motion, scene.sound))
+                .chain(scene.variants.iter().map(|v| (v.motion, v.sound)));
+            for (motion, sound) in looks {
+                let Some(sound) = sound else {
+                    still += usize::from(motion.is_none());
+                    continue;
+                };
+                // A look in motion holds nothing; every sound held has its source.
+                assert!(motion.is_none(), "{}", scene.id);
+                still += 1;
+                let source = &lowering.sounds[&sound.media.hash];
+                assert_eq!(sound.millis, ld_myst::HELD_MILLIS);
+                assert_eq!(source.stack, lowering.report.stack);
+                assert!(source.from_millis == 0 || source.from_millis == ld_myst::CUE_MILLIS);
+            }
+            // The maze runner's cockpit stops the sound.
+            if lowering.report.stack == "selen" && scene.id.0 & 0xffff == 1191 {
+                assert_eq!(scene.sounds().count(), 0, "{}", scene.id);
+            }
+        }
+        eprintln!(
+            "{}: {} of {still} still looks hold a sound, {} sounds",
+            lowering.report.stack,
+            state.held_sounds,
+            lowering.sounds.len()
+        );
+        // Channelwood never stops its sound: every still look holds one.
+        if lowering.report.stack == "channel" {
+            assert_eq!(state.held_sounds, still);
+        }
+    }
 }

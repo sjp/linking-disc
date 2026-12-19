@@ -5,8 +5,8 @@
 //! volume, stops the sound, or leaves it, by a variable's value or always. The sound it
 //! starts is the game's background sound, which plays on across the cards that leave
 //! it. On the disc only music is played this way (decision 0004): a sound whose name
-//! starts with `mu`. Each look of a card is told what the card does to the music
-//! ([`Background`]); a look that starts music gets a cue of it (`ld_ir::Cue`): its first
+//! starts with `mu`. Each look of a card is told what the card does to the background
+//! sound ([`Background`]); a look that starts music gets a cue of it (`ld_ir::Cue`): its first
 //! [`CUE_MILLIS`] held over the look, or played with the movies that loop on it, faded
 //! out at the end if the music is longer. A game variable, [`MUSIC`], holds the music
 //! playing, so that the cue plays only when play arrives with other music playing, or
@@ -32,13 +32,16 @@ pub const CUE_MILLIS: u32 = 10_000;
 
 const MSND: Tag = Tag(*b"MSND");
 
-/// What showing a card does to the music playing.
+/// What showing a card does to the background sound playing, and so to the music.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Background {
     /// It plays on: the card leaves the sound, or only changes its volume.
     Keep,
-    /// It stops: the card stops the sound, or starts another that is not music.
+    /// It stops: the card stops the sound.
     Quiet,
+    /// The sound of this `MSND`, which is not music, starts, unless it is playing; the
+    /// music stops.
+    Sound(u16),
     /// The music of this `MSND` starts, unless it is the music playing.
     Music(u16),
 }
@@ -49,7 +52,7 @@ impl Background {
     pub(crate) fn cue(self) -> Option<Cue> {
         let music = match self {
             Background::Keep => return None,
-            Background::Quiet => 0,
+            Background::Quiet | Background::Sound(_) => 0,
             Background::Music(id) => id,
         };
         Some(Cue {
@@ -65,30 +68,32 @@ fn is_music(name: &str) -> bool {
     name.starts_with("mu")
 }
 
-/// What `action` does to the music, with the sounds of `archive`.
+/// Whether the `MSND` `msnd` of `archive` is music, by its name.
+pub(crate) fn is_music_sound<R: Read + Seek>(archive: &Archive<R>, msnd: u16) -> bool {
+    archive
+        .resource(MSND, msnd)
+        .and_then(|r| r.name())
+        .is_some_and(is_music)
+}
+
+/// What `action` does to the background sound, with the sounds of `archive`. A sound
+/// `archive` cannot give stops the sound.
 fn background<R: Read + Seek>(archive: &mut Archive<R>, action: SoundAction) -> Background {
     match action {
         SoundAction::NoChange | SoundAction::SetVolume(_) => Background::Keep,
         SoundAction::Stop => Background::Quiet,
         SoundAction::Play { id, .. } => match sound_resource(archive, id) {
-            Some((msnd, _))
-                if archive
-                    .resource(MSND, msnd)
-                    .and_then(|r| r.name())
-                    .is_some_and(is_music) =>
-            {
-                Background::Music(msnd)
-            }
-            _ => Background::Quiet,
+            Some((msnd, _)) if is_music_sound(archive, msnd) => Background::Music(msnd),
+            Some((msnd, _)) => Background::Sound(msnd),
+            None => Background::Quiet,
         },
     }
 }
 
-/// What a card whose sound field is `sound` does to the music: the catalogue number
-/// whose value picks it, if the music differs between its values, and what each value
-/// does (one entry for every value, if none). None if the card leaves the music. Where
-/// the values differ only in leaving or stopping the music, the card stops it: the cue
-/// of the next card that starts it plays again, where the game might play on.
+/// What a card whose sound field is `sound` does to the background sound: the
+/// catalogue number whose value picks it, if it differs between its values, and what
+/// each value does (one entry for every value, if none). None if the card leaves the
+/// sound whatever the value.
 pub(crate) fn card_background<R: Read + Seek>(
     archive: &mut Archive<R>,
     sound: &CardSound,
@@ -102,15 +107,11 @@ pub(crate) fn card_background<R: Read + Seek>(
             let by_value: Vec<Background> =
                 actions.iter().map(|&a| background(archive, a)).collect();
             let kinds: BTreeSet<Background> = by_value.iter().copied().collect();
-            if kinds.iter().any(|b| matches!(b, Background::Music(_))) {
-                return Some(match kinds.len() {
-                    1 => (None, vec![by_value[0]]),
-                    _ => (Some(*variable), by_value),
-                });
+            match kinds.len() {
+                _ if kinds.iter().all(|&b| b == Background::Keep) => None,
+                1 => Some((None, vec![by_value[0]])),
+                _ => Some((Some(*variable), by_value)),
             }
-            kinds
-                .contains(&Background::Quiet)
-                .then(|| (None, vec![Background::Quiet]))
         }
     }
 }
@@ -274,7 +275,9 @@ mod tests {
     fn a_card_starts_music_or_stops_it_by_its_sound_field() {
         let keep = Background::Keep;
         let quiet = Background::Quiet;
+        let sound = Background::Sound(5);
         let music = Background::Music(7);
+        assert_eq!(sound.cue().map(|c| (c.music, c.clip)), Some((0, None)));
         assert_eq!(pick(None, &[music], 3), music);
         assert_eq!(pick(Some(40), &[quiet, music], 1), music);
         assert_eq!(pick(Some(40), &[quiet, music], 2), keep);

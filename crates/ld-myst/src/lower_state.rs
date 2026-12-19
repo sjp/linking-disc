@@ -19,6 +19,7 @@ use crate::actions::{
     hotspot_buttons, hover_buttons, named_control_buttons, operated_by, puzzle_of, script_buttons,
     set_cases, take_from_vault, take_page, target_buttons, toggle_cases, vault_page,
 };
+use crate::background;
 use crate::book::{BOOK_INIT, BOOK_PAGE, BOOKS};
 use crate::checkpoints::checkpoints;
 use crate::click_sounds::{self, ClickSound, Hearing, Plays, chosen, handler_sound};
@@ -353,6 +354,8 @@ pub struct StateReport {
     pub click_sounds_left: usize,
     /// The looks that start music on arrival: those with a cue of music.
     pub cues: usize,
+    /// The still looks that hold a sound under them.
+    pub held_sounds: usize,
 }
 
 /// The movies `disc`'s scenes play, by name, each with the number of places that play
@@ -1504,7 +1507,8 @@ enum LookPlace {
     /// A movie that loops on the look, picked by a read's value as a switch picks its
     /// branch.
     Loop(CardLoop),
-    /// What the card's sound field does to the music, by a read's value or always.
+    /// What the card's sound field does to the background sound, by a read's value or
+    /// always.
     Sound {
         number: Option<u16>,
         by_value: Vec<Background>,
@@ -1811,6 +1815,23 @@ impl<R: Read + Seek> Lowerer<'_, R> {
                 place_values.push(None);
                 fixed.push(read.initial);
                 continue;
+            }
+            // A sound that is not music, chosen by state the card's look does not read
+            // otherwise, is the one the state's initial value chooses: telling the looks
+            // apart by it would make the look read more state.
+            if let LookPlace::Sound { by_value, .. } = place
+                && !by_value.iter().any(|b| matches!(b, Background::Music(_)))
+            {
+                let read_already: BTreeSet<VariableId> = dims
+                    .iter()
+                    .flat_map(|(_, r)| self.model.sources_of(r))
+                    .collect();
+                let new = self.model.sources_of(&read);
+                if !new.iter().all(|v| read_already.contains(v)) {
+                    place_values.push(None);
+                    fixed.push(read.initial);
+                    continue;
+                }
             }
             let at = match dims.iter().position(|(k, _)| *k == key) {
                 Some(at) => at,
@@ -2625,6 +2646,9 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     let mut lowered_buttons: BTreeSet<(u16, u16)> = BTreeSet::new();
     let mut motions = BTreeMap::new();
     let mut marked = BTreeMap::new();
+    // What each scene's looks do to the background sound: its own still's, then each
+    // variant's.
+    let mut backgrounds: Vec<Vec<Background>> = Vec::new();
     for &scene in &kept {
         let (card_id, origin) = keys[scene];
         let look = &looks[&card_id];
@@ -2743,6 +2767,11 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             motions.insert(clip.media.hash, source);
             Some(clip)
         };
+        backgrounds.push(
+            std::iter::once(look.still.2)
+                .chain(look.variants.iter().map(|(_, l)| l.2))
+                .collect(),
+        );
         scenes.push(Scene {
             id: scene_id(keys[scene]),
             still: media(look.still.0),
@@ -2766,6 +2795,15 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             sound: None,
         });
     }
+
+    // The sounds the looks hold, while every scene still has its card's looks.
+    let mut held_sounds = background::lower_held_sounds(
+        &stack.name,
+        lowerer.archive,
+        &mut scenes,
+        &backgrounds,
+        scene_id(keys[start]),
+    );
 
     let mut used = BTreeSet::new();
     for scene in &scenes {
@@ -2853,6 +2891,8 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
     report_state.click_sounds_left = sounded.left;
     // The music the cards start, once every look's motion is in place.
     report_state.cues = music::lower_cues(&stack.name, lowerer.archive, &mut disc, &mut clips);
+    background::settle(&mut disc, &mut held_sounds);
+    report_state.held_sounds = disc.scenes.iter().map(|s| s.sounds().count()).sum();
     report_state.movies = movies_played(&disc, &clips);
     report_state.variables = disc.variables.len();
     report_state.waiting.sort_unstable();
@@ -2881,6 +2921,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
         disc,
         stills,
         clips,
+        sounds: held_sounds,
         report,
     })
 }

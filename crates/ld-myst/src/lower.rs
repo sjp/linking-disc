@@ -35,6 +35,9 @@ pub struct Lowering {
     /// How the media stage makes each clip, by the hash that names it
     /// ([`ClipSource::hash`](crate::ClipSource::hash)).
     pub clips: BTreeMap<ContentHash, crate::ClipSource>,
+    /// How the media stage makes each sound held under a look, by the hash that names
+    /// it ([`SoundSource::hash`](crate::SoundSource::hash)).
+    pub sounds: BTreeMap<ContentHash, crate::SoundSource>,
     /// What was left out.
     pub report: Report,
 }
@@ -294,6 +297,7 @@ pub fn lower_stack<R: Read + Seek>(
         disc,
         stills,
         clips: BTreeMap::new(),
+        sounds: BTreeMap::new(),
         report,
     })
 }
