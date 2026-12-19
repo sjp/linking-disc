@@ -3,8 +3,9 @@
 //! extract → read the ages' stacks → navigation graphs → lower the game, with its
 //! state, to the IR → compile the menu program and check it in the `ld-vm` player,
 //! leaving out the menus no play reaches → encode the stills and clips → author
-//! `VIDEO_TS` (natively, or with dvdauthor for comparison) → write the image, if it fits
-//! the medium ([`Options::medium`]), and report its bytes by age and part
+//! `VIDEO_TS` (natively, or with dvdauthor for comparison) → write the image (natively,
+//! or with genisoimage for comparison), if it fits the medium ([`Options::medium`]), and
+//! report its bytes by age and part
 //! ([`crate::sizes`]). The stages that run external tools go through the work cache,
 //! so a second build of the same input is all cache hits.
 //!
@@ -43,7 +44,7 @@ use ld_myst::{
     NavGraph, Stack, Still, end_screens, lower_game_with_movies, lower_stack_with_state,
     start_card,
 };
-use ld_udf::{GenisoimageWriter, ImageWriter};
+use ld_udf::{GenisoimageWriter, ImageWriter, NativeWriter};
 use ld_vm::{FindingKind, Pruned, compile_pruned};
 use rayon::prelude::*;
 
@@ -60,7 +61,8 @@ use crate::tools::Tools;
 /// dvdauthor would date) is this fixed instant, never the time of the build, so the
 /// same input always gives the same image. It is a project constant rather than the
 /// commit time so that a commit that changes nothing in the output does not change the
-/// image either. It must not be 0, which genisoimage takes to mean "now".
+/// image either. It must not be 0, which genisoimage, the comparison image writer, takes
+/// to mean "now".
 pub const SOURCE_DATE_EPOCH: u64 = 946_684_800;
 
 /// The ages of the game, which can each be built alone: Myst Island first, where play
@@ -91,6 +93,16 @@ impl Authoring {
     }
 }
 
+/// How the disc image is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Imaging {
+    /// Natively, by `ld-udf`'s own UDF and ISO 9660 writer.
+    #[default]
+    Native,
+    /// With genisoimage, its output made reproducible; kept to compare the two.
+    Genisoimage,
+}
+
 /// What to build, and where to put it.
 #[derive(Debug)]
 pub struct Options {
@@ -99,6 +111,7 @@ pub struct Options {
     pub standard: VideoStandard,
     pub out: PathBuf,
     pub authoring: Authoring,
+    pub imaging: Imaging,
     /// The number of threads the stills and clips are made in. It changes no output.
     pub jobs: NonZeroUsize,
     /// Whether to leave the clips out, as the dvdauthor backend always does.
@@ -154,16 +167,20 @@ impl Progress {
 /// The pinned tools a build runs.
 struct BuildTools {
     ffmpeg: ExternalTool,
-    genisoimage: ExternalTool,
+    /// For writing the image with genisoimage only.
+    genisoimage: Option<ExternalTool>,
     /// `spumux` and `dvdauthor`, for authoring with dvdauthor only.
     dvdauthor: Option<(ExternalTool, ExternalTool)>,
 }
 
 impl BuildTools {
-    fn get(tools: &Tools, authoring: Authoring) -> Result<Self> {
+    fn get(tools: &Tools, authoring: Authoring, imaging: Imaging) -> Result<Self> {
         Ok(BuildTools {
             ffmpeg: tools.get("ffmpeg")?,
-            genisoimage: tools.get("genisoimage")?,
+            genisoimage: match imaging {
+                Imaging::Native => None,
+                Imaging::Genisoimage => Some(tools.get("genisoimage")?),
+            },
             dvdauthor: match authoring {
                 Authoring::Native => None,
                 Authoring::Dvdauthor => Some((tools.get("spumux")?, tools.get("dvdauthor")?)),
@@ -181,9 +198,10 @@ impl BuildTools {
         if let Some((_, dvdauthor)) = &self.dvdauthor {
             json = json.with("dvdauthor", tool(dvdauthor));
         }
-        json = json
-            .with("ffmpeg", tool(&self.ffmpeg))
-            .with("genisoimage", tool(&self.genisoimage));
+        json = json.with("ffmpeg", tool(&self.ffmpeg));
+        if let Some(genisoimage) = &self.genisoimage {
+            json = json.with("genisoimage", tool(genisoimage));
+        }
         if let Some((spumux, _)) = &self.dvdauthor {
             json = json.with("spumux", tool(spumux));
         }
@@ -268,7 +286,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     }
     let standard = options.standard;
     let tools_all = tools;
-    let tools = BuildTools::get(tools, options.authoring)?;
+    let tools = BuildTools::get(tools, options.authoring, options.imaging)?;
     // The tools run in cache entries, on files of other entries: their paths must not
     // be relative to the current directory.
     let work =
@@ -604,10 +622,18 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let video_ts_size = ld_dvd::video_ts_size(&video_ts.dir).context("cannot measure VIDEO_TS")?;
     sizes::check("VIDEO_TS", video_ts_size, options.medium)?;
 
-    let writer = GenisoimageWriter::new(cache, tools.genisoimage.clone(), SOURCE_DATE_EPOCH)?;
-    let image = writer
-        .write_image(&video_ts.dir)
-        .context("cannot write the disc image")?;
+    let (image_stage, image) = match &tools.genisoimage {
+        None => (
+            ld_udf::NATIVE_STAGE,
+            NativeWriter::new(cache, SOURCE_DATE_EPOCH)?.write_image(&video_ts.dir),
+        ),
+        Some(genisoimage) => (
+            ld_udf::STAGE,
+            GenisoimageWriter::new(cache, genisoimage.clone(), SOURCE_DATE_EPOCH)?
+                .write_image(&video_ts.dir),
+        ),
+    };
+    let image = image.context("cannot write the disc image")?;
     progress.done("image", format!("{}", image.path.display()));
     let image_size = fs::metadata(&image.path)
         .with_context(|| format!("cannot read {}", image.path.display()))?
@@ -639,11 +665,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let base = output_name(single.as_deref(), standard);
     let iso_name = format!("{base}.iso");
     let (size, sha256) = copy_out(&image.path, &options.out, &iso_name)?;
-    stages.push(StageHashes::new(
-        ld_udf::STAGE,
-        Some(image.key),
-        Some(sha256),
-    ));
+    stages.push(StageHashes::new(image_stage, Some(image.key), Some(sha256)));
     let manifest = Json::object()
         .with("input", identity_json(&source.identity))
         .with("verified", source.identity.is_known())
@@ -1324,7 +1346,7 @@ mod tests {
     use crate::sizes::TooLarge;
 
     #[test]
-    fn epoch_is_the_start_of_2000_and_genisoimage_accepts_it() {
+    fn epoch_is_the_start_of_2000_and_both_image_writers_accept_it() {
         // 30 years of 365 days and 7 leap days (1972, …, 1996), in seconds.
         assert_eq!(SOURCE_DATE_EPOCH, (30 * 365 + 7) * 86_400);
         assert!((1..=ld_udf::MAX_EPOCH).contains(&SOURCE_DATE_EPOCH));
@@ -1389,6 +1411,7 @@ mod tests {
             standard: VideoStandard::Pal,
             out: dir.join("out"),
             authoring: Authoring::Native,
+            imaging: Imaging::Native,
             jobs: NonZeroUsize::new(2).unwrap(),
             stills_only: false,
             medium,
@@ -1399,7 +1422,7 @@ mod tests {
     #[test]
     fn a_disc_larger_than_its_medium_fails_and_its_bytes_are_reported() {
         let tools = Tools::new(&[], false).unwrap();
-        for tool in ["ffmpeg", "ffprobe", "genisoimage"] {
+        for tool in ["ffmpeg", "ffprobe"] {
             if let Err(err) = tools.get(tool) {
                 eprintln!("skipped: {err}");
                 return;

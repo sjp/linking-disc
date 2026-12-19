@@ -1,8 +1,10 @@
 //! End-to-end checks of the `build` command on a synthetic disc image. The builds need
 //! the pinned external tools and are skipped, with a message, where one is missing.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -23,25 +25,27 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .expect("failed to run linking-disc")
 }
 
-/// A fresh, empty working directory for one test, removed when the test passes.
-fn work_dir(name: &str) -> ScratchDir {
-    ScratchDir::new(&format!("linking-disc-build-{name}"))
-}
-
-/// Whether every tool the build runs is installed; prints which is not.
-fn tools_installed() -> bool {
+fn search_path() -> std::ffi::OsString {
     #[allow(
         clippy::disallowed_methods,
         reason = "the test looks the tools up like the CLI does; nothing reaches an output"
     )]
     let path = std::env::var_os("PATH").unwrap_or_default();
-    for tool in ["ffmpeg", "genisoimage"] {
-        if find_in_path(tool, &path).is_none() {
-            eprintln!("skipped: {tool} is not installed");
-            return false;
-        }
+    path
+}
+
+/// A fresh, empty working directory for one test, removed when the test passes.
+fn work_dir(name: &str) -> ScratchDir {
+    ScratchDir::new(&format!("linking-disc-build-{name}"))
+}
+
+/// Whether ffmpeg, the only tool the build runs, is installed; prints if it is not.
+fn tools_installed() -> bool {
+    let installed = find_in_path("ffmpeg", &search_path()).is_some();
+    if !installed {
+        eprintln!("skipped: ffmpeg is not installed");
     }
-    true
+    installed
 }
 
 /// A full-size card picture: stripes whose phase depends on `seed`.
@@ -155,7 +159,7 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
         assert_eq!(m["source_date_epoch"], 946_684_800);
         assert_eq!(m["disc"]["menus"], 3);
         let tools: Vec<&String> = m["tools"].as_object().unwrap().keys().collect();
-        assert_eq!(tools, ["ffmpeg", "genisoimage"], "the tools the build ran");
+        assert_eq!(tools, ["ffmpeg"], "the tools the build ran");
         let stages: Vec<&str> = m["stages"]
             .as_array()
             .unwrap()
@@ -170,7 +174,7 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
                 "compile",
                 "stills",
                 "author",
-                "genisoimage"
+                "udf-image"
             ]
         );
         let bytes = fs::read(&iso).unwrap();
@@ -201,6 +205,114 @@ fn builds_a_disc_image_for_both_standards_and_rebuilds_it_from_the_cache() {
     let pal = manifest(&dir.join("out/linking-disc-pal.manifest.json"));
     let ntsc = manifest(&dir.join("out/linking-disc-ntsc.manifest.json"));
     assert_ne!(pal["output"]["sha256"], ntsc["output"]["sha256"]);
+}
+
+/// The files of the disc image at `path` read through ISO 9660, by path, and the sector
+/// each starts at.
+fn image_files(path: &Path) -> BTreeMap<String, (u32, Vec<u8>)> {
+    let mut image = SourceIso::open(path).unwrap();
+    let files: Vec<_> = image.files().map(|e| (e.path.clone(), e.extent)).collect();
+    files
+        .into_iter()
+        .map(|(path, extent)| {
+            let mut bytes = Vec::new();
+            image
+                .open_extent(extent)
+                .unwrap()
+                .read_to_end(&mut bytes)
+                .unwrap();
+            (path, (extent.lba, bytes))
+        })
+        .collect()
+}
+
+#[test]
+fn builds_without_genisoimage_and_writes_the_same_files_with_it_for_comparison() {
+    let Some(ffmpeg) = find_in_path("ffmpeg", &search_path()) else {
+        eprintln!("skipped: ffmpeg is not installed");
+        return;
+    };
+    let dir = work_dir("image-writers");
+    write_disc(&dir);
+    // A PATH that holds ffmpeg and nothing else.
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).unwrap();
+    symlink(&ffmpeg, bin.join("ffmpeg")).unwrap();
+    let build_on_bin = |extra: &[&str]| {
+        let mut args = vec!["--source", "disc.iso", "--allow-unknown-input", "build"];
+        args.extend_from_slice(extra);
+        Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+            .current_dir(&dir)
+            .env("PATH", &bin)
+            .args(&args)
+            .output()
+            .expect("failed to run linking-disc")
+    };
+
+    let output = build_on_bin(&[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let native = manifest(&dir.join("out/linking-disc-pal.manifest.json"));
+    let tools: Vec<&String> = native["tools"].as_object().unwrap().keys().collect();
+    assert_eq!(tools, ["ffmpeg"]);
+
+    // Writing with genisoimage needs it.
+    let output = build_on_bin(&["--image-writer", "genisoimage", "--out", "missing"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("genisoimage"), "{stderr}");
+    assert!(!dir.join("missing").exists());
+
+    if find_in_path("genisoimage", &search_path()).is_none() {
+        eprintln!("skipped the comparison: genisoimage is not installed");
+        return;
+    }
+    let output = build(
+        &dir,
+        &["--image-writer", "genisoimage", "--out", "compared"],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let compared = manifest(&dir.join("compared/linking-disc-pal.manifest.json"));
+    let tools: Vec<&String> = compared["tools"].as_object().unwrap().keys().collect();
+    assert_eq!(tools, ["ffmpeg", "genisoimage"]);
+    // The same stages up to the image, which only the writer differs in.
+    let stages = |m: &Value| m["stages"].as_array().unwrap().clone();
+    let (native_stages, compared_stages) = (stages(&native), stages(&compared));
+    let last = native_stages.len() - 1;
+    assert_eq!(native_stages[..last], compared_stages[..last]);
+    assert_eq!(native_stages[last]["stage"], "udf-image");
+    assert_eq!(compared_stages[last]["stage"], "genisoimage");
+    assert_ne!(native["output"]["sha256"], compared["output"]["sha256"]);
+
+    // Every file reads back the same from both images, and the VIDEO_TS files are laid
+    // out alike, relative to VIDEO_TS.IFO.
+    let native = image_files(&dir.join("out/linking-disc-pal.iso"));
+    let compared = image_files(&dir.join("compared/linking-disc-pal.iso"));
+    let names =
+        |files: &BTreeMap<String, (u32, Vec<u8>)>| files.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(names(&native), names(&compared));
+    assert!(names(&native).contains(&"VIDEO_TS/VTS_01_1.VOB".to_owned()));
+    let layout = |files: &BTreeMap<String, (u32, Vec<u8>)>| -> Vec<(String, u32)> {
+        let ifo = files["VIDEO_TS/VIDEO_TS.IFO"].0;
+        files
+            .iter()
+            .map(|(name, (lba, _))| (name.clone(), lba - ifo))
+            .collect()
+    };
+    assert_eq!(layout(&native), layout(&compared));
+    for (name, (_, bytes)) in &native {
+        assert!(
+            *bytes == compared[name].1,
+            "{name} differs between the images"
+        );
+    }
 }
 
 #[test]

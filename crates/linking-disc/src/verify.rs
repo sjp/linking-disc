@@ -212,6 +212,7 @@ pub fn run(
             standard,
             out: dir.join("out"),
             authoring: pipeline::Authoring::Native,
+            imaging: pipeline::Imaging::Native,
             jobs,
             stills_only: false,
             medium: crate::sizes::Medium::DVD5,
@@ -278,7 +279,7 @@ mod tests {
             stage("extract", Some(1), None),
             stage("lower", None, Some(2)),
             stage("stills", Some(stills_key), Some(stills_out)),
-            stage("genisoimage", Some(5), Some(image)),
+            stage("udf-image", Some(5), Some(image)),
         ]
     }
 

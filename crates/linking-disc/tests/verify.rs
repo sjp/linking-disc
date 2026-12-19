@@ -28,22 +28,19 @@ fn work_dir(name: &str) -> ScratchDir {
     dir
 }
 
-/// Every tool the build runs, or `None` (with a message) if one is not installed.
-fn installed_tools() -> Option<Vec<(&'static str, PathBuf)>> {
+/// ffmpeg, the only tool the build runs, or `None` (with a message) if it is not
+/// installed.
+fn installed_ffmpeg() -> Option<PathBuf> {
     #[allow(
         clippy::disallowed_methods,
         reason = "the test looks the tools up like the CLI does; nothing reaches an output"
     )]
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut found = Vec::new();
-    for tool in ["ffmpeg", "genisoimage"] {
-        let Some(binary) = find_in_path(tool, &path) else {
-            eprintln!("skipped: {tool} is not installed");
-            return None;
-        };
-        found.push((tool, binary));
+    let ffmpeg = find_in_path("ffmpeg", &path);
+    if ffmpeg.is_none() {
+        eprintln!("skipped: ffmpeg is not installed");
     }
-    Some(found)
+    ffmpeg
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -72,14 +69,13 @@ fn perturbed_ffmpeg(dir: &Path, ffmpeg: &Path) -> PathBuf {
 
 #[test]
 fn verify_passes_and_names_a_perturbed_stage() {
-    let Some(tools) = installed_tools() else {
+    let Some(ffmpeg) = installed_ffmpeg() else {
         return;
     };
     let dir = work_dir("perturbed");
     // Written well before it runs, so that no process forked meanwhile still holds it
     // open for writing ("text file busy").
-    let ffmpeg = &tools.iter().find(|(name, _)| *name == "ffmpeg").unwrap().1;
-    let perturbed = perturbed_ffmpeg(&dir, ffmpeg);
+    let perturbed = perturbed_ffmpeg(&dir, &ffmpeg);
 
     let output = linking_disc(&dir, &["verify", "--standard", "pal"]);
     let stderr = text(&output.stderr);

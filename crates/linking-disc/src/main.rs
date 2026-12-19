@@ -75,6 +75,14 @@ enum Command {
         /// How VIDEO_TS is authored: natively, or with dvdauthor to compare the two.
         #[arg(long = "backend", value_name = "BACKEND", value_enum, default_value_t)]
         authoring: pipeline::Authoring,
+        /// How the image is written: natively, or with genisoimage to compare the two.
+        #[arg(
+            long = "image-writer",
+            value_name = "WRITER",
+            value_enum,
+            default_value_t
+        )]
+        imaging: pipeline::Imaging,
         /// The number of threads to make the stills in; 1 makes them one at a time. It
         /// changes no output [default: the number of CPUs].
         #[arg(long, value_name = "N", value_parser = parse_jobs)]
@@ -237,6 +245,7 @@ fn run(cli: Cli) -> Result<()> {
             stack,
             out,
             authoring,
+            imaging,
             jobs,
             stills_only,
         } => pipeline::run(
@@ -248,6 +257,7 @@ fn run(cli: Cli) -> Result<()> {
                 standard,
                 out,
                 authoring,
+                imaging,
                 jobs: jobs.unwrap_or_else(default_jobs),
                 stills_only,
                 medium: sizes::Medium::DVD5,
