@@ -205,6 +205,7 @@ fn chain(pre: Vec<Command>) -> Menu {
         pre,
         post: Vec::new(),
         clips: Vec::new(),
+        sound: None,
     }
 }
 

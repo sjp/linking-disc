@@ -60,6 +60,7 @@ fn menu(scene: u32, buttons: Vec<MenuButton>) -> Menu {
         pre: Vec::new(),
         post: Vec::new(),
         clips: Vec::new(),
+        sound: None,
     }
 }
 

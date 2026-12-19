@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use ld_ir::{
-    ButtonId, Clip, Comparison, Disc, Invalid, Life, MediaRef, Scene, SceneId, VariableId,
-    VideoStandard,
+    ButtonId, Clip, Comparison, Disc, HeldSound, Invalid, Life, MediaRef, Scene, SceneId,
+    VariableId, VideoStandard,
 };
 use ld_media::{EmptySource, FrameGeometry, OutputRect};
 use serde::{Serialize, Serializer};
@@ -141,6 +141,11 @@ pub struct Menu {
     /// Empty for a still menu or a chain of commands only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<Clip>,
+    /// The sound held under the still: it plays once as the menu is shown, with the
+    /// buttons live, and the still stays after it. Only a still menu has one; none for
+    /// a silent menu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<HeldSound>,
 }
 
 impl Menu {
@@ -456,6 +461,9 @@ pub struct ShownLook {
     pub buttons: Vec<ButtonId>,
     /// The clips it plays over the still: the look's motion, or its cue's clip.
     pub clips: Vec<MediaRef>,
+    /// The sound held under the still, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<MediaRef>,
 }
 
 impl ShownLook {
@@ -465,6 +473,7 @@ impl ShownLook {
             still,
             buttons: menu.buttons.iter().map(|b| b.source).collect(),
             clips: menu.clips.iter().map(|c| c.media).collect(),
+            sound: menu.sound.map(|s| s.media),
         })
     }
 }
