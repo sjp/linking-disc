@@ -334,21 +334,32 @@ with two buttons, one to a second menu (a plain still with a button back) and on
 starts the first again; after the tone the first menu stays on its picture with the
 buttons live.
 
+The build holds each still look's background sound under its still this way
+([lowering.md › Background sound](lowering.md#background-sound)): `author_native`
+muxes a menu with a sound (`Menu::sound`) with `mux_held`, its encoded still as the
+clip of one picture and the encoded sound (`DiscMedia::sounds`) in place of the frame
+of silence. Its one cell still holds the picture until a button is activated, as a
+still menu's does, so the program chain is a still menu's. The dvdauthor backend
+refuses a menu with a sound (`Error::Sound`), as it does one with clips.
+
 ## The native backend
 
 `NativeBackend` writes `VIDEO_TS` with `author_native` in one run of the `author` stage.
 The AC-3 frame of silence every VOB holds comes from its own stage
 (`ld_media::encode_silence`, the only use of `ffmpeg` here). The run is keyed on the
 program (its JSON), the content of every still, the subpicture of every menu's overlay
-(its unit, palette, colours and display area, one line per menu) and the frame of
-silence; a change to the muxer or the IFO writer that changes the bytes for the same
+(its unit, palette, colours and display area, one line per menu), the frame of
+silence, and on a disc that has them the content of every clip and of every sound held
+under a still; a change to the muxer or the IFO writer that changes the bytes for the same
 inputs bumps the stage version. The entry keeps `VIDEO_TS`. The VOBs are not cached
 menu by menu: a NAV pack holds its sector and its buttons' commands, which change
 whenever a menu before it or a target does, and muxing is fast (a few seconds for
 Myst Island's 240 menus).
 
 `ld-dvd/tests/author.rs` authors the three-scene disc natively in two work caches:
-the same key and the same bytes, and a second run is a cache hit.
+the same key and the same bytes, and a second run is a cache hit. With 3 s of tone held
+under one menu's still, that menu's packs hold the whole sound and every NAV pack of
+its VOBUs of sound only its buttons; without the sound's media the build fails.
 
 ## Backend parity
 
@@ -525,8 +536,8 @@ in menu order. A menu's bytes go to the age whose scene it shows, or to the disc
 (its title, pause and save-code screens); then by part:
 
 - **sound**: every pack of sound, wherever it is: clips' sounds, music cues, each still
-  menu's frame of silence, and VOBUs of sound alone, such as a still held over its
-  background sound would have;
+  menu's frame of silence, and VOBUs of sound alone, those of a still held over its
+  background sound;
 - **clips**: the other packs of the menus that play clips (chains, motion looks, cues);
 - **stills**: the other packs of the still menus, and the titles' VOBs (the disc's own);
 - **other**: the rest of the image (IFOs, BUPs, file system), the disc's own.

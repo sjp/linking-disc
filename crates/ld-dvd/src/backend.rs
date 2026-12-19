@@ -27,6 +27,9 @@ pub struct DiscMedia {
     pub hints: BTreeMap<(SceneId, ButtonId), ButtonHint>,
     /// The encoded video and sound of every clip the program plays.
     pub clips: BTreeMap<MediaRef, ClipMedia>,
+    /// The encoded sound (AC-3 frames, as `ld_media::encode_sound` writes them) of
+    /// every sound a menu holds under its still.
+    pub sounds: BTreeMap<MediaRef, PathBuf>,
 }
 
 /// A clip's encoded streams.
@@ -51,6 +54,7 @@ impl DiscMedia {
             stills,
             hints,
             clips: BTreeMap::new(),
+            sounds: BTreeMap::new(),
         }
     }
 }
@@ -163,6 +167,9 @@ impl Backend for DvdauthorBackend {
         if let Some((at, _)) = program.menus().find(|(_, m)| !m.clips.is_empty()) {
             return Err(Error::Clips(at));
         }
+        if let Some((at, _)) = program.menus().find(|(_, m)| m.sound.is_some()) {
+            return Err(Error::Sound(at));
+        }
         let xml = dvdauthor_xml(program)?;
         let DvdauthorTools {
             ffmpeg,
@@ -244,7 +251,9 @@ const NATIVE_STAGE_VERSION: u32 = 2;
 ///
 /// `VIDEO_TS` is one run of the [`NATIVE_STAGE`] stage, keyed on the program, the
 /// content of every still, the subpicture of every menu's overlay (its unit, palette,
-/// colours and display area) and the frame of silence. The entry keeps [`VIDEO_TS`].
+/// colours and display area) and the frame of silence, and on a disc that has them the
+/// content of every clip and of every sound held under a still. The entry keeps
+/// [`VIDEO_TS`].
 #[derive(Clone, Debug)]
 pub struct NativeBackend {
     cache: Cache,
@@ -322,6 +331,16 @@ impl Backend for NativeBackend {
             run
         } else {
             run.input("clips", Digest::of_bytes(clips.join("\n").as_bytes()))
+        };
+        // The sounds held under stills, likewise only on a disc that has any.
+        let mut sounds = Vec::new();
+        for (sound, path) in &media.sounds {
+            sounds.push(format!("{} {}", sound.hash, file_digest(path)?));
+        }
+        let run = if sounds.is_empty() {
+            run
+        } else {
+            run.input("sounds", Digest::of_bytes(sounds.join("\n").as_bytes()))
         };
         let key = run.key();
         if let Some(entry) = self.cache.lookup(&run)? {

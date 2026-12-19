@@ -37,6 +37,20 @@ pub enum Error {
     #[error("{0} plays clips; the dvdauthor backend authors stills only")]
     Clips(MenuRef),
 
+    /// A menu holds a sound under its still, which the dvdauthor backend does not
+    /// author.
+    #[error("{0} holds a sound; the dvdauthor backend authors stills only")]
+    Sound(MenuRef),
+
+    /// A sound a menu holds has no encoded media.
+    #[error("{at}: sound {sound} has no encoded media")]
+    MissingSound {
+        /// The menu.
+        at: MenuRef,
+        /// The sound's hash.
+        sound: ld_ir::ContentHash,
+    },
+
     /// A clip the program plays has no encoded media.
     #[error("{at}: clip {clip} has no encoded media")]
     MissingClip {
