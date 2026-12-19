@@ -278,6 +278,10 @@ pub struct Scene {
     /// nothing if none. A variant has its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cue: Option<crate::Cue>,
+    /// The sound held under the scene's own still, its background sound; none for a
+    /// silent look, and always none for a look in motion. A variant has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<HeldSound>,
 }
 
 impl Scene {
@@ -296,9 +300,11 @@ impl Scene {
         scene.clips.clear();
         scene.motion = None;
         scene.cue = None;
+        scene.sound = None;
         for v in &mut scene.variants {
             v.motion = None;
             v.cue = None;
+            v.sound = None;
         }
         for b in &mut scene.buttons {
             let only_clips = !b.action.clips.is_empty()
@@ -323,6 +329,13 @@ impl Scene {
             .chain(self.cues().filter_map(|c| c.clip.as_ref()))
     }
 
+    /// The sounds held under its looks: its own still's, then each variant's.
+    pub fn sounds(&self) -> impl Iterator<Item = &HeldSound> {
+        self.sound
+            .iter()
+            .chain(self.variants.iter().filter_map(|v| v.sound.as_ref()))
+    }
+
     /// The cues of its looks: its own still's, then each variant's.
     pub fn cues(&self) -> impl Iterator<Item = &crate::Cue> {
         self.cue
@@ -339,6 +352,19 @@ pub struct Clip {
     /// The video, of kind [`MediaKind::Clip`].
     pub media: MediaRef,
     /// How long it plays, in milliseconds: the movie's length.
+    pub millis: u32,
+}
+
+/// A sound held under a look's still, the look's background sound: each time the
+/// look's menu is shown, the sound plays once from its start with the buttons live,
+/// and then the still stays, silent, until a button is activated. Named by the hash of
+/// what it is made from and resolved by the media stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldSound {
+    /// The sound, of kind [`MediaKind::Sound`].
+    pub media: MediaRef,
+    /// How long it plays, in milliseconds.
     pub millis: u32,
 }
 
@@ -462,6 +488,8 @@ pub enum MediaKind {
     Still,
     /// A clip: moving pictures, with their sound if they have any.
     Clip,
+    /// A sound alone, held under a still ([`HeldSound`]).
+    Sound,
 }
 
 /// A SHA-256 content hash. Displays, and serialises, as lower-case hex.
@@ -582,6 +610,7 @@ mod tests {
             clips: vec![clip],
             motion: Some(clip),
             cue: None,
+            sound: None,
         };
         let stills = scene.without_clips();
         assert_eq!(stills.every_clip().count(), 0);

@@ -244,6 +244,7 @@ pub fn lower_stack<R: Read + Seek>(
             clips: Vec::new(),
             motion: None,
             cue: None,
+            sound: None,
         });
     }
 

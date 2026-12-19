@@ -690,6 +690,7 @@ mod tests {
                 still: still(stills.1),
                 motion: None,
                 cue: None,
+                sound: None,
             }],
             on_enter: Vec::new(),
             buttons,
@@ -700,6 +701,7 @@ mod tests {
             clips: Vec::new(),
             motion: None,
             cue: None,
+            sound: None,
         };
         let button = |id, effects, go_to, sound| Button {
             id: ButtonId(id),

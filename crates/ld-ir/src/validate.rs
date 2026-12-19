@@ -106,6 +106,11 @@ pub enum Problem {
     #[error("{0} has a clip that is not one, or that lasts no time")]
     BadClip(SceneId),
 
+    /// A sound held under a look of a scene is not media of the sound kind, lasts no
+    /// time, or is under a look in motion.
+    #[error("{0} has a look whose held sound is not one, lasts no time, or is under motion")]
+    BadSound(SceneId),
+
     /// A clip of the disc's opening is not media of the clip kind, or lasts no time.
     #[error("the opening has a clip that is not one, or that lasts no time")]
     BadOpening,
@@ -461,6 +466,19 @@ impl Disc {
                 .any(|c| c.media.kind != MediaKind::Clip || c.millis == 0)
             {
                 problems.push(Problem::BadClip(scene.id));
+            }
+            let bad_sound = |sound: &Option<crate::HeldSound>, motion: &Option<crate::Clip>| {
+                sound.is_some_and(|s| {
+                    s.media.kind != MediaKind::Sound || s.millis == 0 || motion.is_some()
+                })
+            };
+            if bad_sound(&scene.sound, &scene.motion)
+                || scene
+                    .variants
+                    .iter()
+                    .any(|v| bad_sound(&v.sound, &v.motion))
+            {
+                problems.push(Problem::BadSound(scene.id));
             }
             let mut seen_buttons = BTreeSet::new();
             for (j, button) in scene.buttons.iter().enumerate() {

@@ -49,6 +49,7 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 

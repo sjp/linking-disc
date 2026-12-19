@@ -52,6 +52,7 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn disc() -> Disc {
         still: media(22, MediaKind::Still),
         motion: None,
         cue: cue(2, 20),
+        sound: None,
     }];
     let mut three = scene(3, vec![button(0, 100, Action::go_to(SceneId(1)))]);
     three.cue = cue(0, 0);

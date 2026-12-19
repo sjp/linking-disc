@@ -267,6 +267,10 @@ pub struct Variant {
     /// if none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cue: Option<Cue>,
+    /// The sound held under the still; none for a silent look, and always none for a
+    /// look in motion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<crate::HeldSound>,
 }
 
 /// What showing a look on entering its scene does to the music playing: the music a

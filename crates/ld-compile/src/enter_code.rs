@@ -142,6 +142,7 @@ fn screen_scene(id: SceneId, still: ScreenStill, targets: Vec<Option<SceneId>>) 
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 
@@ -271,6 +272,7 @@ pub fn loader_scene() -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 

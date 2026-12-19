@@ -2754,6 +2754,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
                     still: media(look.0),
                     motion: motion(look),
                     cue: look.2.cue(),
+                    sound: None,
                 })
                 .collect(),
             on_enter: on_enter[scene].to_vec(),
@@ -2762,6 +2763,7 @@ pub(crate) fn lower_with_links<R: Read + Seek>(
             clips: Vec::new(),
             motion: motion(&look.still),
             cue: look.still.2.cue(),
+            sound: None,
         });
     }
 

@@ -98,6 +98,7 @@ fn screen_scene(id: SceneId, screen: &TextScreen, targets: &[Option<SceneId>]) -
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 

@@ -99,6 +99,7 @@ pub fn symbol_screens(codes: &SaveCodes) -> Vec<Vec<(Scene, ScreenStill)>> {
                 clips: Vec::new(),
                 motion: None,
                 cue: None,
+                sound: None,
             };
             let still = ScreenStill {
                 still: scene.still,
@@ -134,6 +135,7 @@ pub fn chain_scene(position: usize) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
+        sound: None,
     }
 }
 
