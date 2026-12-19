@@ -189,7 +189,7 @@ impl ImageWriter for GenisoimageWriter {
 }
 
 /// The files of the `VIDEO_TS` directory at `dir`, by name.
-fn video_ts_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(crate) fn video_ts_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     for entry in sorted_dir_entries(dir).at(dir)? {
         let path = entry.path();
@@ -206,7 +206,7 @@ fn video_ts_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(files)
 }
 
-fn file_digest(path: &Path) -> Result<Digest> {
+pub(crate) fn file_digest(path: &Path) -> Result<Digest> {
     let file = File::open(path).at(path)?;
     Ok(Digest::of_reader(file).at(path)?.0)
 }

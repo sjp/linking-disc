@@ -22,6 +22,28 @@ pub enum Error {
     #[error("{0}: no VIDEO_TS.IFO")]
     NoVideoManager(PathBuf),
 
+    /// The `VIDEO_TS` directory is not laid out as its IFOs say, or holds a file that
+    /// is not part of DVD-Video.
+    #[error("{path}: {reason}")]
+    VideoTs {
+        /// The directory.
+        path: PathBuf,
+        /// What is wrong.
+        reason: String,
+    },
+
+    /// A file is too large for a disc image to hold in one extent.
+    #[error(
+        "{path}: {size} bytes, more than a disc image file can hold ({max})",
+        max = crate::MAX_FILE_SIZE
+    )]
+    FileTooLarge {
+        /// The file.
+        path: PathBuf,
+        /// Its length in bytes.
+        size: u64,
+    },
+
     /// A tool could not be started.
     #[error("{tool} could not be started in {dir}: {source}")]
     Spawn {
