@@ -10,9 +10,18 @@ use std::process::Command;
 
 /// Runs git in the crate's directory and returns its trimmed standard output, or `None`
 /// if it fails.
+///
+/// The directory is read when the script runs, not when it is compiled: Cargo can reuse
+/// a compiled script for another checkout of the workspace that shares the target
+/// directory, and a path fixed at compile time would then be the other checkout's.
 fn git(args: &[&str]) -> Option<String> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Cargo sets it for the script; it only locates the checkout"
+    )]
+    let dir = std::env::var_os("CARGO_MANIFEST_DIR")?;
     let output = Command::new("git")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(dir)
         .args(args)
         .output()
         .ok()?;

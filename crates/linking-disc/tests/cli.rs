@@ -80,6 +80,40 @@ fn version_names_the_crate_version_and_the_commit() {
     assert!(is_commit || commit == "unknown", "{stdout}");
 }
 
+/// The short commit of the checkout the tests run in, or `None` outside a git checkout.
+fn checkout_commit() -> Option<String> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Cargo sets it for the tests; it only locates the checkout"
+    )]
+    let dir = std::env::var_os("CARGO_MANIFEST_DIR")?;
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()?;
+    let commit = String::from_utf8(output.stdout).ok()?;
+    output.status.success().then(|| commit.trim().to_owned())
+}
+
+/// The commit is the checkout's own, even when the target directory is shared with
+/// another checkout of the workspace whose compiled build script Cargo reuses.
+#[test]
+fn version_names_the_checkouts_commit() {
+    let Some(commit) = checkout_commit() else {
+        eprintln!("skipped: not in a git checkout");
+        return;
+    };
+    let dir = work_dir("version-commit");
+    let output = linking_disc(&dir, &["--version"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout.trim(),
+        format!("linking-disc {}+g{commit}", env!("CARGO_PKG_VERSION"))
+    );
+}
+
 #[test]
 fn unknown_input_is_rejected_with_its_hash() {
     let dir = work_dir_with_unknown_source("reject");
