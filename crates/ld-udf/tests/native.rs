@@ -2,17 +2,18 @@
 //! two writes from separate directories give the same bytes, that every file sits
 //! where the IFOs say, and reads the image back through both file systems: with a
 //! small UDF reader here, the ISO 9660 reader, and `isoinfo`, `udfinfo`, `7z` and
-//! `xorriso` where they are installed.
+//! `xorriso` where they are installed. Where genisoimage is installed, the image is
+//! compared with the one it writes: the same files, laid out alike.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::process::{Command, Stdio};
 
-use ld_cache::Cache;
 use ld_cache::tools::find_in_path;
+use ld_cache::{Cache, ExternalTool, ToolPin};
 use ld_source::{EntryKind, SourceIso};
 use ld_testkit::{ScratchDir, VideoTsBuilder};
-use ld_udf::{Error, ImageWriter, MAX_EPOCH, MAX_FILE_SIZE, NativeWriter};
+use ld_udf::{Error, GenisoimageWriter, ImageWriter, MAX_EPOCH, MAX_FILE_SIZE, NativeWriter};
 
 /// The epoch the tests write with: 2001-09-09 01:46:40 UTC.
 const EPOCH: u64 = 1_000_000_000;
@@ -559,4 +560,77 @@ fn many_title_sets_take_directories_of_several_sectors() {
         assert_eq!(udf.remove(name), Some(Vec::new()));
     }
     assert!(udf == inputs, "the UDF files differ");
+}
+
+/// The files of the image at `path` through ISO 9660, by path, each with the sector it
+/// starts at relative to `VIDEO_TS.IFO`.
+fn iso_files(path: &std::path::Path) -> BTreeMap<String, (usize, Vec<u8>)> {
+    let mut iso = SourceIso::open(path).unwrap();
+    let files: Vec<_> = iso.files().map(|e| (e.path.clone(), e.extent)).collect();
+    let ifo = files
+        .iter()
+        .find(|(name, _)| name == "VIDEO_TS/VIDEO_TS.IFO")
+        .unwrap()
+        .1
+        .lba as usize;
+    files
+        .into_iter()
+        .map(|(name, extent)| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut iso.open_extent(extent).unwrap(), &mut bytes).unwrap();
+            (name, (extent.lba as usize - ifo, bytes))
+        })
+        .collect()
+}
+
+#[test]
+fn both_writers_give_the_same_files_laid_out_alike() {
+    let genisoimage =
+        match ExternalTool::find(ToolPin::pinned("genisoimage").unwrap(), &search_path()) {
+            Ok(tool) => tool,
+            Err(ld_cache::Error::ToolNotFound { .. }) => {
+                eprintln!("skipped: genisoimage is not installed");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+    let dir = scratch("both-writers");
+    let video_ts = dir.join("VIDEO_TS");
+    fs::create_dir(&video_ts).unwrap();
+    builder().write(&video_ts).unwrap();
+    let cache = Cache::new(dir.join("cache"));
+    let writers: [Box<dyn ImageWriter>; 2] = [
+        Box::new(NativeWriter::new(cache.clone(), EPOCH).unwrap()),
+        Box::new(GenisoimageWriter::new(cache, genisoimage, EPOCH).unwrap()),
+    ];
+    let images: Vec<Vec<u8>> = writers
+        .iter()
+        .map(|writer| fs::read(writer.write_image(&video_ts).unwrap().path).unwrap())
+        .collect();
+    assert!(images[0] != images[1], "the writers write different bytes");
+
+    // Through UDF, the same directories and files.
+    assert!(
+        udf_files(&images[0]) == udf_files(&images[1]),
+        "the UDF files differ"
+    );
+
+    // Through ISO 9660, the same files, each starting at the same sector relative to
+    // VIDEO_TS.IFO.
+    let [native, genisoimage] = ["native", "genisoimage"].map(|name| {
+        let path = dir.join(format!("{name}.iso"));
+        fs::write(&path, &images[usize::from(name == "genisoimage")]).unwrap();
+        iso_files(&path)
+    });
+    let layout = |files: &BTreeMap<String, (usize, Vec<u8>)>| -> Vec<(String, usize)> {
+        files
+            .iter()
+            .map(|(name, (at, _))| (name.clone(), *at))
+            .collect()
+    };
+    assert_eq!(layout(&native), layout(&genisoimage));
+    assert_eq!(native.len(), builder().file_names().len());
+    for (name, (_, bytes)) in &native {
+        assert!(*bytes == genisoimage[name].1, "{name} differs");
+    }
 }
