@@ -563,7 +563,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     );
 
     let mut media = DiscMedia::new(disc, stills);
-    media.clips = make_clips(
+    (media.clips, media.sounds) = make_clips(
         &cache,
         tools_all,
         &extracted.entry,
@@ -829,24 +829,26 @@ where
 
 /// The picture of a still: its image, with the parts of its layers, then its lines,
 /// drawn over it.
-/// The menus of `program` that play clips, as the compile stage's progress gives them:
-/// nothing on a disc without clips.
+/// The menus of `program` that play clips or hold sounds, as the compile stage's
+/// progress gives them: nothing on a disc without either.
 fn clip_menus(program: &ld_compile::CompiledDisc) -> String {
     let chains = program.menus().filter(|(_, m)| m.plays_clips()).count();
     let motion = program
         .menus()
         .filter(|(_, m)| m.still.is_some() && !m.clips.is_empty())
         .count();
-    if chains + motion == 0 {
-        String::new()
-    } else {
-        format!(" ({chains} chains of clips, {motion} in motion)")
+    let held = program.menus().filter(|(_, m)| m.sound.is_some()).count();
+    match (chains + motion, held) {
+        (0, 0) => String::new(),
+        (_, 0) => format!(" ({chains} chains of clips, {motion} in motion)"),
+        _ => format!(" ({chains} chains of clips, {motion} in motion, {held} holding sounds)"),
     }
 }
 
-/// Encodes the clips `program` plays, each with its movie's sound if it has one, in a
-/// pool of `jobs` threads gathered in order, and records the `clips` stage: nothing on
-/// a disc without clips, so that its stages stay as they were.
+/// Encodes the clips `program` plays, each with its movie's sound if it has one, and
+/// the sounds its menus hold under their stills, in a pool of `jobs` threads gathered
+/// in order, and records the `clips` stage: nothing on a disc without either, so that
+/// its stages stay as they were.
 #[allow(
     clippy::too_many_arguments,
     reason = "each is one input of the clips or one record of the build"
@@ -861,13 +863,17 @@ fn make_clips(
     jobs: NonZeroUsize,
     stages: &mut Vec<StageHashes>,
     progress: &mut Progress,
-) -> Result<BTreeMap<MediaRef, ClipMedia>> {
+) -> Result<(BTreeMap<MediaRef, ClipMedia>, BTreeMap<MediaRef, PathBuf>)> {
     let played: BTreeSet<MediaRef> = program
         .menus()
         .flat_map(|(_, m)| m.clips.iter().map(|c| c.media))
         .collect();
-    if played.is_empty() {
-        return Ok(BTreeMap::new());
+    let held: BTreeSet<MediaRef> = program
+        .menus()
+        .filter_map(|(_, m)| m.sound.map(|s| s.media))
+        .collect();
+    if played.is_empty() && held.is_empty() {
+        return Ok((BTreeMap::new(), BTreeMap::new()));
     }
     let ffmpeg = tools.get("ffmpeg")?;
     let ffprobe = tools.get("ffprobe")?;
@@ -1087,15 +1093,65 @@ fn make_clips(
             },
         );
     }
+    // The sounds held under stills: each a part of a sound resource played over and
+    // over.
+    let mut list = Vec::new();
+    for sound in &held {
+        let source = game
+            .ages
+            .iter()
+            .find_map(|l| l.sounds.get(&sound.hash))
+            .with_context(|| format!("no lowering makes sound {}", sound.hash))?;
+        list.push((*sound, source));
+    }
+    let made = map_in_order(
+        jobs,
+        &list,
+        || (),
+        |(), (sound, source)| {
+            let mut archive = extract::open_archive(extracted, &source.stack)?;
+            let bytes = archive
+                .read(Tag(*b"MSND"), source.id)
+                .with_context(|| format!("cannot read {} MSND {}", source.stack, source.id))?;
+            encode_sound(
+                cache,
+                &ffmpeg,
+                Sound::WaveLooped {
+                    bytes: &bytes,
+                    from_millis: source.from_millis,
+                    millis: source.millis,
+                    fade_in_millis: source.fade_in_millis,
+                    fade_millis: source.fade_millis,
+                },
+            )
+            .with_context(|| format!("cannot encode sound {}", sound.hash))
+        },
+    )
+    .context("cannot make the sounds held under stills")?;
+    let mut sounds = BTreeMap::new();
+    for ((sound, _), encoded) in list.iter().zip(made) {
+        keys.push(encoded.key.to_string());
+        hashes.push(file_digest(&encoded.path)?.to_string());
+        bytes += encoded.bytes;
+        sounds.insert(*sound, encoded.path);
+    }
     // One key and one output hash for all the clips, as for the stills: in clip order,
-    // each clip's sound after it.
+    // each clip's sound after it, then the sounds held under stills in their order.
     stages.push(StageHashes::new(
         "clips",
         Some(Digest::of_bytes(keys.join("\n").as_bytes())),
         Some(Digest::of_bytes(hashes.join("\n").as_bytes())),
     ));
-    progress.done("clips", format!("{} clips, {bytes} bytes", clips.len()));
-    Ok(clips)
+    let held = if sounds.is_empty() {
+        String::new()
+    } else {
+        format!(", {} sounds held under stills", sounds.len())
+    };
+    progress.done(
+        "clips",
+        format!("{} clips{held}, {bytes} bytes", clips.len()),
+    );
+    Ok((clips, sounds))
 }
 
 fn render_still<R: Read + Seek>(

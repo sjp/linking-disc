@@ -639,9 +639,14 @@ the linking sounds that links play, the sounds of clicks and the music cues (the
 `clips` stage, above). A cue plays the first 10 s of a longer piece of music
 (`ClipSource::cut`), cut from the decoded samples and faded out over its last 2 s
 (`Sound::WaveCut`, ffmpeg's `afade`) before it is resampled; the cut and the fade are
-in the encoder arguments, so in the cache key. The cards' other background sounds are
-not on the disc. A sound plays only while its clip's pictures do: the muxer leaves out the
-frames that would start after the last picture. `linking-disc debug encode-sounds
+in the encoder arguments, so in the cache key. The same stage encodes the sounds held
+under the looks' stills ([lowering.md › Background
+sound](lowering.md#background-sound)), after the clips and in the same `clips` stage
+record, so that a disc without them keeps its hashes: each 10 s of a sound resource
+played over and over from a point along it (`SoundSource`, `Sound::WaveLooped`, ffmpeg's
+`aloop` before the cut), faded in and out. A clip's sound plays only while its pictures
+do: the muxer leaves out the frames that would start after the last picture; a held
+sound plays whole, in VOBUs of sound only. `linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the
 shortest sound of three archives and six movie soundtracks of every codec, and writes
