@@ -449,10 +449,10 @@ Results so far:
 | libdvdnav 6.1 (tests, and the trial disc by hand) | Passes: every NAV pack read with its buttons, VOBU times following each other for the sound's length (20.0 s on the trial disc), a button pressed during the sound taken, the cell's still and post command after it |
 | ffmpeg / ffprobe | Passes: one picture and every audio frame decoded, the sound's whole length |
 | mpv 0.40 | Passes as far as it goes: the VOB alone plays the first picture and then all 20.0 s of the sound; `dvdnav://` plays the menu cell's NAV packs with no gap in the sound (mpv has no menus, so buttons are not tried) |
-| VLC | Not tried (not installed here) |
-| A hardware player | Not tried: the trial disc is to be burnt and played |
+| VLC (the trial disc, played by hand) | Passes: the sound plays through with no gaps, the still stays, and the buttons can be moved and pressed during the sound and after it |
+| A hardware player | Not tried: none is at hand; the risk that one stops or skips at VOBUs without video is accepted |
 
-Until a hardware player has played it, no menu uses it.
+On these results the build holds every still look's background sound this way (below).
 
 ## Carrying them to the disc
 
@@ -506,9 +506,9 @@ disc grew by 94 MB, from 1.31 to 1.40 GB; it has 10,952 menus in 18 titlesets.
 
 | Option | How | Bytes (PAL) |
 |---|---|---:|
-| A0. None | Menus stay silent (today) | 0 |
+| A0. None | Menus stay silent (stills-only builds) | 0 |
 | A1. A loop in every menu | Each of the 6,202 game menus plays its background sound, cut to 5 or 10 s and looped, over its still repeated | 1.85 GB (5 s, q8), 4.07 GB (10 s, q8), 10.1 GB (10 s, q2) |
-| A2. Sound without video | As A1, with one I-frame and then VOBUs of sound only; to be tried on players | 0.78 GB (10 s), 1.56 GB (20 s) |
+| A2. Sound without video | As A1, with one I-frame and then VOBUs of sound only (built) | 0.78 GB (10 s), 1.56 GB (20 s); built: 0.91 GB (10 s) |
 | A3. Music cues | Only the menus of the 61 cards that start music (about 284 menus) play 10 s of it, as A1 | 0.19 GB |
 
 A1 changes no counts of menus or chains, but its VOBs grow: at 10 s and q8 a
@@ -524,10 +524,30 @@ variable holds the music playing. Each cue is the music's first 10 s, faded out 
 its last 2 s, held over the look at the movies' quantiser (4), or with the movies
 that loop on the look, with the look's buttons live; the look's menu follows when it
 ends. All 60 cards that start music by their sound field have their cues (92 looks,
-33 pieces of music). The music that 9 hotspots start (opcode 30) and every other
-background sound are not played; the maze cockpit's, which the engine changes after
-the first move forward, is not music, so it waits with them: A2, for every menu, waits
-on the trial on hardware (above).
+33 pieces of music). The music that 9 hotspots start (opcode 30) is not played.
+
+It also does A2, after the trial (above): every still look holds the background sound
+playing while it is shown, 10 s of it in VOBUs of sound only under the look's still,
+played once each time the look's menu is shown, with its buttons live, and then the still
+stays, silent ([lowering.md › Background sound](lowering.md#background-sound)). The
+choices:
+
+- **10 s, once, then silence.** 10 s is the length the estimate took, and the disc's
+  room allows it. Played once rather than looped, as a loop would show the menu again
+  and select its first button again each time; a short sound is played over and over
+  to fill the 10 s, as the game loops it; the last 2 s fade out.
+- **The sound playing**, not only the card's own: a card that leaves the sound holds
+  the one started fewest moves before on the ways in, and a card that stops it holds
+  none (on Myst Island most of the close-ups of the machines whose cards stop it).
+- **Music** starts with its cue as before; a look under music holds the 10 s after the
+  cue, so arriving plays the music's first 20 s and each later look of the same music
+  its second 10 s. Starting it again from its start on every card would be heard as the
+  music beginning again and again.
+- **Not held**: under a look in motion (its motion plays its movies' own sound), and on
+  a disc of stills (`--stills-only`, and the dvdauthor backend), which stays silent. The
+  maze runner's cockpit stops the sound; the sound the engine plays in it after the
+  first move forward is not known (the engine's code is not at hand), so it is not
+  played.
 
 ## Size budget
 
@@ -562,28 +582,31 @@ headroom.
 
 `build` measures the disc and fails if it does not fit a DVD-5
 ([authoring.md › The size check and report](authoring.md#the-size-check-and-report)).
-The native build of the whole game, with every movie, the clicks' sounds and the music
-cues (I1 + E1 + A3), in MB (sound is every pack of sound, each still menu's frame of
-silence included; the disc's own is its title, pause and save-code screens, the titles'
-VOBs, and the IFOs, BUPs and file system as "other"):
+The native build of the whole game, with every movie, the clicks' sounds, the music
+cues and the background sound held under every still look (I1 + E1 + A3 + A2), in MB
+(sound is every pack of sound, each still menu's frame of silence included; the disc's
+own is its title, pause and save-code screens, the titles' VOBs, and the IFOs, BUPs and
+file system as "other"):
 
 | Age | PAL stills | PAL clips | PAL sound | PAL total | NTSC stills | NTSC clips | NTSC sound | NTSC total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Myst Island | 235.8 | 612.9 | 58.5 | 907.2 | 212.0 | 586.7 | 58.5 | 857.2 |
-| Stoneship | 28.9 | 52.8 | 8.0 | 89.7 | 25.8 | 50.0 | 8.0 | 83.8 |
-| Mechanical | 23.9 | 73.8 | 7.4 | 105.1 | 21.4 | 70.1 | 7.4 | 98.9 |
-| Selenitic | 50.2 | 188.4 | 25.2 | 263.8 | 44.9 | 179.3 | 25.2 | 249.4 |
-| Channelwood | 50.4 | 90.1 | 7.9 | 148.4 | 45.0 | 84.2 | 7.9 | 137.1 |
-| D'ni | 2.1 | 95.7 | 6.7 | 104.5 | 1.8 | 90.3 | 6.7 | 98.9 |
-| The disc's own (other 14.5) | 9.8 | 0 | 0.6 | 25.0 | 9.0 | 0 | 0.6 | 24.1 |
-| **Image** | 401.1 | 1,113.8 | 114.4 | **1,643.7** | 359.8 | 1,060.6 | 114.4 | **1,549.3** |
+| Myst Island | 335.4 | 611.9 | 471.8 | 1,419.0 | 306.6 | 585.7 | 516.6 | 1,408.9 |
+| Stoneship | 44.3 | 53.2 | 72.0 | 169.4 | 40.4 | 50.4 | 78.9 | 169.7 |
+| Mechanical | 38.1 | 74.8 | 66.4 | 179.3 | 34.8 | 71.0 | 72.8 | 178.6 |
+| Selenitic | 71.2 | 188.4 | 112.3 | 371.8 | 64.8 | 179.3 | 121.7 | 365.8 |
+| Channelwood | 73.1 | 90.1 | 102.1 | 265.3 | 66.6 | 84.2 | 112.3 | 263.1 |
+| D'ni | 3.2 | 109.9 | 12.9 | 126.0 | 2.9 | 103.6 | 13.4 | 119.9 |
+| The disc's own (other 15.2) | 9.9 | 0 | 0.6 | 25.7 | 9.0 | 0 | 0.6 | 24.8 |
+| **Image** | 575.1 | 1,128.3 | 838.0 | **2,556.6** | 525.2 | 1,074.2 | 916.3 | **2,530.8** |
 
-The image takes 35.0 % of a DVD-5 in PAL and 33.0 % in NTSC, within the estimate for
-I1 + E1 + A3 (1.21–2.17 and 1.13–2.05 GB). Clips are two thirds of it and Myst Island
-over half. The largest titleset menu VOB is 157.6 MB (PAL; 151.6 NTSC) of the 1 GiB
-allowed. Sound in every menu (A2, 10 s) would add about 0.78 GB, which the report counts
-as sound under each menu's age wherever its VOBUs are, and still fit a DVD-5 (about
-2.4 GB in PAL). 10 s of sound alone takes 210 KiB with its NAV packs (the muxer's
-test of a held still), so a still menu held over it, with its picture, comes near or
-past the 256 KiB the compiler allows a still menu when it fills titlesets
-([dvd-limits.md › Limits](dvd-limits.md#limits)): that bound would have to grow with it.
+The image takes 54.4 % of a DVD-5 in PAL and 53.8 % in NTSC. Before the background
+sound it was 1,643.7 and 1,549.3 MB (35.0 and 33.0 %); the sound adds 0.91 and 0.98 GB,
+more than the 0.78 GB estimated: of the 15,182 menus, 4,247 hold a sound (the others
+are cues, chains of clips, looks in motion and silent looks), and each holds 10 s in
+VOBUs of 0.5 s, each with its NAV pack, which the report counts with the still
+(stills grow by 174 and 165 MB), and its packs of sound (sound grows by 724 and
+802 MB). Clips
+grow by 15 MB as the menus fill 23 titlesets in place of 22, so that more clips are in
+two titlesets. The largest titleset menu VOB is 190.4 MB (PAL; 189.6 NTSC) of the
+1 GiB allowed: the compiler counts each held sound's bytes when it fills titlesets
+([dvd-limits.md › Limits](dvd-limits.md#limits)).
