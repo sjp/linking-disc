@@ -18,7 +18,7 @@ so it can later be replaced.
 | Audio encode | ffmpeg `ac3` (or LPCM written in Rust) | partial | LPCM is trivial in Rust but large; AC-3 needs ffmpeg. |
 | Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
 | DVD authoring (IFO/VOB/nav commands) | Phase 2: **dvdauthor**; Phase 3: native Rust writer, with dvdauthor kept for comparison | ❌ → ✅ | See below. |
-| UDF/ISO image | Phase 1: `genisoimage -dvd-video -udf` (cdrkit); Phase 2: native Rust writer | ❌ → ✅ | See below. |
+| UDF/ISO image | **Write our own** UDF 1.02 + ISO 9660 writer (`ld-udf`), with `genisoimage -dvd-video -udf` (cdrkit) kept for comparison | ✅ | See below. |
 | Parallelism | `rayon`, across stills: a pool of `--jobs` threads, each still encoded by its own ffmpeg process with one thread | ✅ | Each still is made on its own and ffmpeg's single thread fixes its bytes; the results are gathered in still order, so the thread count changes no output. |
 | Testing | Own DVD VM (`ld-vm`); libdvdnav replaying `ld-vm`'s key sequences (backend parity test), and via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
 | Reference implementation | ScummVM `engines/mohawk` (behavioural reference only) | — | GPL-3.0 and this project is MIT: consult for understanding, never copy or port code (see design.md › Licensing). |
@@ -52,9 +52,15 @@ contiguously in a specific order. **xorriso does not write UDF**, so it is not s
 `genisoimage` (cdrkit, packaged in Debian) supports `-dvd-video -udf`; it ignores
 `SOURCE_DATE_EPOCH` and leaves a few bytes dependent on when it ran, which `ld-udf`
 rewrites afterwards (see [decision 0002](decisions/0002-genisoimage-determinism.md)).
-(cdrtools' `mkisofs` is not packaged in Debian.) A minimal UDF 1.02 + ISO 9660
-writer in Rust (single directory, few files, fixed timestamps) is a small, contained
-task and is the long-term recommendation.
+(cdrtools' `mkisofs` is not packaged in Debian.)
+
+`build` writes the image with `ld-udf`'s own UDF 1.02 + ISO 9660 writer: two
+directories, a few files, every date the epoch, every byte fixed by the files. It lays
+`VIDEO_TS` out as genisoimage does, each file where the IFOs say, so the two images
+hold the same files at the same sectors relative to `VIDEO_TS.IFO`; the native one
+starts `VIDEO_TS` two sectors earlier (one sector per path table, not two) and has no
+150-sector pad before the closing anchor. `build --image-writer genisoimage` writes it
+with genisoimage instead, to compare the two; genisoimage is needed only then.
 
 ## Phasing
 
@@ -67,7 +73,8 @@ task and is the long-term recommendation.
    ([decision 0003](decisions/0003-reachable-variants.md)).
 4. **Media:** movies, linking sequences, ambient audio.
 5. **Native backends:** replace genisoimage, and whatever authoring is still done by
-   dvdauthor, with Rust implementations.
+   dvdauthor, with Rust implementations. Done: `build` runs no tool but ffmpeg (and
+   ffprobe for movies); dvdauthor, spumux and genisoimage are kept for comparison.
 6. **Hardening:** double-build determinism checks, testing on real hardware players.
 
 ## Development environment
@@ -87,8 +94,8 @@ expected output hashes.
 
 ### External tool versions
 
-`tool-versions.tsv` lists the external tools the pipeline runs (`ffmpeg`, `ffprobe`,
-`dvdauthor`, `spumux`, `genisoimage`): for each, the Debian package and its exact
+`tool-versions.tsv` lists the external tools the pipeline can run (`ffmpeg`, `ffprobe`,
+and, for the comparison backends only, `dvdauthor`, `spumux` and `genisoimage`): for each, the Debian package and its exact
 version, how to make the binary print its version, and the first line it prints. Before
 a stage uses a tool, the pipeline runs that version query and compares the line with the
 list. A mismatch is an error unless `--allow-tool-mismatch` is given; the stage then goes

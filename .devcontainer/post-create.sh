@@ -54,7 +54,7 @@ SOURCES
 
 # ffmpeg      movie decode, MPEG-2 video and AC-3 audio encode
 # dvdauthor   the dvdauthor authoring backend, kept to compare with the native one
-# genisoimage phase-1 UDF + ISO 9660 image writer (-dvd-video -udf)
+# genisoimage the genisoimage image writer (-dvd-video -udf), kept to compare with the native one
 # udftools, xorriso, 7zip, lsdvd, mediainfo   inspecting input and output images
 # libdvdnav-dev, libdvdread-dev   the test that plays both authoring backends' discs
 pipeline_packages=(

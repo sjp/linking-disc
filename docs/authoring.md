@@ -441,7 +441,11 @@ with the time it took:
    the error names the first in still order;
 6. **author** (cached): `VIDEO_TS`, natively (stage `author`), or with
    `--backend dvdauthor` by dvdauthor (stage `dvdauthor`), as above;
-7. **image** (cached): the disc image, written by `ld-udf`;
+7. **image** (cached): the disc image, written by `ld-udf`'s own UDF 1.02 + ISO 9660
+   writer (stage `udf-image`), or with `--image-writer genisoimage` by genisoimage,
+   its output made reproducible (stage `genisoimage`,
+   [decision 0002](decisions/0002-genisoimage-determinism.md)), to compare the two.
+   Either way the `VIDEO_TS` files are laid out alike and read back the same;
 8. **size**: the check that the disc fits its medium, a DVD-5, and the report of its
    bytes by age and by part ([below](#the-size-check-and-report)).
 
@@ -449,8 +453,11 @@ The PAL standard is the default. `--stack` builds one age alone, lowered with it
 from its start card, for debugging: `myst`, `stone`, `mechan`, `selen`, `channel` or
 `dunny`; its links to other ages are left out.
 The work cache is always `work/`; its path is made absolute, since the tools run
-inside cache entries. genisoimage, and dvdauthor when it is used, get the fixed
-`SOURCE_DATE_EPOCH` ([design.md › Determinism](design.md#determinism)).
+inside cache entries. Every date in the image is the fixed `SOURCE_DATE_EPOCH`, which
+dvdauthor and genisoimage also get when they are used
+([design.md › Determinism](design.md#determinism)). A default build runs no tool but
+ffmpeg and ffprobe; dvdauthor, spumux and genisoimage are looked up, and checked
+against their pinned versions, only when chosen.
 
 The image is copied to `<out>/linking-disc-<standard>.iso` (for one age,
 `<out>/linking-disc-<stack>-<standard>.iso`, and so on for the files below), and
@@ -470,7 +477,7 @@ The image is copied to `<out>/linking-disc-<standard>.iso` (for one age,
   `extract` produced: the IR as JSON (`lower`), the program as JSON (`compile`), the
   SHA-256 of the stills' file hashes, one per line, in still order (`stills`), the
   SHA-256 of one `<path> <sha256>` line per file of `VIDEO_TS`, in path order
-  (`author` or `dvdauthor`), and the image (`genisoimage`);
+  (`author` or `dvdauthor`), and the image (`udf-image` or `genisoimage`);
 - `disc`: the number of scenes, menus and titlesets, the menus pruned, the states the
   check explored and whether it stopped at its bound, and for each age (`ages`) its
   scenes on the disc, those the check reached (from first play or a checkpoint's code),
@@ -665,7 +672,9 @@ order, and within a stage the cache key before the output: a changed encoder fla
 changes the `stills` cache key, and an encoder that gives different bytes for the same
 key changes the `stills` output. It prints `<standard>\t<stage>` on stdout for each
 standard that differs, keeps that build for comparison, and fails; a build that matches
-is removed.
+is removed. It builds as `build` does by default: authored natively, the image written
+by the native writer, so it needs no tool but ffmpeg and ffprobe, and the table holds
+the hashes of those stages (`author`, `udf-image`).
 
 Only known inputs can be verified. Where the table has no rows for the input, standard
 and architecture, `verify` prints the rows of its build in the table's format and fails;

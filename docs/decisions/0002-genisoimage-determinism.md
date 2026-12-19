@@ -1,15 +1,20 @@
 # 0002: Reproducible disc images with genisoimage
 
-- **Status:** accepted
+- **Status:** accepted; since 2026-12-19 genisoimage is the comparison writer only
 - **Date:** 2026-12-08
 - **Affects:** `ld-udf`
+
+`build` writes its images with `ld-udf`'s native writer (`NativeWriter`), which fixes
+every byte itself. genisoimage is kept to compare the two
+(`build --image-writer genisoimage`), and this decision is what makes its images
+reproducible enough to compare.
 
 ## Context
 
 A DVD-Video disc image is UDF 1.02 with an ISO 9660 bridge, with the `VIDEO_TS` files
-contiguous and in a fixed order. Until the native writer exists, `ld-udf` writes it
+contiguous and in a fixed order. Before the native writer existed, `ld-udf` wrote it
 with the pinned `genisoimage` (cdrkit 1.1.11, Debian `9:1.1.11-4`) and
-`-dvd-video -udf`. Builds must be reproducible ([design.md ›
+`-dvd-video -udf`, as `GenisoimageWriter` still does for comparison. Builds must be reproducible ([design.md ›
 Determinism](../design.md#determinism)), so the question was which bytes of its output
 depend on anything but the input files, and whether they can be fixed.
 
@@ -96,5 +101,11 @@ date an ISO 9660 directory record holds).
   varying ones. A new genisoimage version must be checked again: the stage version
   covers changes to the rewrite, the tool version is part of the cache key, and the
   double-write test catches new differences.
-- No blocker remains for Phase 5; the native writer only has to match what the
-  rewritten image already is.
+- The native writer matches what the rewritten image already is: the same files at
+  the same sectors relative to `VIDEO_TS.IFO`, and on the whole game the same bytes
+  from `VIDEO_TS.IFO` to the end of the last title set. It starts `VIDEO_TS` two
+  sectors earlier (one sector per path table rather than two) and leaves out
+  genisoimage's 150-sector pad before the closing anchor. `ld-udf/tests/native.rs` and
+  `linking-disc/tests/build.rs` write the synthetic discs with both writers and check
+  that every file reads back the same and the layout agrees. The rewrite accepts the
+  native image and changes nothing in it.
