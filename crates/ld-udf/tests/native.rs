@@ -456,6 +456,39 @@ fn video_ts_must_hold_dvd_video_files_where_the_ifos_say() {
 }
 
 #[test]
+fn a_manager_menu_vob_the_ifo_records_but_no_file_holds_is_padding() {
+    // As dvdauthor leaves the video manager of a disc without first-play menus.
+    let dir = scratch("absent-menu");
+    let video_ts = dir.join("VIDEO_TS");
+    fs::create_dir(&video_ts).unwrap();
+    let builder = VideoTsBuilder::new().vmg_menu(18).title_set(2, 3, 4);
+    builder.write(&video_ts).unwrap();
+    fs::remove_file(video_ts.join("VIDEO_TS.VOB")).unwrap();
+    let writer = NativeWriter::new(Cache::new(dir.join("cache")), EPOCH).unwrap();
+    let image = writer.write_image(&video_ts).unwrap();
+    let path = image.path;
+    let image = fs::read(&path).unwrap();
+    let files = iso_files(&path);
+    let names: Vec<_> = files.keys().map(|n| &n["VIDEO_TS/".len()..]).collect();
+    assert!(!names.contains(&"VIDEO_TS.VOB"), "{names:?}");
+    let vmg = &files["VIDEO_TS/VIDEO_TS.IFO"].1;
+    let ifo = SourceIso::open(&path)
+        .unwrap()
+        .find_file("VIDEO_TS/VIDEO_TS.IFO")
+        .unwrap()
+        .extent
+        .lba as usize;
+    let menu = be32(vmg, 192);
+    assert_eq!(files["VIDEO_TS/VIDEO_TS.BUP"].0, menu + 18);
+    assert!(
+        image[(ifo + menu) * SECTOR..(ifo + menu + 18) * SECTOR]
+            .iter()
+            .all(|b| *b == 0),
+        "the menu VOB's space is not zero"
+    );
+}
+
+#[test]
 fn a_manager_menu_and_title_vobs_in_several_parts_are_laid_out_in_order() {
     let dir = scratch("parts");
     let video_ts = dir.join("VIDEO_TS");

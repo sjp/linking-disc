@@ -14,8 +14,9 @@
 //! - in the video manager's title search pointer table (whose sector is at byte 196),
 //!   the start of the title set of each title.
 //!
-//! Space the IFOs reserve but no file fills (dvdauthor leaves some after
-//! `VIDEO_TS.IFO` when there is no `VIDEO_TS.VOB`) is padding.
+//! Space the IFOs reserve but no file fills is padding: dvdauthor leaves some after
+//! `VIDEO_TS.IFO` when the video manager has no menus, recording a `VIDEO_TS.VOB` there
+//! that it does not write.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -194,11 +195,13 @@ impl Planner<'_> {
             .ok_or_else(|| self.error(format!("{} ends past the last sector", ifo_name(set))))?;
         self.place(set, Kind::Ifo, start, true)?;
         if header.menu != 0 {
+            // dvdauthor records a menu VOB in a video manager without menus, but writes
+            // none: the space is padding.
             self.place(
                 set,
                 Kind::MenuVob,
                 at(header.menu).expect("before end"),
-                true,
+                set > 0,
             )?;
         } else if self.files.contains_key(&(set, Kind::MenuVob)) {
             return Err(self.error(format!(
