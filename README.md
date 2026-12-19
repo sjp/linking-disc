@@ -34,7 +34,14 @@ myst-me.iso ──► extract ──► decode game data ──► game model �
 
 ## Status
 
-Planning. See:
+The whole game builds, in PAL and NTSC, into a disc of about 2.5 GB that fits a
+single-layer DVD. The pipeline's own DVD player plays it through to every ending, but
+it has not yet been tried on a hardware DVD player.
+
+To build a disc from your own copy of the game, play it and burn it, see the
+**[user guide](docs/user-guide.md)**.
+
+For how it works:
 
 - [docs/design.md](docs/design.md) — goals, constraints, architecture, open problems
 - [docs/tooling.md](docs/tooling.md) — tool and library recommendations (Rust-first)
