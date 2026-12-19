@@ -4,7 +4,7 @@
 //! written, as an image writer laying out `VIDEO_TS` reads them: in the video manager
 //! IFO the last sector of the manager and of its IFO, the number of title sets, the
 //! start of the menu VOB and the title search pointer table (sector 1), which gives the
-//! start of each title set; in each title set IFO the last sector of the title set and
+//! title set of each title and where it starts; in each title set IFO the last sector of the title set and
 //! of its IFO and the start of its menu and title VOBs. All sectors are relative to the
 //! start of the IFO that holds them, and every title set starts where the one before it
 //! ends. The rest of each IFO is zero; VOBs are filled with a pattern that differs per
@@ -117,7 +117,10 @@ impl VideoTsBuilder {
         vmg[SECTOR..SECTOR + 2].copy_from_slice(&sets.to_be_bytes());
         let mut start = vmg_len;
         for (i, set) in self.title_sets.iter().enumerate() {
-            put32(&mut vmg, SECTOR + 8 + i * 12 + 8, start);
+            let entry = SECTOR + 8 + i * 12;
+            vmg[entry + 6] = u8::try_from(i + 1).expect("at most 99 title sets");
+            vmg[entry + 7] = 1;
+            put32(&mut vmg, entry + 8, start);
             start += 2 * set.ifo + set.menu + set.title;
         }
         fs::write(dir.join("VIDEO_TS.IFO"), &vmg)?;
