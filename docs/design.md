@@ -264,7 +264,9 @@ Determinism is a design requirement, not a hope. Rules:
 - **Deterministic encoders:** ffmpeg run with `-threads 1` (or verified-deterministic
   threading) and `-flags +bitexact -fflags +bitexact`; encoder settings fixed in code.
 - **Verification:** `linking-disc verify` rebuilds and compares hashes; CI (using
-  synthetic data) builds twice and diffs.
+  synthetic data) builds cold, warm and varied (another checkout path, directory, time
+  zone, locale, umask, `--jobs` and clock) and diffs
+  ([authoring.md › What the double build varies](authoring.md#what-the-double-build-varies)).
 
 ## Gameplay translation (open problems)
 

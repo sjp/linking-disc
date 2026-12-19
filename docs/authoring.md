@@ -707,7 +707,48 @@ walkthrough does, waiting for the clip at the second card and passing the loop. 
 cargo run -p ld-testkit --bin synthetic-disc -- source/synthetic.iso
 ```
 
-`scripts/double-build.sh` builds it twice for each standard, in separate work caches,
-compares the images, manifests and key-sequence files byte for byte, and then runs
+`scripts/double-build.sh` builds it three times for each standard, compares the
+images, manifests, key-sequence files and register maps byte for byte, and then runs
 `verify`. CI runs the script in the devcontainer, so the tools are the pinned ones; the
 job runs on x86-64.
+
+### What the double build varies
+
+The three builds differ in everything one machine can vary without root:
+
+| | Build 1 (cold) | Build 2 (warm) | Build 3 (varied) |
+|---|---|---|---|
+| Binary | built from the checkout | build 1's | built from a second checkout of the same tree at another path (a `git worktree`, with uncommitted changes copied over) |
+| Work cache | empty | build 1's, so every stage is a cache hit | empty |
+| Directory | under the scratch directory | the same | under `$TMPDIR` (`/tmp`), named with a space and a non-ASCII letter; in the devcontainer another file system than the checkout's, so directories are listed in another order |
+| `TZ`, `LC_ALL` | `UTC`, `C.UTF-8` | the same | `Pacific/Kiritimati` (UTC+14), another installed locale (`en_US.utf8` where there is one, else `POSIX`) |
+| umask | 022 | 022 | 077 |
+| `HOME`, `USER` | the caller's | the caller's | a fresh directory, unset |
+| `--jobs` | every CPU | every CPU | 1 |
+| Standards | PAL, then NTSC | PAL, then NTSC | NTSC, then PAL |
+| Clock | now | now | three years ahead, with `faketime` (installed in the devcontainer; skipped, and said so, where it is missing) |
+
+The external tools never see the caller's environment: they run with only `LC_ALL`,
+`TZ` and `SOURCE_DATE_EPOCH` set, so the varied environment and the moved clock reach
+`linking-disc` itself, not ffmpeg.
+
+The whole game was built once the same way, in one standard: a release binary built from
+a second checkout, `verify --standard pal --jobs 3` in an empty work cache in another
+directory (named with a space and a non-ASCII letter) with `TZ=Pacific/Kiritimati`,
+`LC_ALL=en_US.utf8`, umask 077, a fresh `HOME`, no `USER` and the clock three years
+ahead. It took 27 minutes; every stage matched its recorded aarch64 rows, and the
+image's SHA-256 was the recorded one. NTSC was not built this way.
+
+Not covered:
+
+- Another machine, CPU architecture, kernel or container. Across machines is CI's job:
+  the x86-64 rows are checked there, and the encoded stills differ between
+  architectures, so each architecture has its own rows.
+- Another user ID, host name or file system type for the work cache beyond the two
+  above; these need root or another machine.
+- A whole build interrupted part-way and then resumed. The cache only ever holds
+  complete entries (built under a temporary name and renamed), and `ld-cache`'s tests
+  check that an interrupted entry is not a hit, but no test interrupts a build.
+- Other versions of the external tools or the Rust toolchain: both are pinned, and the
+  pipeline refuses other tool versions unless told to allow them.
+- Nix. The devcontainer is the reference environment; a Nix build is out of scope.
