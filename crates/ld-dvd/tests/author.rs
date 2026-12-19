@@ -2,7 +2,9 @@
 //! reads the result back with `lsdvd` and from the IFO files, checks that two builds
 //! in separate work caches give the same bytes, and that the native IFO writer
 //! reproduces dvdauthor's IFOs from what it reads in them; and authors the same disc
-//! with the native backend. Skipped, with a message, where the tools are not installed.
+//! with the native backend, and writes that as a native disc image, which `lsdvd` reads
+//! as it reads the directory. Skipped, with a message, where the tools are not
+//! installed.
 
 mod common;
 
@@ -19,6 +21,7 @@ use ld_cache::fs::sorted_dir_entries;
 use ld_cache::tools::find_in_path;
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend, ifo};
 use ld_ir::VideoStandard;
+use ld_udf::{ImageWriter, NativeWriter};
 
 /// The epoch the tests author with.
 const EPOCH: u64 = 1_000_000_000;
@@ -336,4 +339,70 @@ fn a_menu_holds_its_sound_under_its_still_when_authored_natively() {
         navs.iter().filter(|n| *n == held).count(),
         navs.len() - (shown - 1)
     );
+}
+
+/// What `lsdvd` (libdvdread) reads from the disc at `path`, a `VIDEO_TS` directory's
+/// parent or an image, without the path and the volume's title, which only an image
+/// has; the title; and what libdvdread printed on standard error.
+fn lsdvd(program: &Path, path: &Path) -> (serde_json::Value, serde_json::Value, String) {
+    let output = Command::new(program)
+        .arg("-Oj")
+        .arg(path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "lsdvd {}: {}",
+        path.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut info: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let info = info.as_object_mut().unwrap();
+    info.remove("device");
+    let title = info.remove("title").unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (serde_json::Value::Object(info.clone()), title, stderr)
+}
+
+#[test]
+fn a_native_video_ts_written_as_a_native_image_reads_in_lsdvd_like_the_directory() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test looks lsdvd up like the CLI looks up tools; nothing reaches an output"
+    )]
+    let search_path = std::env::var_os("PATH").unwrap_or_default();
+    let Some(program) = find_in_path("lsdvd", &search_path) else {
+        eprintln!("skipped: lsdvd is not installed");
+        return;
+    };
+    for standard in VideoStandard::ALL {
+        let scratch = scratch(&format!("image-native-{standard}"));
+        let cache = Cache::new(scratch.path());
+        let stills = encode_stills(&cache, &ffmpeg, standard);
+        let media = DiscMedia::new(&three_scenes(), stills);
+        let video_ts = NativeBackend::new(cache.clone(), ffmpeg.clone())
+            .author(&three_scene_program(standard), &media)
+            .unwrap();
+        let image = NativeWriter::new(cache, EPOCH)
+            .unwrap()
+            .write_image(&video_ts.dir)
+            .unwrap();
+        let (from_dir, _, _) = lsdvd(&program, video_ts.dir.parent().unwrap());
+        let (from_image, title, stderr) = lsdvd(&program, &image.path);
+        assert_eq!(from_image, from_dir, "{standard}");
+        assert_eq!(title, "LINKING_DISC", "{standard}");
+        // Nothing but the notice that there is no decryption library.
+        for complaint in ["Couldn't", "failed", "rror"] {
+            assert!(!stderr.contains(complaint), "{standard}: {stderr}");
+        }
+        assert_eq!(
+            from_image["track"].as_array().unwrap().len(),
+            2,
+            "{standard}: one title per titleset"
+        );
+    }
 }
