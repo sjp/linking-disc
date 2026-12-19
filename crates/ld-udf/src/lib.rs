@@ -8,6 +8,7 @@
 
 mod error;
 mod fixup;
+mod udf;
 mod writer;
 
 pub use error::{Error, Result};
