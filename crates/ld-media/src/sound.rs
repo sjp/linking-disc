@@ -95,6 +95,22 @@ pub enum Sound<'a> {
         /// How long the fade at its end lasts.
         fade_millis: u32,
     },
+    /// A sound resource (a RIFF WAVE file) played over and over, as the game loops a
+    /// card's background sound, from `from_millis` into it for `millis`, faded in over
+    /// its first `fade_in_millis` and out over its last `fade_millis`.
+    WaveLooped {
+        /// The sound resource's bytes.
+        bytes: &'a [u8],
+        /// Where the part starts, counted along the loop: past the sound's end it
+        /// starts again from its start.
+        from_millis: u32,
+        /// How long the part plays.
+        millis: u32,
+        /// How long the fade at its start lasts.
+        fade_in_millis: u32,
+        /// How long the fade at its end lasts.
+        fade_millis: u32,
+    },
 }
 
 /// A sound encoded as an AC-3 elementary stream.
@@ -127,17 +143,59 @@ fn seconds(millis: u32) -> String {
     format!("{}.{:03}", millis / 1000, millis % 1000)
 }
 
-/// The ffmpeg filters that cut the part of a sound from `from` to `to` milliseconds
-/// (its end if `None`) and start it at time zero, then fade it out over the last
-/// `fade` milliseconds of the part if it has an end and a fade is asked.
-fn part_filters(from: u32, to: Option<u32>, fade: u32) -> String {
+/// The part of a sound to encode: from `from` to `to` milliseconds (its end if
+/// `None`), faded in over its first `fade_in` and out over its last `fade_out` if it has
+/// an end, of the sound played over and over if `looped`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Part {
+    from: u32,
+    to: Option<u32>,
+    fade_in: u32,
+    fade_out: u32,
+    looped: bool,
+}
+
+impl Part {
+    /// The part from `from` to `to`, faded out over its last `fade_out`.
+    fn cut(from: u32, to: Option<u32>, fade_out: u32) -> Part {
+        Part {
+            from,
+            to,
+            fade_in: 0,
+            fade_out,
+            looped: false,
+        }
+    }
+}
+
+/// The ffmpeg filters that loop a sound if asked, cut the part and start it at time
+/// zero, then fade it in and out as asked.
+fn part_filters(part: Part) -> String {
+    let Part {
+        from,
+        to,
+        fade_in,
+        fade_out,
+        looped,
+    } = part;
     let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
-    let mut filters = format!("atrim=start={}{end},asetpts=PTS-STARTPTS", seconds(from));
-    if let Some(to) = to
-        && fade > 0
+    // Looped without end: `size` is the most samples the filter holds, more than any
+    // sound resource has.
+    let mut filters = if looped {
+        "aloop=loop=-1:size=2147483647,".to_owned()
+    } else {
+        String::new()
+    };
+    filters += &format!("atrim=start={}{end},asetpts=PTS-STARTPTS", seconds(from));
+    let length = to.map(|to| to.saturating_sub(from));
+    if fade_in > 0 {
+        let fade = length.map_or(fade_in, |l| fade_in.min(l));
+        filters += &format!(",afade=t=in:st=0:d={}", seconds(fade));
+    }
+    if let Some(length) = length
+        && fade_out > 0
     {
-        let length = to.saturating_sub(from);
-        let fade = fade.min(length);
+        let fade = fade_out.min(length);
         filters += &format!(
             ",afade=t=out:st={}:d={}",
             seconds(length - fade),
@@ -147,32 +205,43 @@ fn part_filters(from: u32, to: Option<u32>, fade: u32) -> String {
     filters
 }
 
-/// The part of `sound` to cut, and the fade at its end, if any.
-fn cut_of(sound: Sound<'_>) -> Option<(u32, Option<u32>, u32)> {
+/// The part of `sound` to cut, if any.
+fn cut_of(sound: Sound<'_>) -> Option<Part> {
     match sound {
         Sound::MoviePart {
             from_millis,
             to_millis,
             ..
-        } => Some((from_millis, to_millis, 0)),
+        } => Some(Part::cut(from_millis, to_millis, 0)),
         Sound::WaveCut {
             millis,
             fade_millis,
             ..
-        } => Some((0, Some(millis), fade_millis)),
+        } => Some(Part::cut(0, Some(millis), fade_millis)),
+        Sound::WaveLooped {
+            from_millis,
+            millis,
+            fade_in_millis,
+            fade_millis,
+            ..
+        } => Some(Part {
+            from: from_millis,
+            to: Some(from_millis.saturating_add(millis)),
+            fade_in: fade_in_millis,
+            fade_out: fade_millis,
+            looped: true,
+        }),
         Sound::Wave(_) | Sound::Movie(_) => None,
     }
 }
 
-/// The ffmpeg arguments that encode the part of a sound from `from` to `to`
-/// milliseconds (its end if `None`), faded out over its last `fade`, or the whole
-/// sound: the part is cut from the decoded samples and starts at time zero, before it
-/// is resampled.
-fn part_args(part: Option<(u32, Option<u32>, u32)>) -> Vec<String> {
+/// The ffmpeg arguments that encode a part of a sound, or the whole sound: the part is
+/// cut from the decoded samples and starts at time zero, before it is resampled.
+fn part_args(part: Option<Part>) -> Vec<String> {
     let bitrate = SOUND_BITRATE.to_string();
     let mut resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
-    if let Some((from, to, fade)) = part {
-        resample = format!("{},{resample}", part_filters(from, to, fade));
+    if let Some(part) = part {
+        resample = format!("{},{resample}", part_filters(part));
     }
     [
         "-map",
@@ -217,7 +286,9 @@ pub fn encode_sound(
 ) -> Result<EncodedSound> {
     let args = part_args(cut_of(sound));
     let source = match sound {
-        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => Digest::of_bytes(bytes),
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. } => {
+            Digest::of_bytes(bytes)
+        }
         Sound::Movie(path) | Sound::MoviePart { path, .. } => {
             let io = |source| Error::Io {
                 path: path.to_owned(),
@@ -237,7 +308,7 @@ pub fn encode_sound(
     let dir = pending.files_dir();
     let output = dir.join(SOUND_FILE);
     let (input, written) = match sound {
-        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => {
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. } => {
             let path = dir.join(SOURCE_FILE);
             fs::write(&path, bytes).map_err(|source| Error::Io {
                 path: path.clone(),
@@ -281,15 +352,15 @@ pub fn encode_sound(
 /// resampled as [`sound_args`] does (the first cut to `part` first, if given), added
 /// together from their starts at full level, and encoded as one, for as long as the
 /// longest plays.
-fn mix_args(inputs: usize, part: Option<(u32, Option<u32>, u32)>) -> Vec<String> {
+fn mix_args(inputs: usize, part: Option<Part>) -> Vec<String> {
     let resample = format!("aresample=osr={SAMPLE_RATE}:ochl=mono:rematrix_maxval=1");
     let mut graph = String::new();
     for i in 0..inputs {
         let mut chain = resample.clone();
         if i == 0
-            && let Some((from, to, fade)) = part
+            && let Some(part) = part
         {
-            chain = format!("{},{chain}", part_filters(from, to, fade));
+            chain = format!("{},{chain}", part_filters(part));
         }
         graph += &format!("[{i}:a:0]{chain}[a{i}];");
     }
@@ -336,7 +407,9 @@ pub fn encode_mixed(
     let args = mix_args(inputs, part);
     let mut sources = Vec::new();
     match base {
-        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
+        Some(
+            Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. },
+        ) => {
             sources.push(Digest::of_bytes(bytes));
         }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => {
@@ -378,7 +451,9 @@ pub fn encode_mixed(
         Ok(path)
     };
     match base {
-        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
+        Some(
+            Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. },
+        ) => {
             paths.push(write("base.wav".to_owned(), bytes)?);
         }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => paths.push(path.to_owned()),
@@ -467,22 +542,39 @@ mod tests {
         );
         assert!(args.contains("-threads 1 -flags +bitexact -fflags +bitexact"));
         // A part is cut before it is resampled, and starts at time zero.
-        let part = part_args(Some((1500, Some(12_050), 0))).join(" ");
+        let part = part_args(Some(Part::cut(1500, Some(12_050), 0))).join(" ");
         assert!(
             part.contains(
                 "-af atrim=start=1.500:end=12.050,asetpts=PTS-STARTPTS,aresample=osr=48000"
             ),
             "{part}"
         );
-        let rest = part_args(Some((61_007, None, 0))).join(" ");
+        let rest = part_args(Some(Part::cut(61_007, None, 0))).join(" ");
         assert!(rest.contains("-af atrim=start=61.007,asetpts"), "{rest}");
         // A cue fades out over the end of its part.
-        let cue = part_args(Some((0, Some(10_000), 2000))).join(" ");
+        let cue = part_args(Some(Part::cut(0, Some(10_000), 2000))).join(" ");
         assert!(
             cue.contains(
                 "-af atrim=start=0.000:end=10.000,asetpts=PTS-STARTPTS,afade=t=out:st=8.000:d=2.000,aresample"
             ),
             "{cue}"
+        );
+        // A looped part is cut from the sound played over and over, faded in and out.
+        let looped = part_args(Some(Part {
+            from: 10_000,
+            to: Some(20_000),
+            fade_in: 500,
+            fade_out: 2000,
+            looped: true,
+        }))
+        .join(" ");
+        assert!(
+            looped.contains(
+                "-af aloop=loop=-1:size=2147483647,atrim=start=10.000:end=20.000,\
+                 asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.500,afade=t=out:st=8.000:d=2.000,\
+                 aresample"
+            ),
+            "{looped}"
         );
         // 1536 samples at 48 kHz are 32 ms; 32 ms of 128 kbit/s are 512 bytes.
         assert_eq!(

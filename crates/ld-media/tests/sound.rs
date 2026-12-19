@@ -331,3 +331,46 @@ fn a_cue_lasts_its_cut_and_fades_out() {
         encoded.key
     );
 }
+
+#[test]
+fn a_looped_part_plays_on_past_the_sound_and_fades_in_and_out() {
+    let Some(ffmpeg) = tool("ffmpeg") else {
+        return;
+    };
+    let dir = ScratchDir::new("ld-media-sound-looped");
+    let cache = Cache::new(dir.join("cache"));
+    let bytes = wave(SOURCE_RATE, &sine(SOURCE_RATE, 0.8, 0.25));
+    let looped = Sound::WaveLooped {
+        bytes: &bytes,
+        from_millis: 500,
+        millis: 3000,
+        fade_in_millis: 500,
+        fade_millis: 500,
+    };
+    let encoded = encode_sound(&cache, &ffmpeg, looped).unwrap();
+    check_part(&ffmpeg, &encoded, 3.0);
+    let decoded = decode(&ffmpeg, &encoded.path);
+    let rate = SAMPLE_RATE as usize;
+    // Quiet at its start and end, and full in between, long past the sound's 0.8 s.
+    let start = rms(&decoded[..rate / 20]);
+    let full = rms(&decoded[rate * 3 / 2..rate * 5 / 2]);
+    let end = rms(&decoded[rate * 29 / 10..rate * 3]);
+    assert!(full > 0.15, "{full}");
+    assert!(
+        start < full / 4.0,
+        "{start} at the start, {full} after the fade"
+    );
+    assert!(end < full / 4.0, "{end} at the end, {full} before the fade");
+    // Another part of the same sound is another encode.
+    let later = Sound::WaveLooped {
+        bytes: &bytes,
+        from_millis: 0,
+        millis: 3000,
+        fade_in_millis: 500,
+        fade_millis: 500,
+    };
+    assert_ne!(
+        encode_sound(&cache, &ffmpeg, later).unwrap().key,
+        encoded.key
+    );
+}
