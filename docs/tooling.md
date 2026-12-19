@@ -86,7 +86,7 @@ The devcontainer in `.devcontainer/` is the reference build environment.
 | Base image | `mcr.microsoft.com/devcontainers/base:trixie`, by digest |
 | Devcontainer features (node, rust, claude-code) | `devcontainer-lock.json` |
 | Rust | `rust-toolchain.toml` (the rust feature installs the same version) |
-| ffmpeg, dvdauthor, genisoimage and inspection tools | `post-create.sh` installs them from a fixed `snapshot.debian.org` date; the versions the pipeline expects are in `tool-versions.tsv` |
+| ffmpeg, dvdauthor, genisoimage, faketime and inspection tools | `post-create.sh` installs them from a fixed `snapshot.debian.org` date; the versions the pipeline expects are in `tool-versions.tsv` |
 | Locale / timezone | `LC_ALL=C.UTF-8`, `TZ=UTC` |
 
 Upgrading any of these is a deliberate change: bump the pin, rebuild, and update the

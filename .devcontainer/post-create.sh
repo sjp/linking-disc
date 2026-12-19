@@ -57,11 +57,13 @@ SOURCES
 # genisoimage the genisoimage image writer (-dvd-video -udf), kept to compare with the native one
 # udftools, xorriso, 7zip, lsdvd, mediainfo   inspecting input and output images
 # libdvdnav-dev, libdvdread-dev   the test that plays both authoring backends' discs
+# faketime    the double build's varied build, run with the clock moved ahead
 pipeline_packages=(
     build-essential pkg-config
     ffmpeg dvdauthor genisoimage
     udftools xorriso 7zip lsdvd mediainfo
     libdvdnav-dev libdvdread-dev
+    faketime
 )
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
