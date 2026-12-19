@@ -509,3 +509,54 @@ fn a_manager_menu_and_title_vobs_in_several_parts_are_laid_out_in_order() {
     let udf = udf_files(&image);
     assert_eq!(udf.len(), files.len() + 2);
 }
+
+#[test]
+fn many_title_sets_take_directories_of_several_sectors() {
+    let dir = scratch("many");
+    let video_ts = dir.join("VIDEO_TS");
+    fs::create_dir(&video_ts).unwrap();
+    let builder = (0..60).fold(VideoTsBuilder::new(), |b, _| b.title_set(1, 1, 1));
+    builder.write(&video_ts).unwrap();
+    let writer = NativeWriter::new(Cache::new(dir.join("cache")), EPOCH).unwrap();
+    let image = writer.write_image(&video_ts).unwrap();
+    let mut iso = SourceIso::open(&image.path).unwrap();
+    let video = iso
+        .entries()
+        .iter()
+        .find(|e| e.path == "VIDEO_TS")
+        .unwrap()
+        .extent;
+    assert!(video.length > 2 * SECTOR as u32, "{video:?}");
+    let mut files: Vec<_> = iso
+        .entries()
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .map(|e| (e.extent, e.path.clone()))
+        .collect();
+    files.sort();
+    let names: Vec<_> = files.iter().map(|(_, p)| &p["VIDEO_TS/".len()..]).collect();
+    assert_eq!(names, builder.file_names());
+    let mut inputs = BTreeMap::new();
+    for (extent, name) in &files {
+        let bytes = fs::read(dir.join(name)).unwrap();
+        let mut read = Vec::new();
+        std::io::Read::read_to_end(&mut iso.open_extent(*extent).unwrap(), &mut read).unwrap();
+        assert!(read == bytes, "{name} differs through ISO 9660");
+        inputs.insert(name.clone(), bytes);
+    }
+    let path = image.path.to_str().unwrap();
+    if let Some(info) = run("udfinfo", &[path]) {
+        let line = format!("numfiles={}", files.len());
+        assert!(info.lines().any(|l| l == line), "no {line} in\n{info}");
+    }
+    if let Some(listing) = run("7z", &["l", "-tudf", path]) {
+        let line = format!("{} files, 2 folders", files.len());
+        assert!(listing.contains(&line), "no {line} in\n{listing}");
+    }
+    let image = fs::read(&image.path).unwrap();
+    let mut udf = udf_files(&image);
+    for name in ["AUDIO_TS/", "VIDEO_TS/"] {
+        assert_eq!(udf.remove(name), Some(Vec::new()));
+    }
+    assert!(udf == inputs, "the UDF files differ");
+}
