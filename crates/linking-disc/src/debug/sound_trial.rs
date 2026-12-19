@@ -27,7 +27,7 @@ use ld_ir::{ButtonHint, VideoStandard};
 use ld_media::{
     Held, MOVIE_QUANTISER, OutputRect, Overlay, OverlayButton, Sound, encode_held, encode_sound,
 };
-use ld_udf::{GenisoimageWriter, ImageWriter};
+use ld_udf::{ImageWriter, NativeWriter};
 
 use crate::pipeline::SOURCE_DATE_EPOCH;
 use crate::tools::Tools;
@@ -43,7 +43,6 @@ const TONE_RATE: u32 = 22_050;
 /// the image are made through a cache of their own there.
 pub fn sound_trial(tools: &Tools, work: &Path, standards: &[VideoStandard]) -> Result<()> {
     let ffmpeg = tools.get("ffmpeg")?;
-    let genisoimage = tools.get("genisoimage")?;
     let out = work.join("debug/sound-trial");
     let cache = Cache::new(out.join("cache"));
     let sound =
@@ -59,7 +58,7 @@ pub fn sound_trial(tools: &Tools, work: &Path, standards: &[VideoStandard]) -> R
         fs::create_dir_all(&video_ts)
             .with_context(|| format!("cannot create {}", video_ts.display()))?;
         write_disc(&cache, &ffmpeg, standard, &sound, &video_ts)?;
-        let writer = GenisoimageWriter::new(cache.clone(), genisoimage.clone(), SOURCE_DATE_EPOCH)?;
+        let writer = NativeWriter::new(cache.clone(), SOURCE_DATE_EPOCH)?;
         let image = writer
             .write_image(&video_ts)
             .context("cannot write the disc image")?;

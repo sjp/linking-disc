@@ -1,8 +1,7 @@
 //! Programs with state through both authoring backends: dvdauthor accepts every kind
 //! of command and writes the instructions the compiler lowers them to; the synthetic
 //! disc with state authors with dvdauthor and natively, each program chain holding
-//! the number of commands the compiler counted, and makes a disc image with
-//! genisoimage. Skipped, with a message, where the tools are not installed.
+//! the number of commands the compiler counted, and makes a disc image. Skipped, with a message, where the tools are not installed.
 
 mod common;
 
@@ -23,7 +22,7 @@ use ld_dvd::ifo::{VideoTsLayout, read};
 use ld_dvd::{Backend, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend, menu_number};
 use ld_ir::{Comparison, Disc, MediaRef, VideoStandard};
 use ld_testkit::state::stateful_disc;
-use ld_udf::{GenisoimageWriter, ImageWriter};
+use ld_udf::{ImageWriter, NativeWriter};
 
 /// The epoch the tests author with.
 const EPOCH: u64 = 1_000_000_000;
@@ -240,7 +239,7 @@ fn check_counts(program: &CompiledDisc, dir: &Path, authoring: Authoring) {
 
 #[test]
 fn a_disc_with_state_authors_with_both_backends_and_makes_an_image() {
-    let (Some(tools), Some(genisoimage)) = (dvdauthor_tools(), tool("genisoimage")) else {
+    let Some(tools) = dvdauthor_tools() else {
         return;
     };
     let disc = stateful_disc();
@@ -249,7 +248,7 @@ fn a_disc_with_state_authors_with_both_backends_and_makes_an_image() {
         let cache = Cache::new(scratch.path());
         let stills = stateful_stills(&cache, &tools.ffmpeg, &disc, standard);
         let media = DiscMedia::new(&disc, stills);
-        let writer = GenisoimageWriter::new(cache.clone(), genisoimage.clone(), EPOCH).unwrap();
+        let writer = NativeWriter::new(cache.clone(), EPOCH).unwrap();
         // Several titlesets, so that buttons jump between them too.
         for (authoring, base) in [
             (Authoring::Dvdauthor, Limits::DVDAUTHOR),
