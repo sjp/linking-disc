@@ -22,6 +22,14 @@
 //! the native subpicture encoder). An index no kept pixel has never shows, and its
 //! colours are left out.
 //!
+//! A look in motion shows no still: its cell plays again and again. The replay takes a
+//! cell played again with no other program chain in between as the menu shown, and ends
+//! its line with `looping`. A second test builds the synthetic disc natively with its
+//! clips, in PAL, and replays the check's path to each menu and then every key: the
+//! replay plays on through chains and cues, so each step is checked against the state
+//! `ld-vm` reaches once it has waited through them, marked `looping` where waiting comes
+//! back to the same menu.
+//!
 //! The synthetic disc is checked by default. The real game needs the real source disc
 //! in `source/`, so its tests are ignored by default; run them with
 //! `cargo test -p linking-disc --release --test parity -- --ignored`. Two build the
@@ -138,8 +146,15 @@ fn compile_replay(dir: &Path) -> PathBuf {
 type Program = (CompiledDisc, Vec<Vec<u8>>, Vec<MenuPath>);
 
 /// The program `build` compiled in the work cache under `dir` for `standard` under
-/// `limits`, of the age `alone` or of the whole game, and what goes with it.
-fn program(dir: &Path, standard: VideoStandard, limits: &Limits, alone: Option<&str>) -> Program {
+/// `limits`, of the age `alone` or of the whole game, with its clips or with stills
+/// only, and what goes with it.
+fn program(
+    dir: &Path,
+    standard: VideoStandard,
+    limits: &Limits,
+    alone: Option<&str>,
+    clips: bool,
+) -> Program {
     // The ages as `build` lowers them: the one asked for, or each whose archive was
     // extracted, with cards.
     let files = sorted_dir_entries(&dir.join("work/extract"))
@@ -176,15 +191,19 @@ fn program(dir: &Path, standard: VideoStandard, limits: &Limits, alone: Option<&
             archive,
         })
         .collect();
-    let game = match alone {
+    let lowered = match alone {
         Some(_) => {
             lower_stack_with_state(ages[0].stack, ages[0].graph, ages[0].archive)
                 .unwrap()
                 .disc
         }
         None => lower_game(&mut ages).unwrap().disc,
-    }
-    .without_clips();
+    };
+    let game = if clips {
+        lowered
+    } else {
+        lowered.without_clips()
+    };
     let options = Options {
         allow: [FindingKind::StateBound].into(),
         ..Options::default()
@@ -346,17 +365,19 @@ fn states(vm: &Vm<'_>, codes: &[Vec<u8>]) -> Vec<(State, Vec<Key>)> {
 }
 
 /// What the replay must print for `state`, reached by pressing `key` (`start` for first
-/// play): the state line, then the lines of the buttons up to their colours.
-fn expected(program: &CompiledDisc, key: &str, state: State) -> String {
+/// play), its movie `looping` or not: the state line, then the lines of the buttons up
+/// to their colours.
+fn expected(program: &CompiledDisc, key: &str, state: State, looping: bool) -> String {
     let menu = program.menu(state.menu).unwrap();
     let mut buttons: Vec<_> = menu.buttons.iter().collect();
     buttons.sort_by_key(|b| b.number);
     let mut lines = vec![format!(
-        "{key}: titleset {} menu {} button {} of {}",
+        "{key}: titleset {} menu {} button {} of {}{}",
         state.menu.titleset,
         state.menu.menu,
         state.button,
-        buttons.len()
+        buttons.len(),
+        if looping { " looping" } else { "" }
     )];
     for b in buttons {
         let r = b.rect;
@@ -484,7 +505,7 @@ fn play(
     let manifest: Value =
         serde_json::from_str(&fs::read_to_string(dir.join(manifest)).unwrap()).unwrap();
 
-    let (program, codes, paths) = program(dir, standard, &limits, alone);
+    let (program, codes, paths) = program(dir, standard, &limits, alone, false);
     // The subpictures of the menus, from the authoring stage's entry in the work cache.
     let stage = manifest["stages"]
         .as_array()
@@ -568,10 +589,10 @@ fn play(
             .next()
             .unwrap_or_else(|| panic!("{standard} {backend}: {sequence} was not played"));
         let mut state = vm.start().unwrap();
-        let mut want = vec![(expected(&program, "start", state), state.menu)];
+        let mut want = vec![(expected(&program, "start", state, false), state.menu)];
         for &k in keys.iter().chain([&key]) {
             state = vm.press(state, k).unwrap();
-            want.push((expected(&program, k.name(), state), state.menu));
+            want.push((expected(&program, k.name(), state, false), state.menu));
         }
         assert_eq!(
             got.len(),
@@ -659,6 +680,116 @@ fn both_backends_play_the_synthetic_disc_as_ld_vm_does() {
         ("synthetic.iso", None, Explore::EveryState),
         &VideoStandard::ALL,
     );
+}
+
+/// What the replay shows once `state` is reached, and whether its movie loops: the
+/// replay plays on after a key until a still or a loop, so it passes a chain of clips
+/// and a cue (a menu whose clips end in another), where `ld-vm` waits for a key.
+fn settled(vm: &Vm<'_>, mut state: State) -> (State, bool) {
+    for _ in 0..1000 {
+        if vm.disc().menu(state.menu).unwrap().clips.is_empty() {
+            return (state, false);
+        }
+        let next = vm.press(state, Key::Wait).unwrap();
+        if next.menu == state.menu {
+            return (state, true);
+        }
+        state = next;
+    }
+    panic!("the clips from {} never end on a menu", state.menu);
+}
+
+#[test]
+fn the_replay_plays_the_synthetic_disc_with_its_movies_as_ld_vm_does() {
+    if !tools_installed() {
+        return;
+    }
+    let scratch = ScratchDir::new("linking-disc-parity-movies");
+    let dir = scratch.path();
+    fs::write(dir.join("synthetic.iso"), ld_testkit::game::game_iso()).unwrap();
+    let built = run(Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+        .current_dir(dir)
+        .args(["--source", "synthetic.iso", "build", "--standard", "pal"])
+        .args(["--out", "out"]));
+    let stdout = String::from_utf8(built.stdout).unwrap();
+    let iso = dir.join(stdout.lines().next().unwrap());
+    let manifest: Value = serde_json::from_str(
+        &fs::read_to_string(dir.join(stdout.lines().nth(1).unwrap())).unwrap(),
+    )
+    .unwrap();
+    let (program, _, paths) = program(dir, VideoStandard::Pal, &Limits::NATIVE, None, true);
+    assert_eq!(
+        manifest["stages"][2]["output_sha256"],
+        Digest::of_bytes(program.to_json().as_bytes()).to_string(),
+        "the build compiles the program the test plays"
+    );
+
+    // The check's path to each menu, then every key. The replay waits by itself.
+    let sequences: Vec<Vec<Key>> = paths
+        .iter()
+        .flat_map(|p| {
+            Key::REMOTE.map(|key| {
+                let mut keys: Vec<Key> =
+                    p.keys.iter().copied().filter(|&k| k != Key::Wait).collect();
+                keys.push(key);
+                keys
+            })
+        })
+        .collect();
+    let names = |keys: &[Key]| -> String {
+        let names: Vec<&str> = keys.iter().map(|k| k.name()).collect();
+        names.join(" ")
+    };
+    let script: String = sequences.iter().map(|s| names(s) + "\n").collect();
+    let script_path = dir.join("movies.keys");
+    fs::write(&script_path, script).unwrap();
+    let output = dir.join("movies.played");
+    let replay = compile_replay(dir);
+    let ran = Command::new(replay)
+        .arg(&iso)
+        .arg(&script_path)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        ran.status.success(),
+        "the replay failed: {}",
+        last_line(&output)
+    );
+
+    let vm = Vm::new(&program);
+    let mut played = Sequences::new(BufReader::new(File::open(&output).unwrap()));
+    let mut loops = BTreeSet::new();
+    for keys in &sequences {
+        let sequence = format!("= {}", names(keys));
+        let got = played
+            .next()
+            .unwrap_or_else(|| panic!("{sequence} was not played"));
+        let (mut state, looping) = settled(&vm, vm.start().unwrap());
+        let mut want = vec![expected(&program, "start", state, looping)];
+        for &key in keys {
+            let looping;
+            (state, looping) = settled(&vm, vm.press(state, key).unwrap());
+            if looping {
+                loops.insert(state.menu);
+            }
+            want.push(expected(&program, key.name(), state, looping));
+        }
+        let got: Vec<String> = got
+            .iter()
+            .map(|g| {
+                let lines: Vec<&str> = g
+                    .lines()
+                    .map(|l| l.split(" highlight ").next().unwrap())
+                    .collect();
+                lines.join("\n")
+            })
+            .collect();
+        assert_eq!(got[0], sequence);
+        assert_eq!(got[1..], want, "{sequence}");
+    }
+    assert!(played.next().is_none(), "more sequences played than asked");
+    assert!(!loops.is_empty(), "the disc has a menu whose movie loops");
 }
 
 /// The real source disc, if it is in `source/` and every tool is installed.
