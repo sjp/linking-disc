@@ -4,7 +4,8 @@
 //!
 //! 1. The pinned `ffmpeg` muxes the encoded still (an MPEG-2 elementary stream holding
 //!    one I-frame) into a DVD program stream ([`mux_args`]), copying the video as it is
-//!    and adding one AC-3 frame of silence. A menu needs no sound, but some players
+//!    and adding one AC-3 frame of silence, encoded with ffmpeg's plain C code
+//!    (`-cpuflags 0`) as every sound is, so that it is the same on every CPU. A menu needs no sound, but some players
 //!    handle a VOB without an audio stream badly, and one silent frame costs a few
 //!    hundred bytes. The `dvd` muxer leaves room for the navigation packs that dvdauthor
 //!    fills in.
@@ -60,6 +61,9 @@ const STILL_FORMAT: &str = "mpegvideo";
 /// output settings.
 pub fn mux_args() -> Vec<String> {
     [
+        // ffmpeg's own code for every CPU, so the silence is the same on every machine.
+        "-cpuflags",
+        "0",
         // One AC-3 frame (1536 samples at 48 kHz) of mono silence, as
         // `ld_media::encode_silence` makes it.
         "-f",
@@ -238,4 +242,16 @@ pub(crate) fn check(
         status: output.status.to_string(),
         stderr: stderr[start..].to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_silence_is_encoded_by_plain_c_code_and_the_still_copied() {
+        let args = mux_args().join(" ");
+        assert!(args.starts_with("-cpuflags 0 "), "{args}");
+        assert!(args.contains("-c:v copy -c:a ac3 -b:a 128k"), "{args}");
+    }
 }

@@ -26,8 +26,9 @@
 //!    the pinned `ffmpeg` (`mpeg2video`), with the settings of [`clip_encoder_args`]:
 //!    a constant quantiser ([`MOVIE_QUANTISER`] on the disc), a GOP of 15 (PAL)
 //!    or 18 (NTSC) frames with two B-frames, at most 9 Mbit/s, one thread, `bitexact`,
-//!    interlaced coding with the top field first, 4:3, and the standard's colour
-//!    description. A `sequence_end_code` is appended, as for stills.
+//!    the integer forward and simple inverse DCT in C (so the bytes are the same on
+//!    every CPU architecture, as for stills), interlaced coding with the top field
+//!    first, 4:3, and the standard's colour description. A `sequence_end_code` is appended, as for stills.
 //!
 //! Steps 2, 4 and 5's conversion are done in Rust, so they are exact and the same on
 //! every machine; ffmpeg only decodes and encodes. Frames stream from the decoder
@@ -62,7 +63,7 @@ pub const STAGE: &str = "clip";
 
 /// Bumped whenever the encoded bytes change for the same inputs and settings for a
 /// reason the cache key does not otherwise see.
-pub(crate) const STAGE_VERSION: u32 = 1;
+pub(crate) const STAGE_VERSION: u32 = 2;
 
 /// The name of the encoded clip in its cache entry.
 pub const CLIP_FILE: &str = "clip.m2v";
@@ -400,6 +401,8 @@ pub fn clip_encoder_args(standard: VideoStandard, quantiser: u32) -> Vec<String>
     let args = [
         ("-vf", "setfield=tff"),
         ("-c:v", "mpeg2video"),
+        ("-dct", "int"),
+        ("-idct", "simple"),
         ("-threads", "1"),
         ("-flags", "+bitexact+ildct"),
         ("-fflags", "+bitexact"),
@@ -873,5 +876,8 @@ mod tests {
         assert!(pal.contains("-g 15 -bf 2 -q:v 4 -maxrate 9000000"));
         assert!(ntsc.contains("-g 18 -bf 2 -q:v 4 -maxrate 9000000"));
         assert!(pal.contains("-threads 1 -flags +bitexact+ildct -fflags +bitexact"));
+        for args in [pal, ntsc] {
+            assert!(args.contains("-c:v mpeg2video -dct int -idct simple -threads 1"));
+        }
     }
 }

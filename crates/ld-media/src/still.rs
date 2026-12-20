@@ -28,6 +28,13 @@
 //!   can make two runs differ.
 //! - `-threads 1` and `bitexact` flags, so the bytes depend only on the input and the
 //!   ffmpeg version.
+//! - The integer forward DCT and the simple inverse DCT (`-dct int -idct simple`), in
+//!   ffmpeg's plain C. Left to choose, ffmpeg takes a forward DCT written for the CPU
+//!   (SSE2 on x86-64, NEON on arm64) and, on arm64, a NEON inverse DCT, none of which
+//!   gives the C code's results, so the stream would differ between architectures.
+//!   With these two named, the bytes are the same on both. They cost about 6 % in
+//!   encoding time; the picture and its size are within ±0.03 dB PSNR and ±0.7 % of the
+//!   CPU's own DCTs.
 //! - Interlaced coding (`+ildct`, top field first): DVD-Video requires
 //!   `progressive_sequence = 0`, which ffmpeg writes only for interlaced coding. A still
 //!   loses nothing by it; the encoder still chooses frame DCT where it is better.
@@ -128,6 +135,8 @@ pub fn encoder_args(standard: VideoStandard) -> Vec<String> {
         ("-frames:v", "1"),
         ("-vf", "setfield=tff"),
         ("-c:v", "mpeg2video"),
+        ("-dct", "int"),
+        ("-idct", "simple"),
         ("-threads", "1"),
         ("-flags", "+bitexact+ildct"),
         ("-fflags", "+bitexact"),
@@ -320,6 +329,7 @@ mod tests {
         assert!(pal.contains("-video_format pal -color_primaries bt470bg"));
         assert!(ntsc.contains("-video_format ntsc -color_primaries smpte170m"));
         for args in [pal, ntsc] {
+            assert!(args.contains("-c:v mpeg2video -dct int -idct simple -threads 1"));
             assert!(args.contains("-threads 1 -flags +bitexact+ildct -fflags +bitexact"));
             assert!(args.contains("-maxrate 9800000 -bufsize 1835008 -aspect 4:3"));
         }

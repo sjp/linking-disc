@@ -14,6 +14,10 @@ use crate::{Error, Result};
 /// `ffmpeg` and hands each picture, as RGB, to `each` in order, each as it was coded:
 /// none is repeated or dropped to make a constant rate. Returns the number of pictures.
 ///
+/// The decoders and the conversion to RGB run ffmpeg's plain C code (`-cpuflags 0`),
+/// not the code written for the CPU, so the pictures are the same on every CPU
+/// architecture. Myst's movies are small, so it costs little.
+///
 /// A decoder may give pictures larger than the movie declares (the Sorenson fly-bys
 /// decode 304 lines for a declared 302); each is cropped to its top left `width` by
 /// `height` pixels.
@@ -40,6 +44,8 @@ pub fn decode_frames(
             "error",
             "-hide_banner",
             "-nostdin",
+            "-cpuflags",
+            "0",
             "-threads",
             "1",
             "-i",

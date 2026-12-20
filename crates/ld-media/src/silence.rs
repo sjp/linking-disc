@@ -4,8 +4,8 @@
 //! so every menu VOB carries one frame of silence in the format of every sound on the
 //! disc ([`crate::sound`], decision 0004): 1536 samples at 48 kHz (32 ms), mono, at
 //! 128 kbit/s, [`SILENCE_BYTES`] bytes. The pinned `ffmpeg` encodes it with
-//! the arguments of [`silence_args`] (one thread, bitexact), so the bytes depend only
-//! on its version.
+//! the arguments of [`silence_args`] (one thread, bitexact, ffmpeg's plain C code with
+//! `-cpuflags 0`, as for every sound), so the bytes depend only on its version.
 //!
 //! # Cache
 //!
@@ -47,6 +47,8 @@ pub struct EncodedSilence {
 /// The ffmpeg arguments that encode the frame, before the output.
 pub fn silence_args() -> Vec<String> {
     [
+        "-cpuflags",
+        "0",
         "-f",
         "lavfi",
         "-t",
@@ -127,4 +129,16 @@ pub fn encode_silence(cache: &Cache, ffmpeg: &ExternalTool) -> Result<EncodedSil
         path: entry.files_dir().join(SILENCE_FILE),
         key,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_frame_is_encoded_by_plain_c_code() {
+        let args = silence_args().join(" ");
+        assert!(args.starts_with("-cpuflags 0 "), "{args}");
+        assert!(args.contains("-c:a ac3 -b:a 128k -threads 1"), "{args}");
+    }
 }

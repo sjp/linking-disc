@@ -10,7 +10,10 @@
 //! at 22,050 Hz, or a movie's first audio stream, QDesign, IMA ADPCM or 8-bit PCM),
 //! mixes it down to mono and resamples it to 48 kHz with its default resampler
 //! (`aresample`), and encodes it, with the arguments of [`sound_args`]: one thread,
-//! `bitexact`. A stereo source (two movies have one) is mixed down rather than kept: a
+//! `bitexact`, and ffmpeg's plain C code for every step (`-cpuflags 0`): the
+//! resampler and the AC-3 encoder have code written for each CPU whose results differ
+//! between x86-64 and arm64, and the C code makes the stream the same on both, for
+//! about 14 % more encoding time. A stereo source (two movies have one) is mixed down rather than kept: a
 //! domain of a DVD declares one format for each audio stream, so a stereo soundtrack
 //! would need a stream of its own, for two of the game's 202 movies. The mix is half of
 //! each channel (`rematrix_maxval=1` keeps the resampler's gains from adding up to more
@@ -244,6 +247,8 @@ fn part_args(part: Option<Part>) -> Vec<String> {
         resample = format!("{},{resample}", part_filters(part));
     }
     [
+        "-cpuflags",
+        "0",
         "-map",
         "0:a:0",
         "-af",
@@ -370,6 +375,8 @@ fn mix_args(inputs: usize, part: Option<Part>) -> Vec<String> {
     graph += &format!("amix=inputs={inputs}:duration=longest:normalize=0[mix]");
     let bitrate = SOUND_BITRATE.to_string();
     [
+        "-cpuflags",
+        "0",
         "-filter_complex",
         &graph,
         "-map",
@@ -541,6 +548,9 @@ mod tests {
             "{args}"
         );
         assert!(args.contains("-threads 1 -flags +bitexact -fflags +bitexact"));
+        // ffmpeg's plain C code, the same on every CPU, resamples and encodes.
+        assert!(args.starts_with("-cpuflags 0 "), "{args}");
+        assert!(mix_args(2, None).join(" ").starts_with("-cpuflags 0 "));
         // A part is cut before it is resampled, and starts at time zero.
         let part = part_args(Some(Part::cut(1500, Some(12_050), 0))).join(" ");
         assert!(
