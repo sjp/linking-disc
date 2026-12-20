@@ -238,7 +238,9 @@ puzzles, pages and endings work as in the game.
 **Testing status.** The program's own DVD player plays the disc's program through to
 every ending, and the disc has been read and replayed by libdvdnav, the DVD library
 used by VLC. The finished disc has not yet been played on a hardware DVD player, nor
-played through by hand in VLC. Reports of how it plays on your player are welcome.
+played through by hand in VLC. [players.md](players.md) has a short test plan for any
+player, the results so far and what to watch for on a hardware player; reports of how
+it plays on yours are welcome.
 
 ### On a computer: VLC
 

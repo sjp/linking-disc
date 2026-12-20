@@ -98,7 +98,8 @@ does. Some steps need CI or another machine; they are marked.
    [authoring.md › Rows still to record](authoring.md#rows-still-to-record) is empty.
    How each is recorded:
    [› Recording an architecture's rows](authoring.md#recording-an-architectures-rows).
-8. **Players.** Play the disc on hardware DVD players and in VLC, and record in the
+8. **Players.** Play the disc on hardware DVD players and in VLC, following the test
+   plan in [players.md](players.md), and record in its results table and in the
    release's notes which were tried and how it played *(a person and hardware
    players)*.
 9. **The user guide** is up to date with the release: the build times, the image sizes,
