@@ -9,13 +9,15 @@
  * spaces, pressed one after another from first play; a sequence may be empty. The
  * player is opened afresh for each sequence.
  *
- * For each sequence it writes to <output> `= <sequence>`, then one line for the still first play
- * leads to and one for each press:
+ * For each sequence it writes to <output> `= <sequence>`, then one line for the menu first
+ * play leads to and one for each press:
  *
  *     <key>: titleset <t> menu <m> button <b> of <n>
  *
  * where <m> is the program chain of the titleset's menu domain showing the still and
- * <b> the selected button, followed by one line per button of the NAV pack's highlight
+ * <b> the selected button. A menu whose movie loops never shows a still: once one of its
+ * cells plays a second time it is taken as shown, and ` looping` ends the line. The line
+ * is followed by one line per button of the NAV pack's highlight
  * information: its rectangle, its neighbours, and the colours and contrasts of its
  * highlight and select states, each colour resolved through the program chain's
  * palette (so that two discs whose palettes order the colours differently print the
@@ -59,9 +61,21 @@ static const uint32_t *palette(int t, int pgcn) {
   return colours;
 }
 
-/* Plays until the player shows a still; returns its program chain. */
+/* Plays until the player shows a still, or a menu whose movie loops; returns its program
+ * chain and sets `looping` for a loop. A loop is a cell of a titleset's menu played again
+ * with no other program chain in between: a menu that links back to itself when its cells
+ * end, with its buttons live all along. Cells played on the way (a chain of clips, a cue
+ * before the menu it leads to) are not seen again before another chain starts, so they
+ * are passed. The NAV pack of the cell played again is read before returning, so that its
+ * buttons are the ones shown. */
+static int looping;
+
 static int run_to_still(dvdnav_t *nav) {
   uint8_t block[DVD_VIDEO_LB_LEN];
+  /* The program chain whose cells are being played, and which of them have played. */
+  int run_titleset = 0, run_pgcn = 0;
+  unsigned char played[256] = {0};
+  looping = 0;
   for (int i = 0; i < 100000; i++) {
     int32_t event, len;
     if (dvdnav_get_next_block(nav, block, &event, &len) != DVDNAV_STATUS_OK) fail("cannot play", nav);
@@ -73,8 +87,31 @@ static int run_to_still(dvdnav_t *nav) {
       int32_t title, pgcn, pgn;
       if (!dvdnav_is_domain_vtsm(nav)) fail("a still outside a titleset's menus", NULL);
       if (dvdnav_current_title_program(nav, &title, &pgcn, &pgn) != DVDNAV_STATUS_OK) fail("no program chain", nav);
+      looping = 0;
       return pgcn;
     }
+    case DVDNAV_CELL_CHANGE: {
+      int cell = ((dvdnav_cell_change_event_t *)block)->cellN;
+      int32_t title, pgcn, pgn;
+      /* Loops are looked for in a titleset's menus only, as stills are. */
+      if (!dvdnav_is_domain_vtsm(nav) ||
+          dvdnav_current_title_program(nav, &title, &pgcn, &pgn) != DVDNAV_STATUS_OK) {
+        run_pgcn = 0;
+        break;
+      }
+      if (cell < 1 || cell > 255) fail("no such cell", NULL);
+      if (titleset != run_titleset || pgcn != run_pgcn) {
+        run_titleset = titleset;
+        run_pgcn = pgcn;
+        memset(played, 0, sizeof played);
+      }
+      if (played[cell]) looping = pgcn;
+      played[cell] = 1;
+      break;
+    }
+    case DVDNAV_NAV_PACKET:
+      if (looping) return looping;
+      break;
     case DVDNAV_WAIT:
       dvdnav_wait_skip(nav);
       break;
@@ -104,7 +141,8 @@ static void show(dvdnav_t *nav, const char *key, int pgcn) {
   int32_t selected = 0;
   dvdnav_get_current_highlight(nav, &selected);
   int buttons = pci->hli.hl_gi.btn_ns;
-  fprintf(out, "%s: titleset %d menu %d button %d of %d\n", key, titleset, pgcn, selected, buttons);
+  fprintf(out, "%s: titleset %d menu %d button %d of %d%s\n", key, titleset, pgcn, selected, buttons,
+          looping ? " looping" : "");
   for (int b = 1; b <= buttons; b++) {
     dvdnav_highlight_area_t highlight, select;
     if (dvdnav_get_highlight_area(pci, b, 0, &highlight) != DVDNAV_STATUS_OK ||
