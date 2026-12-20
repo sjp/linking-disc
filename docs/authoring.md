@@ -679,12 +679,15 @@ the hashes of those stages (`author`, `udf-image`).
 
 Only known inputs can be verified. Where the table has no rows for the input, standard
 and architecture, `verify` prints the rows of its build in the table's format and fails;
-once the build is known to be right, they are added to the table. Rows are recorded on
-aarch64 and x86-64 for the synthetic test disc (below), and on aarch64 for Myst Island;
-they are hashes of outputs, never outputs, so they hold no game data. The encoded stills,
-and so every later stage, differ between the two architectures. A change that alters a
-stage's output on purpose (a stage version, new tools) needs that stage's rows, and every
-later stage's, recorded again.
+once the build is known to be right, they are added to the table
+([Recording an architecture's rows](#recording-an-architectures-rows)). They are hashes
+of outputs, never outputs, so they hold no game data. The encoded stills and clips, and
+so every later stage, differ between x86-64 and aarch64 though their cache keys are the
+same ([tooling.md › External tool versions](tooling.md#external-tool-versions)), so
+each architecture has its own rows. Both inputs have rows on aarch64; the x86-64 rows
+are [still to record](#rows-still-to-record). A change that alters a stage's output on
+purpose (a stage version, new tools) needs that stage's rows, and every later stage's,
+recorded again on every architecture.
 
 ### The synthetic test disc
 
@@ -710,8 +713,9 @@ cargo run -p ld-testkit --bin synthetic-disc -- source/synthetic.iso
 
 `scripts/double-build.sh` builds it three times for each standard, compares the
 images, manifests, key-sequence files and register maps byte for byte, and then runs
-`verify`. CI runs the script in the devcontainer, so the tools are the pinned ones; the
-job runs on x86-64.
+`verify`. CI runs the script in the devcontainer, so the tools are the pinned ones, in
+one job on x86-64 and one on arm64 (GitHub's `ubuntu-24.04-arm` runners); each checks
+its own architecture's rows.
 
 ### What the double build varies
 
@@ -743,8 +747,9 @@ image's SHA-256 was the recorded one. NTSC was not built this way.
 Not covered:
 
 - Another machine, CPU architecture, kernel or container. Across machines is CI's job:
-  the x86-64 rows are checked there, and the encoded stills differ between
-  architectures, so each architecture has its own rows.
+  its arm64 job checks, on another machine and CPU, the aarch64 rows recorded on a
+  development machine, and its x86-64 job checks the x86-64 rows. Between architectures
+  the outputs differ, so nothing checks that they match.
 - Another user ID, host name or file system type for the work cache beyond the two
   above; these need root or another machine.
 - A whole build interrupted part-way and then resumed. The cache only ever holds
@@ -753,3 +758,41 @@ Not covered:
 - Other versions of the external tools or the Rust toolchain: both are pinned, and the
   pipeline refuses other tool versions unless told to allow them.
 - Nix. The devcontainer is the reference environment; a Nix build is out of scope.
+
+### Recording an architecture's rows
+
+Where `expected-hashes.tsv` has no rows for an input, standard and architecture,
+`verify` prints that build's rows on stdout (its messages go to stderr) and fails; once
+the build is known to be right, the rows are copied into the table as printed, next to
+that input's other rows, and committed. They must come from the pinned tools, that is
+from the devcontainer.
+
+- **Synthetic test disc, from CI.** Each architecture's `double build, verify and
+  backend parity` job runs `verify` last, so on an architecture with no rows it fails
+  there, after the three builds were found identical, and prints both standards' rows
+  (11 lines each). `scripts/double-build.sh` keeps them in
+  `target/double-build/verify.tsv`; the job's *Show what verify printed* step repeats
+  them in its log and on the run's summary page, under *verify on x86_64* or *verify on
+  aarch64*, and the next step keeps the file as the run's artifact `verify-x86_64` or
+  `verify-aarch64` (the surest way to keep the tabs). Copy them into the table; the
+  next run passes. A job that fails before `verify` (the parity test fails, or the
+  three builds differ) prints no rows: fix that first.
+- **Myst Island, by hand.** On a machine of the architecture, in the devcontainer, with
+  the source disc in `source/`, run
+  `cargo run --release -p linking-disc -- --source source/<image>.iso verify > rows.tsv`:
+  it builds both standards (about half an hour each) and writes each standard's rows
+  (11 lines each) to `rows.tsv`. CI cannot do this, as it has no game data.
+
+A new architecture needs both, and an entry for its runner in the double-build job's
+matrix in `.github/workflows/ci.yml`.
+
+### Rows still to record
+
+`expected-hashes.tsv` lacks these rows; a release needs every one of them.
+
+| Input | Standards | Architecture | Where they come from |
+|---|---|---|---|
+| `synthetic-test` | PAL, NTSC | `x86_64` | The x86-64 double-build job of the first CI run since the image writer became native; until they are recorded, that job fails at `verify`. |
+| `myst-me-win-1999` | PAL, NTSC | `x86_64` | An x86-64 machine with the source disc. |
+
+Remove a row from this table once its hashes are committed.

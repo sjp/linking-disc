@@ -5,7 +5,8 @@
 # `cache_key` or `output_sha256`, as in the build manifest) and SHA-256. A stage whose
 # output changes on purpose (a stage version bump, new tool versions) needs its rows,
 # and those of every later stage, recorded again: `verify` prints the rows of a build
-# for which none are recorded.
+# for which none are recorded. Rows still to record, and how: docs/authoring.md ›
+# Recording an architecture's rows and › Rows still to record.
 
 
 synthetic-test	pal	aarch64	extract	cache_key	21581f40d2fcf46d951b8f21c1b912ee8d94fdf1f83e18c4fc582fb528318a3e

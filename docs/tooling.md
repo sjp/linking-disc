@@ -123,8 +123,11 @@ To upgrade the tools, bump the snapshot date and the expected versions together:
 
 Put the source ISO in `source/` (git-ignored) inside the workspace.
 
-**CPU architecture is part of the environment.** ffmpeg selects different SIMD code
-on x86-64 and arm64, so encoder output is not guaranteed to match across them, even with
-`bitexact`. Until that is shown to be safe, expected hashes are recorded per standard
-*and* per architecture (`expected-hashes.tsv`). CI runs on x86-64, so the x86-64 rows
-are recorded from a CI run.
+**CPU architecture is part of the environment.** ffmpeg picks SIMD code at run time
+for the CPU, and `bitexact` does not make all of it give the same bytes as its C code:
+the MPEG-2 encoder's forward DCT on both architectures and its inverse DCT on arm64,
+and the resampler and AC-3 encoder, give different results on x86-64 and arm64. So the
+encoded stills, clips and sound differ between them, and expected hashes are recorded
+per standard *and* per architecture (`expected-hashes.tsv`). CI's double build runs on
+both; the synthetic test disc's rows of an architecture are copied from its CI job
+([authoring.md › Recording an architecture's rows](authoring.md#recording-an-architectures-rows)).
