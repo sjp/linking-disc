@@ -223,7 +223,10 @@ sha256sum out/linking-disc-pal.iso
 On ARM64, at the current version, the PAL image's SHA-256 is
 `fff9766c6a18209d8da2977c866b403c4ca6448d621f203cff6d40e3fcf5be43` and the NTSC
 image's `5cd56aa06a73d43f75303b4a76033bd5cedeb112abd6c0e57fc6afb127207d1f`. Other
-versions of the program give other images.
+versions of the program give other images. Each release's hashes are in
+[CHANGELOG.md](../CHANGELOG.md), and [release.md › Checking a build against a
+release](release.md#checking-a-build-against-a-release) shows how to check that your
+program is the release's.
 
 ## Play the disc
 
