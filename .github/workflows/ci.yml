@@ -45,10 +45,20 @@ jobs:
   # Plays the synthetic test disc as built by both authoring backends in libdvdnav, then
   # builds it cold, warm and varied for each standard, compares the three builds
   # and checks them against the committed expected hashes, inside the devcontainer so
-  # the tools are the pinned ones.
+  # the tools are the pinned ones. On both CPU architectures: the encoded stills differ
+  # between them, so each has its own rows of expected hashes.
   double-build:
-    name: double build, verify and backend parity
-    runs-on: ubuntu-latest
+    name: double build, verify and backend parity (${{ matrix.arch }})
+    strategy:
+      # Each architecture's job prints the rows to record for it; let both finish.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
@@ -59,3 +69,36 @@ jobs:
           runCmd: >-
             cargo test --locked -p linking-disc --test parity &&
             scripts/double-build.sh
+
+      # verify's standard output: the rows to add to expected-hashes.tsv where the table
+      # has none for this architecture, else the first differing stage of each standard
+      # that differs. Shown in the job's summary and kept as an artifact, to copy from.
+      - name: Show what verify printed
+        id: verify
+        if: always()
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          printed=target/double-build/verify.tsv
+          if [ ! -s "$printed" ]; then
+            echo "verify printed nothing (it passed, or did not run)"
+            exit 0
+          fi
+          echo "printed=true" >> "$GITHUB_OUTPUT"
+          cat "$printed"
+          {
+            echo "### verify on $ARCH"
+            echo
+            echo "Rows to add to \`expected-hashes.tsv\`, or the stages that differ:"
+            echo
+            echo '```'
+            cat "$printed"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep what verify printed
+        if: always() && steps.verify.outputs.printed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-${{ matrix.arch }}
+          path: target/double-build/verify.tsv
