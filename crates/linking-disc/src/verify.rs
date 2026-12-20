@@ -2,9 +2,12 @@
 //! the expected hashes.
 //!
 //! The expected hashes are in [`EXPECTED_HASHES`] (`expected-hashes.tsv` at the top of
-//! the repository), keyed by input ID, video standard and CPU architecture: ffmpeg's
-//! output is only promised to be the same on the same architecture. They are hashes of
-//! outputs, not outputs, so they hold no game data.
+//! the repository), keyed by input ID, video standard and CPU architecture. ffmpeg runs
+//! its plain C code where its code for the CPU would give other results, so a build is
+//! meant to be the same on every architecture, and its rows are recorded once for all
+//! of them, as [`ANY_ARCH`]. Rows for one architecture, should it ever differ, take the
+//! place of those for that architecture alone. They are hashes of outputs, not
+//! outputs, so they hold no game data.
 
 use std::fmt;
 use std::fs;
@@ -28,6 +31,9 @@ pub const VERIFY_DIR: &str = "verify";
 
 /// The CPU architecture of this build, as named in the table.
 pub const ARCH: &str = std::env::consts::ARCH;
+
+/// The architecture column of rows that hold on every architecture.
+pub const ANY_ARCH: &str = "any";
 
 /// One row of the table: the expected value of one hash of one stage.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,6 +151,20 @@ impl fmt::Display for Difference {
     }
 }
 
+/// The rows of `table` that a build of `input` for `standard` on `arch` is checked
+/// against: those recorded for `arch`, or if there are none, those for [`ANY_ARCH`].
+pub fn expected_rows(table: &[Expected], input: &str, standard: &str, arch: &str) -> Vec<Expected> {
+    let of = |arch: &str| -> Vec<Expected> {
+        table
+            .iter()
+            .filter(|r| r.input == input && r.standard == standard && r.arch == arch)
+            .cloned()
+            .collect()
+    };
+    let own = of(arch);
+    if own.is_empty() { of(ANY_ARCH) } else { own }
+}
+
 /// The first difference, in pipeline order, between the `built` rows and the
 /// `expected` ones (both of one input, standard and architecture), or `None` if they
 /// are the same. Within a stage the cache key comes before the output hash: a stage
@@ -182,7 +202,7 @@ pub fn first_difference(expected: &[Expected], built: &[Expected]) -> Option<Dif
 /// The `verify` command: builds the game for each of `standards` in a fresh work cache
 /// under `work`, making the stills in `jobs` threads, and compares each stage with the
 /// expected hashes. Fails if any stage differs or if there are no expected hashes for
-/// the input on this architecture.
+/// the input, neither for this architecture nor for every one.
 pub fn run(
     source: &Source,
     tools: &Tools,
@@ -219,19 +239,15 @@ pub fn run(
         };
         let build = pipeline::build(source, tools, &dir, &options)?;
         let built = rows(known.id, standard, ARCH, &build.stages);
-        let expected: Vec<Expected> = table
-            .iter()
-            .filter(|r| r.input == known.id && r.standard == standard.name() && r.arch == ARCH)
-            .cloned()
-            .collect();
+        let expected = expected_rows(&table, known.id, standard.name(), ARCH);
         let image = build.sha256;
         if expected.is_empty() {
             eprintln!(
-                "verify: no expected hashes for {} {standard} on {ARCH}; if this build is \
-                 right, add these lines to expected-hashes.tsv:",
+                "verify: no expected hashes for {} {standard}; if this build is right, add \
+                 these lines to expected-hashes.tsv:",
                 known.id
             );
-            for row in &built {
+            for row in &rows(known.id, standard, ANY_ARCH, &build.stages) {
                 println!("{row}");
             }
             failed.push(standard);
@@ -341,6 +357,38 @@ mod tests {
         assert_eq!(
             (difference.stage.as_str(), difference.field.as_str()),
             ("stills", "output_sha256")
+        );
+    }
+
+    #[test]
+    fn rows_for_every_architecture_serve_any_without_its_own() {
+        let mut table = rows(
+            "synthetic-test",
+            VideoStandard::Pal,
+            ANY_ARCH,
+            &stages(3, 4, 6),
+        );
+        let any = table.clone();
+        assert_eq!(
+            expected_rows(&table, "synthetic-test", "pal", "x86_64"),
+            any
+        );
+        assert_eq!(
+            expected_rows(&table, "synthetic-test", "pal", "aarch64"),
+            any
+        );
+        assert!(expected_rows(&table, "synthetic-test", "ntsc", "aarch64").is_empty());
+        assert!(expected_rows(&table, "other", "pal", "aarch64").is_empty());
+        // An architecture's own rows take the place of the shared ones, for it alone.
+        let own = table_rows(3, 9, 9);
+        table.extend(own.clone());
+        assert_eq!(
+            expected_rows(&table, "synthetic-test", "pal", "x86_64"),
+            own
+        );
+        assert_eq!(
+            expected_rows(&table, "synthetic-test", "pal", "aarch64"),
+            any
         );
     }
 
