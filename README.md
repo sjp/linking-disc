@@ -46,6 +46,8 @@ For how it works:
 - [docs/design.md](docs/design.md) — goals, constraints, architecture, open problems
 - [docs/tooling.md](docs/tooling.md) — tool and library recommendations (Rust-first)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — crate layout, error policy and the game-data rule
+- [docs/release.md](docs/release.md) — versioning, the release checklist, and checking
+  a build against a release; [CHANGELOG.md](CHANGELOG.md) — what each release holds
 
 ## Licence
 
