@@ -22,13 +22,13 @@ Every step is a run of the work cache, so every intermediate is kept and nothing
 rebuilt unless its inputs change.
 
 1. **Menu VOB** (stage `dvd-menu`, one run per menu). ffmpeg muxes the encoded still
-   into a DVD program stream (`-f dvd`, bitexact, one thread), copying the video and
-   adding one AC-3 frame (32 ms) of mono silence at 128 kbit/s, the format of every
-   sound ([Sounds](#sounds)): a menu needs no sound, but some players handle a VOB
-   without audio badly. spumux then adds the highlight overlay as subpicture stream 0.
-   `spumux.xml` gives each button's rectangle with inclusive end coordinates (`x1`,
-   `y1` are its last column and line), which spumux copies into
-   the NAV pack's button table unchanged, so each highlight area is exactly its button.
+   into a DVD program stream (`-f dvd`, bitexact, one thread, `-cpuflags 0`), copying
+   the video and adding one AC-3 frame (32 ms) of mono silence at 128 kbit/s, the
+   format of every sound ([Sounds](#sounds)): a menu needs no sound, but some players
+   handle a VOB without audio badly. spumux then adds the highlight overlay as
+   subpicture stream 0. `spumux.xml` gives each button's rectangle with inclusive end
+   coordinates (`x1`, `y1` are its last column and line), which spumux copies into the
+   NAV pack's button table unchanged, so each highlight area is exactly its button.
    spumux warns that the odd `y1` "may not display properly"; the warning assumes
    exclusive ends and does not apply. The entry keeps `still.mpg`, the three PNGs,
    `spumux.xml` and `menu.mpg`. Button commands are not part of the run, so a change
@@ -579,10 +579,12 @@ Rust plans the frame rate (each picture shown a whole number of times at 25 or
 onto the look in the look's own pixels and scales the result into the frame exactly as
 a still is ([media.md › Encoding clips](media.md#encoding-clips)); ffmpeg encodes the
 frames, streamed through a pipe, at the decided constant quantiser
-([decision 0004](decisions/0004-media-on-disc.md)), one thread, `bitexact`. Its cache
-key holds the movie file's hash, the look's pixels and the place, the standard, the
-quantiser, the scaling, conversion and frame-rate rules, the encoder arguments and the
-ffmpeg and ffprobe versions.
+([decision 0004](decisions/0004-media-on-disc.md)), one thread, `bitexact`, with the
+C integer forward and simple inverse DCT (`-dct int -idct simple`, as for stills) so
+the bytes are the same on every CPU; the movie is decoded with `-cpuflags 0`, ffmpeg's
+plain C code, for the same reason. Its cache key holds the movie file's hash, the look's
+pixels and the place, the standard, the quantiser, the scaling, conversion and
+frame-rate rules, the encoder arguments and the ffmpeg and ffprobe versions.
 
 A clip may play a part of its movie, forwards or backwards (`ld_media::Span`), as the
 game plays half of a movie that holds two moves (a bridge raised, then lowered) or a
@@ -641,10 +643,11 @@ elementary stream: an `MSND` resource's bytes (RIFF WAVE, 16-bit mono at 22,050 
 a movie's first audio stream (QDesign, IMA ADPCM or 8-bit PCM). ffmpeg decodes it,
 mixes it down to mono, resamples it to 48 kHz with its default resampler and encodes
 AC-3 at 128 kbit/s ([decision 0004](decisions/0004-media-on-disc.md)), one thread,
-`bitexact`: whole frames of 1536 samples (32 ms) and 512 bytes, the sound delayed by
-256 samples and the last frame padded with silence. The stage knows no standard: one
-encode serves PAL and NTSC. Its cache key holds the hash of the source's bytes, the
-encoder arguments and the ffmpeg version.
+`bitexact`, and with `-cpuflags 0` so that the decoder, resampler and encoder run
+ffmpeg's plain C code and give the same bytes on every CPU: whole frames of 1536 samples
+(32 ms) and 512 bytes, the sound delayed by 256 samples and the last frame padded with
+silence. The stage knows no standard: one encode serves PAL and NTSC. Its cache key
+holds the hash of the source's bytes, the encoder arguments and the ffmpeg version.
 
 The two stereo soundtracks (the publisher's logo and the opening book's panel) are
 mixed down, half of each channel, rather than kept: a domain declares one format for
@@ -677,27 +680,33 @@ in the work cache (`work/sound/`).
 `linking-disc verify [--standard pal|ntsc] [--jobs N]` builds Myst Island for the
 standard (both if none is given), with `--jobs` as for `build`, in a fresh work cache,
 `work/verify/<standard>/`, and compares every hash of the build manifest's `stages` with
-the rows of `expected-hashes.tsv`, at the top of the repository, for the input's ID, the
-standard and the CPU architecture. It names the first stage that differs, in pipeline
-order, and within a stage the cache key before the output: a changed encoder flag
-changes the `stills` cache key, and an encoder that gives different bytes for the same
-key changes the `stills` output. It prints `<standard>\t<stage>` on stdout for each
+the rows of `expected-hashes.tsv`, at the top of the repository, for the input's ID and
+the standard: the rows for every architecture (`any` in the architecture column), or
+the CPU architecture's own rows where it has any. It names the first stage that differs,
+in pipeline order, and within a stage the cache key before the output: a changed encoder
+flag changes the `stills` cache key, and an encoder that gives different bytes for the
+same key changes the `stills` output. It prints `<standard>\t<stage>` on stdout for each
 standard that differs, keeps that build for comparison, and fails; a build that matches
 is removed. It builds as `build` does by default: authored natively, the image written
 by the native writer, so it needs no tool but ffmpeg and ffprobe, and the table holds
 the hashes of those stages (`author`, `udf-image`).
 
-Only known inputs can be verified. Where the table has no rows for the input, standard
-and architecture, `verify` prints the rows of its build in the table's format and fails;
-once the build is known to be right, they are added to the table
-([Recording an architecture's rows](#recording-an-architectures-rows)). They are hashes
-of outputs, never outputs, so they hold no game data. The encoded stills and clips, and
-so every later stage, differ between x86-64 and aarch64 though their cache keys are the
-same ([tooling.md › External tool versions](tooling.md#external-tool-versions)), so
-each architecture has its own rows. Both inputs have rows on aarch64; the x86-64 rows
-are [still to record](#rows-still-to-record). A change that alters a stage's output on
-purpose (a stage version, new tools) needs that stage's rows, and every later stage's,
-recorded again on every architecture.
+Only known inputs can be verified. Where the table has no rows for the input and
+standard, `verify` prints the rows of its build in the table's format, with `any` for
+the architecture, and fails; once the build is known to be right, they are added to the
+table ([Recording an architecture's rows](#recording-an-architectures-rows)). They are
+hashes of outputs, never outputs, so they hold no game data. The build is meant to give
+the same bytes on every architecture: left to itself ffmpeg would encode the stills,
+clips and sound differently on x86-64 and aarch64, so the pipeline names the MPEG-2
+encoder's DCTs and runs movie decoding and sound with `-cpuflags 0`
+([tooling.md › External tool versions](tooling.md#external-tool-versions)). One set of
+rows, `any`, serves both. The synthetic test disc's rows were recorded on aarch64 and
+match a build with the pinned x86-64 ffmpeg under emulation (qemu-user); CI checks them
+on both. The real game's rows were recorded on aarch64; that an x86-64 build matches
+them is [still to check](#rows-still-to-record). Should an architecture ever need rows
+of its own, they are recorded with its name in place of `any` and take the place of the
+shared rows for it alone. A change that alters a stage's output on purpose (a stage
+version, new tools) needs that stage's rows, and every later stage's, recorded again.
 
 ### The synthetic test disc
 
@@ -724,8 +733,8 @@ cargo run -p ld-testkit --bin synthetic-disc -- source/synthetic.iso
 `scripts/double-build.sh` builds it three times for each standard, compares the
 images, manifests, key-sequence files and register maps byte for byte, and then runs
 `verify`. CI runs the script in the devcontainer, so the tools are the pinned ones, in
-one job on x86-64 and one on arm64 (GitHub's `ubuntu-24.04-arm` runners); each checks
-its own architecture's rows.
+one job on x86-64 and one on arm64 (GitHub's `ubuntu-24.04-arm` runners); both check
+the same rows.
 
 ### What the double build varies
 
@@ -751,15 +760,17 @@ The whole game was built once the same way, in one standard: a release binary bu
 a second checkout, `verify --standard pal --jobs 3` in an empty work cache in another
 directory (named with a space and a non-ASCII letter) with `TZ=Pacific/Kiritimati`,
 `LC_ALL=en_US.utf8`, umask 077, a fresh `HOME`, no `USER` and the clock three years
-ahead. It took 27 minutes; every stage matched its recorded aarch64 rows, and the
-image's SHA-256 was the recorded one. NTSC was not built this way.
+ahead. It took 27 minutes; every stage matched its recorded rows, and the image's
+SHA-256 was the recorded one. NTSC was not built this way. That was before the build
+was made the same on every architecture, with the rows of the time; it has not been
+repeated since.
 
 Not covered:
 
 - Another machine, CPU architecture, kernel or container. Across machines is CI's job:
-  its arm64 job checks, on another machine and CPU, the aarch64 rows recorded on a
-  development machine, and its x86-64 job checks the x86-64 rows. Between architectures
-  the outputs differ, so nothing checks that they match.
+  its arm64 job checks, on another machine and CPU, the rows recorded on a development
+  machine, and its x86-64 job checks the same rows on the other architecture. The real
+  game is checked across machines only by hand.
 - Another user ID, host name or file system type for the work cache beyond the two
   above; these need root or another machine.
 - A whole build interrupted part-way and then resumed. The cache only ever holds
@@ -771,38 +782,41 @@ Not covered:
 
 ### Recording an architecture's rows
 
-Where `expected-hashes.tsv` has no rows for an input, standard and architecture,
-`verify` prints that build's rows on stdout (its messages go to stderr) and fails; once
-the build is known to be right, the rows are copied into the table as printed, next to
-that input's other rows, and committed. They must come from the pinned tools, that is
-from the devcontainer.
+Where `expected-hashes.tsv` has no rows for an input and standard, `verify` prints that
+build's rows on stdout (its messages go to stderr), with `any` for the architecture,
+and fails; once the build is known to be right, the rows are copied into the table as
+printed, next to that input's other rows, and committed. They must come from the
+pinned tools, that is from the devcontainer. Rows are recorded on one architecture and
+checked on the others: a build on another architecture that differs from them is a
+determinism bug, to be understood before any rows of its own are recorded for it.
 
-- **Synthetic test disc, from CI.** Each architecture's `double build, verify and
-  backend parity` job runs `verify` last, so on an architecture with no rows it fails
-  there, after the three builds were found identical, and prints both standards' rows
-  (11 lines each). `scripts/double-build.sh` keeps them in
-  `target/double-build/verify.tsv`; the job's *Show what verify printed* step repeats
-  them in its log and on the run's summary page, under *verify on x86_64* or *verify on
-  aarch64*, and the next step keeps the file as the run's artifact `verify-x86_64` or
+- **Synthetic test disc, from CI or by hand.** `scripts/double-build.sh` runs `verify`
+  last, so with no rows it fails there, after the three builds were found identical,
+  and prints both standards' rows (11 lines each), kept in
+  `target/double-build/verify.tsv`. In CI, each architecture's `double build, verify
+  and backend parity` job's *Show what verify printed* step repeats them in its log
+  and on the run's summary page, under *verify on x86_64* or *verify on aarch64*, and
+  the next step keeps the file as the run's artifact `verify-x86_64` or
   `verify-aarch64` (the surest way to keep the tabs). Copy them into the table; the
   next run passes. A job that fails before `verify` (the parity test fails, or the
   three builds differ) prints no rows: fix that first.
-- **Myst Island, by hand.** On a machine of the architecture, in the devcontainer, with
-  the source disc in `source/`, run
+- **Myst Island, by hand.** In the devcontainer, with the source disc in `source/`, run
   `cargo run --release -p linking-disc -- --source source/<image>.iso verify > rows.tsv`:
   it builds both standards (about half an hour each) and writes each standard's rows
-  (11 lines each) to `rows.tsv`. CI cannot do this, as it has no game data.
+  (11 lines each) to `rows.tsv`. CI cannot do this, as it has no game data. On a
+  machine of another architecture the same command checks the recorded rows.
 
-A new architecture needs both, and an entry for its runner in the double-build job's
-matrix in `.github/workflows/ci.yml`.
+A new architecture needs an entry for its runner in the double-build job's matrix in
+`.github/workflows/ci.yml`, and a check of the real game on it.
 
 ### Rows still to record
 
-`expected-hashes.tsv` lacks these rows; a release needs every one of them.
+`expected-hashes.tsv` has `any` rows for both inputs in both standards. What is still
+to check before a release:
 
-| Input | Standards | Architecture | Where they come from |
+| Input | Standards | Architecture | What is left |
 |---|---|---|---|
-| `synthetic-test` | PAL, NTSC | `x86_64` | The x86-64 double-build job of the first CI run since the image writer became native; until they are recorded, that job fails at `verify`. |
-| `myst-me-win-1999` | PAL, NTSC | `x86_64` | An x86-64 machine with the source disc. |
+| `synthetic-test` | PAL, NTSC | `x86_64` | CI's x86-64 double-build job passing on the shared rows. A build with the pinned x86-64 ffmpeg under qemu-user on aarch64 gave the same images. |
+| `myst-me-win-1999` | PAL, NTSC | `x86_64` | `verify` on an x86-64 machine with the source disc. Under qemu-user, the pinned x86-64 ffmpeg decoded the smallest movie of each of the game's video codecs (Cinepak, QuickTime RLE, RPZA, SMC, Sorenson Video 1) to the same pictures as on aarch64, and encoded the smallest soundtrack of each audio codec (QDesign 2, IMA ADPCM, 8-bit PCM) and a 22,050 Hz test tone to the same AC-3 (without `-cpuflags 0`, every sound differed); the whole game has not been built for x86-64. |
 
-Remove a row from this table once its hashes are committed.
+Remove a row from this table once it is checked.

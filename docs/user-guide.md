@@ -207,11 +207,12 @@ a first build: about 27 minutes per standard on the machine above. If every step
 it prints `every stage as expected` with the image's SHA-256, and removes its build; if
 not, it keeps the build in `work/verify/` for comparison and fails.
 
-Expected hashes are recorded per processor architecture, because ffmpeg is not
-guaranteed to produce the same bytes on different processors. They are currently
-recorded for **ARM64 only** (such as Apple Silicon Macs). On an x86-64 (Intel or AMD)
-computer, `verify` prints the hashes of your build and reports that there are none to
-compare them with; that is not an error in your build.
+The expected hashes are the same on every processor architecture: the build avoids
+the parts of ffmpeg that give different bytes on different processors. The real game's
+hashes have been checked on **ARM64** (such as Apple Silicon Macs). On x86-64 (Intel or
+AMD) the build is meant to give the same bytes, and the project's synthetic test disc
+does, but the real game has not yet been checked there; if `verify` reports a difference
+on an x86-64 computer, please report it, with the stage it names.
 
 A quicker check of an image you have already built is its SHA-256, which is also in its
 manifest:
@@ -220,9 +221,9 @@ manifest:
 sha256sum out/linking-disc-pal.iso
 ```
 
-On ARM64, at the current version, the PAL image's SHA-256 is
-`fff9766c6a18209d8da2977c866b403c4ca6448d621f203cff6d40e3fcf5be43` and the NTSC
-image's `5cd56aa06a73d43f75303b4a76033bd5cedeb112abd6c0e57fc6afb127207d1f`. Other
+At the current version, the PAL image's SHA-256 is
+`4e2addcdcf1b513b54ce27899f02e9108be3508f26196adb8205f4ae622b2ee2` and the NTSC
+image's `7ccf33f2f90cc9f094fdbd895aa38313171d14a1b6f24909b58c2f0bb20c9b5d`. Other
 versions of the program give other images. Each release's hashes are in
 [CHANGELOG.md](../CHANGELOG.md), and [release.md › Checking a build against a
 release](release.md#checking-a-build-against-a-release) shows how to check that your

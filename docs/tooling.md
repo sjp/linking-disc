@@ -123,11 +123,18 @@ To upgrade the tools, bump the snapshot date and the expected versions together:
 
 Put the source ISO in `source/` (git-ignored) inside the workspace.
 
-**CPU architecture is part of the environment.** ffmpeg picks SIMD code at run time
-for the CPU, and `bitexact` does not make all of it give the same bytes as its C code:
-the MPEG-2 encoder's forward DCT on both architectures and its inverse DCT on arm64,
-and the resampler and AC-3 encoder, give different results on x86-64 and arm64. So the
-encoded stills, clips and sound differ between them, and expected hashes are recorded
-per standard *and* per architecture (`expected-hashes.tsv`). CI's double build runs on
-both; the synthetic test disc's rows of an architecture are copied from its CI job
+**CPU architecture is not part of the environment.** ffmpeg picks code written for
+the CPU at run time, and `bitexact` does not make all of it give the same bytes as its
+C code: left to choose, the MPEG-2 encoder's forward DCT on both architectures and its
+inverse DCT on arm64, and the resampler and AC-3 encoder, give different results on
+x86-64 and arm64. So the pipeline names its choices: the MPEG-2 encoder runs with
+`-dct int -idct simple` (ffmpeg's C integer forward DCT and simple inverse DCT, about
+6 % slower, the same picture quality), and every command that decodes a movie or
+resamples and encodes sound runs with `-cpuflags 0` (ffmpeg's plain C code throughout,
+about 14 % slower for sound). The synthetic test disc then builds to the same bytes on
+aarch64 and, under emulation (the pinned amd64 ffmpeg run with qemu-user), on x86-64,
+in both standards, and expected hashes are recorded once for every architecture
+(`any` in `expected-hashes.tsv`). CI's double build runs on both and checks those rows;
+the real game has been built only on aarch64, so its rows are still to be confirmed on
+x86-64
 ([authoring.md › Recording an architecture's rows](authoring.md#recording-an-architectures-rows)).

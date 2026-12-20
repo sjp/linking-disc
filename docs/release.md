@@ -7,8 +7,9 @@ themselves, from their own copy of the game, as the [user guide](user-guide.md)
 describes, and can check that their image is the one the release recorded
 ([below](#checking-a-build-against-a-release)).
 
-What a release promises is its hashes: for each known input, video standard and CPU
-architecture, the rows of `expected-hashes.tsv` at the tag
+What a release promises is its hashes: for each known input and video standard, the
+rows of `expected-hashes.tsv` at the tag, the same on every CPU architecture (`any`),
+unless an architecture has rows of its own
 ([authoring.md › Verification](authoring.md#verification)). Built in the
 devcontainer, the release gives exactly those bytes, stage by stage, up to the image.
 
@@ -54,7 +55,8 @@ with the release's, so a change to any recorded hash is treated as breaking:
 
 Before 1.0 the minor number does the major's job, as Cargo reads `0.x` versions.
 **1.0.0** is for when Phase 6 ([tooling.md › Phasing](tooling.md#phasing)) is done: the
-disc played on hardware DVD players and every architecture's rows recorded.
+disc played on hardware DVD players and every known input's rows confirmed on every
+architecture in CI's matrix.
 
 ## The checklist
 
@@ -71,8 +73,8 @@ does. Some steps need CI or another machine; they are marked.
 2. **The checks** of [CONTRIBUTING.md › Checks](../CONTRIBUTING.md#checks): `cargo fmt`,
    `cargo clippy`, `cargo test` and `scripts/check-no-game-data.sh`.
 3. **CI passes** on the commit, every job, including the `double build, verify and
-   backend parity` job of each architecture in the matrix. That job is the only check of
-   the synthetic disc on x86-64 *(CI)*.
+   backend parity` job of each architecture in the matrix. That job is the only check
+   that the synthetic disc builds to the shared rows on x86-64 *(CI)*.
 4. **The double build**, `scripts/double-build.sh`, in the devcontainer
    ([authoring.md › The synthetic test disc](authoring.md#the-synthetic-test-disc) and
    [› What the double build varies](authoring.md#what-the-double-build-varies)). CI runs
@@ -82,7 +84,9 @@ does. Some steps need CI or another machine; they are marked.
 6. **The real game, on each architecture** *(a machine of each architecture with the
    source disc; CI has no game data)*:
    - `linking-disc verify`, both standards, from an empty work cache, with every stage
-     as recorded; best from a second checkout in another directory, as in
+     as recorded (the shared rows: a build on another architecture that differs from
+     them is a determinism bug to understand before the release); best from a second
+     checkout in another directory, as in
      [What the double build varies](authoring.md#what-the-double-build-varies) (about
      half an hour per standard);
    - after `linking-disc extract`, the ignored tests that need game data:
@@ -93,8 +97,9 @@ does. Some steps need CI or another machine; they are marked.
      stage, take about 25 minutes. On a machine with less than 16 GB of memory, run
      them with `--test-threads=2`, and leave out `real_tree`'s alcove test
      (`--skip the_alcove_needs_the_pilot`), which runs out of memory in 11 GB.
-7. **Hash rows for every architecture.** `expected-hashes.tsv` has rows for every
-   known input, in both standards, on every architecture in CI's matrix, and
+7. **Hash rows for every input.** `expected-hashes.tsv` has rows for every known
+   input, in both standards, that hold on every architecture in CI's matrix (step 6
+   checked them), and
    [authoring.md › Rows still to record](authoring.md#rows-still-to-record) is empty.
    How each is recorded:
    [› Recording an architecture's rows](authoring.md#recording-an-architectures-rows).
@@ -103,11 +108,11 @@ does. Some steps need CI or another machine; they are marked.
    release's notes which were tried and how it played *(a person and hardware
    players)*.
 9. **The user guide** is up to date with the release: the build times, the image sizes,
-   the architectures with rows and the image hashes it quotes
+   the architectures the hashes were checked on and the image hashes it quotes
    ([user-guide.md › Check the build](user-guide.md#check-the-build-optional)).
 10. **The changelog.** In `CHANGELOG.md`, move the notes under *Unreleased* into a
-    section for the version, with the release date and the images' SHA-256 for each
-    architecture, and leave *Unreleased* empty above it.
+    section for the version, with the release date, the images' SHA-256 and the
+    architectures they were checked on, and leave *Unreleased* empty above it.
 11. **Commit** the version, `Cargo.lock` and changelog as `Release X.Y.Z`, **tag** it
     with an annotated tag, `git tag -a vX.Y.Z -m "X.Y.Z"`, and push the commit and the
     tag.
@@ -137,7 +142,8 @@ does. Some steps need CI or another machine; they are marked.
 3. **Check the image**, either with `verify`, which builds the game again from an empty
    cache and compares every stage with the release's rows, or by comparing
    `sha256sum out/linking-disc-<standard>.iso` with the hash in the release's
-   `CHANGELOG.md` section for your architecture
-   ([user-guide.md › Check the build](user-guide.md#check-the-build-optional)). Where
-   the release has no rows for your architecture, `verify` prints your build's rows
-   and fails; that is not an error in your build.
+   `CHANGELOG.md` section
+   ([user-guide.md › Check the build](user-guide.md#check-the-build-optional)). The
+   hashes are meant to be the same on every architecture; the section says which ones
+   they were checked on. If your build differs, `verify` names the first stage that
+   differs.

@@ -100,7 +100,8 @@ Rules:
 - **Cache keys include the standard**, so building both from one `work/` directory
   doesn't mix their outputs.
 - **Determinism is per standard.** `verify` records an expected hash for each
-  standard (and, for now, each CPU architecture; see tooling.md), and CI builds both.
+  standard, the same on every CPU architecture (ffmpeg runs its C code where its code
+  for the CPU would differ; see tooling.md), and CI builds both, on x86-64 and arm64.
 
 ## Save codes
 
@@ -263,6 +264,9 @@ Determinism is a design requirement, not a hope. Rules:
   use `BTreeMap` or explicit sorts.
 - **Deterministic encoders:** ffmpeg run with `-threads 1` (or verified-deterministic
   threading) and `-flags +bitexact -fflags +bitexact`; encoder settings fixed in code.
+  The MPEG-2 encoder's DCTs are named (`-dct int -idct simple`) and movie decoding and
+  sound run ffmpeg's plain C code (`-cpuflags 0`), so no SIMD code that differs between
+  CPUs is used and the output is the same on x86-64 and arm64.
 - **Verification:** `linking-disc verify` rebuilds and compares hashes; CI (using
   synthetic data) builds cold, warm and varied (another checkout path, directory, time
   zone, locale, umask, `--jobs` and clock) and diffs

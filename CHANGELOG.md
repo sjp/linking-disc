@@ -13,7 +13,7 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 The first release: the whole of Myst Masterpiece Edition (Windows), built from the
 user's own disc image into a DVD-Video image that can be played through to every
 ending with a DVD remote. It is a 0.x release because the disc has not yet been played
-on a hardware DVD player, and not every architecture's hashes are recorded.
+on a hardware DVD player, and the real game's hashes are not yet checked on x86-64.
 
 ### What it does
 
@@ -46,7 +46,10 @@ on a hardware DVD player, and not every architecture's hashes are recorded.
   and names the first stage whose hash differs from `expected-hashes.tsv`.
   `scripts/double-build.sh` builds the synthetic test disc three ways, varying the
   checkout, directory, environment, clock and cache, and CI runs it on x86-64 and
-  arm64 ([authoring.md › Verification](docs/authoring.md#verification)). The real
+  arm64 ([authoring.md › Verification](docs/authoring.md#verification)). The hashes
+  are the same on every CPU architecture: the MPEG-2 encoder runs with
+  `-dct int -idct simple` and movie decoding and sound with `-cpuflags 0`, so none of
+  ffmpeg's SIMD code that differs between x86-64 and arm64 is used. The real
   backend parity tests play the whole game's stills-only disc, from both backends, in
   libdvdnav in both standards.
 - **A [user guide](docs/user-guide.md)**: making an image of the CD, building, checking
@@ -54,13 +57,15 @@ on a hardware DVD player, and not every architecture's hashes are recorded.
 
 ### Hashes
 
-| Architecture | PAL image SHA-256 | NTSC image SHA-256 |
-|---|---|---|
-| aarch64 | `fff9766c6a18209d8da2977c866b403c4ca6448d621f203cff6d40e3fcf5be43` | `5cd56aa06a73d43f75303b4a76033bd5cedeb112abd6c0e57fc6afb127207d1f` |
-| x86-64 | not yet recorded | not yet recorded |
+| Standard | Image SHA-256 |
+|---|---|
+| PAL | `4e2addcdcf1b513b54ce27899f02e9108be3508f26196adb8205f4ae622b2ee2` |
+| NTSC | `7ccf33f2f90cc9f094fdbd895aa38313171d14a1b6f24909b58c2f0bb20c9b5d` |
 
-The x86-64 rows, and the synthetic test disc's, are listed in
-[authoring.md › Rows still to record](docs/authoring.md#rows-still-to-record).
+The same on every architecture. Built and checked on aarch64; the synthetic test disc
+also builds to its rows on x86-64 under emulation, and CI checks it on x86-64. The
+real game is still to be checked on x86-64
+([authoring.md › Rows still to record](docs/authoring.md#rows-still-to-record)).
 
 ### Known limitations
 
