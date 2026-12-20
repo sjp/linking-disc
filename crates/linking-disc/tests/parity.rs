@@ -24,12 +24,13 @@
 //!
 //! The synthetic disc is checked by default. The real game needs the real source disc
 //! in `source/`, so its tests are ignored by default; run them with
-//! `cargo test -p linking-disc --release --test parity -- --ignored`. One builds the
-//! whole game, in PAL only ([`WHOLE_GAME_STANDARDS`]); the other one age alone,
-//! Channelwood ([`CUT`]), in both standards, a quicker check. Their states are far too
-//! many to visit each, so they play the check's path to each menu (the shortest key
-//! sequence, as in `….paths.txt`) and then every key from where each path leads. The
-//! replay's output is read a sequence at a time, as the whole game's takes gigabytes.
+//! `cargo test -p linking-disc --release --test parity -- --ignored`. Two build the
+//! whole game, one in each standard, taking turns ([`WHOLE_GAME`]); the other one age
+//! alone, Channelwood ([`CUT`]), in both standards, a quicker check. Their states are
+//! far too many to visit each, so they play the check's path to each menu (the shortest
+//! key sequence, as in `….paths.txt`) and then every key from where each path leads.
+//! The replay's output is read a sequence at a time, as the whole game's takes
+//! gigabytes.
 //!
 //! The builds need the pinned external tools, and the replay a C compiler, `pkg-config`
 //! and libdvdnav's development files; the tests are skipped, with a message, where one
@@ -40,6 +41,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, PoisonError};
 
 use ld_cache::Digest;
 use ld_cache::fs::sorted_dir_entries;
@@ -62,12 +64,6 @@ const AGES: [&str; 6] = ["myst", "stone", "mechan", "selen", "channel", "dunny"]
 /// standards: Channelwood, 911 menus in 11 titlesets under dvdauthor's limits, none of
 /// its scenes more than 33. It is a quicker check than the whole game.
 const CUT: &str = "channel";
-
-/// The standards the whole real game's test builds: PAL only. One standard takes about
-/// an hour and a half (two builds, two compilations for the check's paths and 44,528
-/// key sequences replayed on each image); NTSC's program is the same but for its
-/// rectangles, and the Channelwood test plays both.
-const WHOLE_GAME_STANDARDS: [VideoStandard; 1] = [VideoStandard::Pal];
 
 /// What the test plays: from first play, each sequence of keys and then every key.
 #[derive(Clone, Copy)]
@@ -691,17 +687,34 @@ fn both_backends_play_an_age_of_the_real_game_as_ld_vm_does() {
     );
 }
 
-#[test]
-#[ignore = "needs the real source disc in source/"]
-fn both_backends_play_the_whole_real_game_as_ld_vm_does() {
+/// Held while the whole real game is played in one standard: each standard peaks at
+/// about 5 GB, so the two take turns rather than run side by side.
+static WHOLE_GAME: Mutex<()> = Mutex::new(());
+
+/// Builds the whole real game in `standard` with both backends and checks that both
+/// play as `ld-vm` does, along the check's paths.
+fn whole_real_game(standard: VideoStandard) {
     let Some(source) = real_source() else {
         return;
     };
-    let scratch = ScratchDir::new("linking-disc-parity-whole");
+    let _turn = WHOLE_GAME.lock().unwrap_or_else(PoisonError::into_inner);
+    let scratch = ScratchDir::new(&format!("linking-disc-parity-whole-{standard}"));
     let source = source.to_str().unwrap();
     both_backends_play_alike(
         scratch.path(),
         (source, None, Explore::CheckPaths),
-        &WHOLE_GAME_STANDARDS,
+        &[standard],
     );
+}
+
+#[test]
+#[ignore = "needs the real source disc in source/"]
+fn both_backends_play_the_whole_real_game_in_pal_as_ld_vm_does() {
+    whole_real_game(VideoStandard::Pal);
+}
+
+#[test]
+#[ignore = "needs the real source disc in source/"]
+fn both_backends_play_the_whole_real_game_in_ntsc_as_ld_vm_does() {
+    whole_real_game(VideoStandard::Ntsc);
 }
