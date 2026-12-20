@@ -20,9 +20,11 @@
 #
 #     scripts/double-build.sh [scratch directory]
 #
-# The scratch directory (default: target/double-build) is emptied first. The second
-# checkout's binary is built in the same target directory, so that dependencies are not
-# compiled again; the worktree and the varied build's directory are removed on exit.
+# The scratch directory (default: target/double-build) is emptied first; verify's
+# standard output (the rows to record, where the table has none for this architecture)
+# is kept in it as verify.tsv. The second checkout's binary is built in the same target
+# directory, so that dependencies are not compiled again; the worktree and the varied
+# build's directory are removed on exit.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -111,4 +113,5 @@ if [ "$failures" -gt 0 ]; then
 fi
 
 mkdir -p "$scratch/verify"
-(cd "$scratch/verify" && "$scratch/bin1/linking-disc" --source "$source_iso" verify)
+(cd "$scratch/verify" && "$scratch/bin1/linking-disc" --source "$source_iso" verify) |
+    tee "$scratch/verify.tsv"
