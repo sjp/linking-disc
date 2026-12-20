@@ -178,9 +178,8 @@ so its results are a good sign for VLC but not a substitute for it, and say noth
 hardware players.
 
 - **By hand, on the built images.** The parity test's replay program
-  (`linking-disc/tests/dvdnav/replay.c`), with a local change to treat a menu whose
-  movie loops as shown (the committed program waits for a still, which a looping menu
-  never reaches), replayed the keys of steps 5 to 9 on the PAL and NTSC images of the
+  (`linking-disc/tests/dvdnav/replay.c`), which takes a menu whose movie loops as
+  shown, replayed the keys of steps 5 to 9 on the PAL and NTSC images of the
   versions in the table, each hashing to its value in `expected-hashes.tsv`. From
   first play it went through the opening to the dock; Title, *Enter code* and the
   keypad loaded each code to D'ni's arrival or the library, or showed "Code not

@@ -263,7 +263,10 @@ coming back to the entry scene, or a new game from the title menu, does not play
 it runs the post commands; anywhere else it does nothing. The check tries it on every
 menu that plays clips, so a chain is reached, left and counted as any menu is, and a
 chain without buttons has a way out when its end leads on. The parity test's replay in
-libdvdnav knows only the remote's keys (`Key::REMOTE`) and builds with `--stills-only`.
+libdvdnav knows only the remote's keys (`Key::REMOTE`): it plays through chains and
+cues by itself, and takes a look in motion as shown once its cell loops
+([authoring.md › Backend parity](authoring.md#backend-parity)). The backend comparison
+builds with `--stills-only`.
 
 ### The remote's menus
 

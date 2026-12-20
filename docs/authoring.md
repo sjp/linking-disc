@@ -387,6 +387,16 @@ encoder](#the-native-subpicture-encoder)); an index no kept pixel has never show
 its colours (which spumux makes black and transparent, where the native muxer writes
 the same four colours on every menu) are left out.
 
+After a key the replay plays on until the player shows a still, passing chains of clips
+and cues. A look in motion never shows one: its chain links back to itself when its
+cell ends, with the buttons live all along. So a cell of a titleset's menu that plays
+again with no other program chain in between is taken as the menu shown, and its line
+ends with `looping`; the stills-only builds have no such menu. A second test builds the
+synthetic disc natively with its clips, in PAL, and replays the check's path to each
+menu and then every key: after each key, the menu and button shown are those `ld-vm`
+reaches once it has waited (`Key::Wait`) through any chain or cue, and a menu marked
+`looping` is exactly one whose wait comes back to it (the synthetic disc's 1 s loop).
+
 The synthetic disc is checked in CI, in the devcontainer (which has libdvdnav's
 development files). The same test on the real game is ignored by default, since it
 needs the source disc (`cargo test -p linking-disc --release --test parity -- --ignored`).
