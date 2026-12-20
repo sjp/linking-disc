@@ -395,18 +395,19 @@ instead of every state it plays, from first play, the check's path to each menu 
 shortest key sequence, as in `….paths.txt`), then every key from where each leads;
 every look the check reaches is shown, and compared between the backends. The
 replay's output is read one sequence at a time, as for the whole game it takes about
-5 GB. There are two real tests:
+5 GB. There are three real tests:
 
-- the whole game, in PAL only: 6,500 menus in 7 titlesets natively and 6,596 in 89
-  under dvdauthor's limits; 44,528 key sequences on each image, every one played as
-  `ld-vm` plays it, and the 2,646 looks shown the same on both. It takes 5,524 s (two
-  cold builds of about 20 minutes each, the test's own compilation of each for the
-  check's paths, about 18 minutes each, and two replays of about 10 minutes), at a
-  peak of 4.2 GB. NTSC is left out for the time: its program is the same but for the
-  rectangles, and the next test plays both standards;
-- one age alone (`build --stack channel`), in both standards: Channelwood (under
-  dvdauthor's limits 911 menus in 11 titlesets, 904 natively; no scene has more than
-  33 looks), with its state, puzzles and save code, in about 17 minutes.
+- the whole game, once in each standard: 7,107 menus natively and 7,211 under
+  dvdauthor's limits; 45,312 key sequences on each image, every one played as `ld-vm`
+  plays it, and the 2,580 looks shown the same on both. One standard takes about
+  66 minutes (two cold builds, the test's own compilation of each for the check's
+  paths, and two replays) at a peak of about 5 GB, so the two take turns rather than
+  run side by side, which would not fit in 11 GB;
+- one age alone (`build --stack channel`), in both standards: Channelwood (916 menus
+  under dvdauthor's limits, 909 natively; no scene has more than 33 looks), with its
+  state, puzzles and save code, in about 17 minutes, alongside the whole game.
+
+All three take 8,298 s together (2 h 18 min), at a peak of 5.8 GB.
 
 ## The build command
 
