@@ -54,7 +54,8 @@ yet checked on x86-64.
   `-dct int -idct simple` and movie decoding and sound with `-cpuflags 0`, so none of
   ffmpeg's SIMD code that differs between x86-64 and arm64 is used. The real
   backend parity tests play the whole game's stills-only disc, from both backends, in
-  libdvdnav in both standards.
+  libdvdnav in both standards
+  ([report](docs/reports/phase-6-hardening.md)).
 - **A [user guide](docs/user-guide.md)**: making an image of the CD, building, checking
   the build, playing and burning the disc.
 
@@ -81,6 +82,6 @@ real game is still to be checked on x86-64
 - What differs from the PC game:
   [user-guide.md › What differs from the PC game](docs/user-guide.md#what-differs-from-the-pc-game).
 - Everything else left open:
-  [Phase 4 report › Left open](docs/reports/phase-4-media.md#left-open) and
-  [Phase 5 report › Left open](docs/reports/phase-5-native-backends.md#left-open).
-  Since those reports, the whole game's parity test has been run in NTSC too.
+  [Phase 4 report › Left open](docs/reports/phase-4-media.md#left-open),
+  [Phase 5 report › Left open](docs/reports/phase-5-native-backends.md#left-open)
+  and [Phase 6 report › Left open](docs/reports/phase-6-hardening.md#left-open).
