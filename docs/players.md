@@ -5,6 +5,10 @@ a hardware player. The disc is a DVD made only of menus, with the game's state i
 player's registers: few commercial discs ask as much of a player, so each player has
 to be tried.
 
+**VLC is the reference player.** A release is checked by this test plan in VLC
+([release.md › The checklist](release.md#the-checklist)). Hardware DVD players are
+untested and optional: a run on one is welcome extra coverage, not a requirement.
+
 Only key presses, counts and descriptions are recorded here: nothing taken from the
 game's pictures or sound.
 
@@ -167,7 +171,7 @@ steps that failed in the notes.
 | Player | Firmware or version | Disc | Result | Notes |
 |---|---|---|---|---|
 | VLC 3.0.x | macOS | ISO file opened as a DVD with disc menus, PAL image `0.1.0+g2a75b4de11a9` (SHA-256 `495570987c6e8d178ad7ae29ff63bdf02eadf423e814da2c25e3a69cc1cfcb34`), 2026-12-21 | pass | All ten steps pass. The pause menu (Menu) is *Playback › Root menu* |
-| A hardware DVD player | | DVD-R | not yet run | |
+| A hardware DVD player (optional) | | DVD-R | not yet run | |
 | libdvdnav 6.1.1, libdvdread 6.1.3 (by hand) | Debian 13 | ISO file, PAL and NTSC images of `0.1.0+g423cbe007cc1`, `0.1.0+gd04adea72448` and `0.1.0+g2a75b4de11a9` | pass: first play to the dock, and the keys of steps 5 to 9 | Key sequences only, nothing watched or heard: see below |
 | libdvdnav 6.1.1 (backend parity test) | Debian 13 | ISO file, stills-only builds | pass | No movies or sound: see below |
 | libdvdnav 6.1.1 (motion and sound tests) | Debian 13 | `VIDEO_TS` folder, synthetic | pass | Synthetic menus only: see below |

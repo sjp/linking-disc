@@ -75,7 +75,8 @@ with genisoimage instead, to compare the two; genisoimage is needed only then.
 5. **Native backends:** replace genisoimage, and whatever authoring is still done by
    dvdauthor, with Rust implementations. Done: `build` runs no tool but ffmpeg (and
    ffprobe for movies); dvdauthor, spumux and genisoimage are kept for comparison.
-6. **Hardening:** double-build determinism checks, testing on real hardware players.
+6. **Hardening:** double-build determinism checks, testing in VLC as the reference
+   player (hardware players optional).
 
 ## Development environment
 

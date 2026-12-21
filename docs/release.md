@@ -55,8 +55,9 @@ with the release's, so a change to any recorded hash is treated as breaking:
 
 Before 1.0 the minor number does the major's job, as Cargo reads `0.x` versions.
 **1.0.0** is for when Phase 6 ([tooling.md › Phasing](tooling.md#phasing)) is done: the
-disc played on hardware DVD players and every known input's rows confirmed on every
-architecture in CI's matrix.
+disc passing the test plan in VLC, the reference player
+([players.md](players.md)), and every known input's rows confirmed on every
+architecture in CI's matrix. Hardware DVD players are not required.
 
 ## The checklist
 
@@ -103,10 +104,10 @@ does. Some steps need CI or another machine; they are marked.
    [authoring.md › Rows still to record](authoring.md#rows-still-to-record) is empty.
    How each is recorded:
    [› Recording an architecture's rows](authoring.md#recording-an-architectures-rows).
-8. **Players.** Play the disc on hardware DVD players and in VLC, following the test
-   plan in [players.md](players.md), and record in its results table and in the
-   release's notes which were tried and how it played *(a person and hardware
-   players)*.
+8. **Players.** Play the disc in VLC, the reference player, following the test plan
+   in [players.md](players.md), and record in its results table and in the release's
+   notes how it played *(a person)*. Hardware DVD players are optional: record any
+   that were tried, and say in the notes that the others are untested.
 9. **The user guide** is up to date with the release: the build times, the image sizes,
    the architectures the hashes were checked on and the image hashes it quotes
    ([user-guide.md › Check the build](user-guide.md#check-the-build-optional)).

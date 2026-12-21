@@ -239,9 +239,10 @@ puzzles, pages and endings work as in the game.
 **Testing status.** The program's own DVD player plays the disc's program through to
 every ending, and the disc has been read and replayed by libdvdnav, the DVD library
 used by VLC. It has been played by hand in VLC 3 on macOS, passing every step of the
-test plan in [players.md](players.md), but not yet on a hardware DVD player. That page
-has the plan, which works on any player, the results so far and what to watch for on a
-hardware player; reports of how it plays on yours are welcome.
+test plan in [players.md](players.md). VLC is the reference player: a release is
+checked in it. Hardware DVD players are untested. That page has the plan, which works
+on any player, the results so far and what to watch for on a hardware player; reports
+of how it plays on yours are welcome.
 
 ### On a computer: VLC
 

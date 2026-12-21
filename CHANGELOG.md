@@ -12,8 +12,8 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 
 The first release: the whole of Myst Masterpiece Edition (Windows), built from the
 user's own disc image into a DVD-Video image that can be played through to every
-ending with a DVD remote. It is a 0.x release because the disc has not yet been played
-on a hardware DVD player, and the real game's hashes are not yet checked on x86-64.
+ending with a DVD remote. It is a 0.x release because the real game's hashes are not
+yet checked on x86-64.
 
 ### What it does
 
@@ -72,8 +72,9 @@ real game is still to be checked on x86-64
 
 ### Known limitations
 
-- Not yet played on a hardware DVD player. Played in VLC 3 on macOS, following
-  [players.md](docs/players.md)'s test plan: every step passes.
+- Played in VLC 3 on macOS, the reference player, following
+  [players.md](docs/players.md)'s test plan: every step passes. Hardware DVD players
+  are untested.
 - Views are silent but for music cues, movies and clicks: the game's background
   sound is not on the disc; a few movies, sounds and pieces of music are not either
   ([Phase 4 report › What does not play, and why](docs/reports/phase-4-media.md#what-does-not-play-and-why)).
