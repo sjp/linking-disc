@@ -238,18 +238,18 @@ puzzles, pages and endings work as in the game.
 
 **Testing status.** The program's own DVD player plays the disc's program through to
 every ending, and the disc has been read and replayed by libdvdnav, the DVD library
-used by VLC. The finished disc has not yet been played on a hardware DVD player, nor
-played through by hand in VLC. [players.md](players.md) has a short test plan for any
-player, the results so far and what to watch for on a hardware player; reports of how
-it plays on yours are welcome.
+used by VLC. It has been played by hand in VLC 3 on macOS, passing every step of the
+test plan in [players.md](players.md), but not yet on a hardware DVD player. That page
+has the plan, which works on any player, the results so far and what to watch for on a
+hardware player; reports of how it plays on yours are welcome.
 
 ### On a computer: VLC
 
 VLC plays DVD menus from an image file. Open the `.iso` with *Media › Open Disc…*,
 choose *DVD*, leave *No disc menus* unticked, and browse to the file (or drag the `.iso`
 onto VLC's window). Use the arrow keys and Enter to move between and press buttons.
-The remote's Menu and Title keys are VLC's disc-menu commands (the *Playback* menu, and
-the keyboard shortcuts listed under *Tools › Preferences › Hotkeys*).
+The remote's Menu key, which opens the pause menu, is *Playback › Root menu*; the Title
+key is VLC's other disc-menu command, the disc's title menu.
 
 mpv does not support DVD menus and cannot play the disc.
 

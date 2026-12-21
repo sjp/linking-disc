@@ -72,7 +72,8 @@ real game is still to be checked on x86-64
 
 ### Known limitations
 
-- Not yet played on a hardware DVD player, nor played through by hand in VLC.
+- Not yet played on a hardware DVD player. Played in VLC 3 on macOS, following
+  [players.md](docs/players.md)'s test plan: every step passes.
 - Views are silent but for music cues, movies and clicks: the game's background
   sound is not on the disc; a few movies, sounds and pieces of music are not either
   ([Phase 4 report › What does not play, and why](docs/reports/phase-4-media.md#what-does-not-play-and-why)).

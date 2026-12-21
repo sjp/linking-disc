@@ -166,7 +166,7 @@ steps that failed in the notes.
 
 | Player | Firmware or version | Disc | Result | Notes |
 |---|---|---|---|---|
-| VLC | | ISO file | not yet run | |
+| VLC 3.0.x | macOS | ISO file opened as a DVD with disc menus, PAL image `0.1.0+g2a75b4de11a9` (SHA-256 `495570987c6e8d178ad7ae29ff63bdf02eadf423e814da2c25e3a69cc1cfcb34`), 2026-12-21 | pass | All ten steps pass. The pause menu (Menu) is *Playback › Root menu* |
 | A hardware DVD player | | DVD-R | not yet run | |
 | libdvdnav 6.1.1, libdvdread 6.1.3 (by hand) | Debian 13 | ISO file, PAL and NTSC images of `0.1.0+g423cbe007cc1`, `0.1.0+gd04adea72448` and `0.1.0+g2a75b4de11a9` | pass: first play to the dock, and the keys of steps 5 to 9 | Key sequences only, nothing watched or heard: see below |
 | libdvdnav 6.1.1 (backend parity test) | Debian 13 | ISO file, stills-only builds | pass | No movies or sound: see below |
@@ -244,8 +244,8 @@ percent.
   progress or resumes in the wrong view: watch steps 4 to 6.
 - **The Menu and Title keys.** The pause menu is the titleset's root menu and the
   title menu the disc's title menu. A player that offers only one of these keys, or
-  maps them differently, cannot reach the other (VLC's disc-menu command calls the
-  title menu, with the root menu as a fallback).
+  maps them differently, cannot reach the other (in VLC, *Playback › Root menu* opens
+  the pause menu).
 - **Long command chains.** Program chains of up to 128 commands, the format's limit,
   such as the save code's loader (161 commands in 8 chains, the longest 101,
   [dvd-limits.md › Entering a save code](dvd-limits.md#entering-a-save-code)). Watch
