@@ -98,22 +98,6 @@ pub enum Sound<'a> {
         /// How long the fade at its end lasts.
         fade_millis: u32,
     },
-    /// A sound resource (a RIFF WAVE file) played over and over, as the game loops a
-    /// card's background sound, from `from_millis` into it for `millis`, faded in over
-    /// its first `fade_in_millis` and out over its last `fade_millis`.
-    WaveLooped {
-        /// The sound resource's bytes.
-        bytes: &'a [u8],
-        /// Where the part starts, counted along the loop: past the sound's end it
-        /// starts again from its start.
-        from_millis: u32,
-        /// How long the part plays.
-        millis: u32,
-        /// How long the fade at its start lasts.
-        fade_in_millis: u32,
-        /// How long the fade at its end lasts.
-        fade_millis: u32,
-    },
 }
 
 /// A sound encoded as an AC-3 elementary stream.
@@ -147,54 +131,28 @@ fn seconds(millis: u32) -> String {
 }
 
 /// The part of a sound to encode: from `from` to `to` milliseconds (its end if
-/// `None`), faded in over its first `fade_in` and out over its last `fade_out` if it has
-/// an end, of the sound played over and over if `looped`.
+/// `None`), faded out over its last `fade_out` if it has an end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Part {
     from: u32,
     to: Option<u32>,
-    fade_in: u32,
     fade_out: u32,
-    looped: bool,
 }
 
 impl Part {
     /// The part from `from` to `to`, faded out over its last `fade_out`.
     fn cut(from: u32, to: Option<u32>, fade_out: u32) -> Part {
-        Part {
-            from,
-            to,
-            fade_in: 0,
-            fade_out,
-            looped: false,
-        }
+        Part { from, to, fade_out }
     }
 }
 
-/// The ffmpeg filters that loop a sound if asked, cut the part and start it at time
-/// zero, then fade it in and out as asked.
+/// The ffmpeg filters that cut the part and start it at time zero, then fade it out as
+/// asked.
 fn part_filters(part: Part) -> String {
-    let Part {
-        from,
-        to,
-        fade_in,
-        fade_out,
-        looped,
-    } = part;
+    let Part { from, to, fade_out } = part;
     let end = to.map_or(String::new(), |to| format!(":end={}", seconds(to)));
-    // Looped without end: `size` is the most samples the filter holds, more than any
-    // sound resource has.
-    let mut filters = if looped {
-        "aloop=loop=-1:size=2147483647,".to_owned()
-    } else {
-        String::new()
-    };
-    filters += &format!("atrim=start={}{end},asetpts=PTS-STARTPTS", seconds(from));
+    let mut filters = format!("atrim=start={}{end},asetpts=PTS-STARTPTS", seconds(from));
     let length = to.map(|to| to.saturating_sub(from));
-    if fade_in > 0 {
-        let fade = length.map_or(fade_in, |l| fade_in.min(l));
-        filters += &format!(",afade=t=in:st=0:d={}", seconds(fade));
-    }
     if let Some(length) = length
         && fade_out > 0
     {
@@ -221,19 +179,6 @@ fn cut_of(sound: Sound<'_>) -> Option<Part> {
             fade_millis,
             ..
         } => Some(Part::cut(0, Some(millis), fade_millis)),
-        Sound::WaveLooped {
-            from_millis,
-            millis,
-            fade_in_millis,
-            fade_millis,
-            ..
-        } => Some(Part {
-            from: from_millis,
-            to: Some(from_millis.saturating_add(millis)),
-            fade_in: fade_in_millis,
-            fade_out: fade_millis,
-            looped: true,
-        }),
         Sound::Wave(_) | Sound::Movie(_) => None,
     }
 }
@@ -291,9 +236,7 @@ pub fn encode_sound(
 ) -> Result<EncodedSound> {
     let args = part_args(cut_of(sound));
     let source = match sound {
-        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. } => {
-            Digest::of_bytes(bytes)
-        }
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => Digest::of_bytes(bytes),
         Sound::Movie(path) | Sound::MoviePart { path, .. } => {
             let io = |source| Error::Io {
                 path: path.to_owned(),
@@ -313,7 +256,7 @@ pub fn encode_sound(
     let dir = pending.files_dir();
     let output = dir.join(SOUND_FILE);
     let (input, written) = match sound {
-        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. } => {
+        Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } => {
             let path = dir.join(SOURCE_FILE);
             fs::write(&path, bytes).map_err(|source| Error::Io {
                 path: path.clone(),
@@ -414,9 +357,7 @@ pub fn encode_mixed(
     let args = mix_args(inputs, part);
     let mut sources = Vec::new();
     match base {
-        Some(
-            Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. },
-        ) => {
+        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
             sources.push(Digest::of_bytes(bytes));
         }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => {
@@ -458,9 +399,7 @@ pub fn encode_mixed(
         Ok(path)
     };
     match base {
-        Some(
-            Sound::Wave(bytes) | Sound::WaveCut { bytes, .. } | Sound::WaveLooped { bytes, .. },
-        ) => {
+        Some(Sound::Wave(bytes) | Sound::WaveCut { bytes, .. }) => {
             paths.push(write("base.wav".to_owned(), bytes)?);
         }
         Some(Sound::Movie(path) | Sound::MoviePart { path, .. }) => paths.push(path.to_owned()),
@@ -568,23 +507,6 @@ mod tests {
                 "-af atrim=start=0.000:end=10.000,asetpts=PTS-STARTPTS,afade=t=out:st=8.000:d=2.000,aresample"
             ),
             "{cue}"
-        );
-        // A looped part is cut from the sound played over and over, faded in and out.
-        let looped = part_args(Some(Part {
-            from: 10_000,
-            to: Some(20_000),
-            fade_in: 500,
-            fade_out: 2000,
-            looped: true,
-        }))
-        .join(" ");
-        assert!(
-            looped.contains(
-                "-af aloop=loop=-1:size=2147483647,atrim=start=10.000:end=20.000,\
-                 asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.500,afade=t=out:st=8.000:d=2.000,\
-                 aresample"
-            ),
-            "{looped}"
         );
         // 1536 samples at 48 kHz are 32 ms; 32 ms of 128 kbit/s are 512 bytes.
         assert_eq!(
