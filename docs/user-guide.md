@@ -182,7 +182,7 @@ are not repeated. Building both standards shares some of the cache.
 
 | File | What it is |
 |---|---|
-| `out/linking-disc-pal.iso` (or `-ntsc`) | The DVD image, about 2.56 GB (PAL) or 2.53 GB (NTSC). This is the one to play or burn. |
+| `out/linking-disc-pal.iso` (or `-ntsc`) | The DVD image, about 1.64 GB (PAL) or 1.55 GB (NTSC). This is the one to play or burn. |
 | `….manifest.json` | What was built: the input, the program's version, the tool versions, and the image's size and SHA-256. |
 | `….paths.txt` | For each of the disc's menus, the shortest sequence of remote keys that reaches it. It is a complete map of the game, so it gives away the puzzles. |
 | `….registers.json` | Which of the DVD player's registers hold which part of the game's state. |
@@ -222,8 +222,8 @@ sha256sum out/linking-disc-pal.iso
 ```
 
 At the current version, the PAL image's SHA-256 is
-`4e2addcdcf1b513b54ce27899f02e9108be3508f26196adb8205f4ae622b2ee2` and the NTSC
-image's `7ccf33f2f90cc9f094fdbd895aa38313171d14a1b6f24909b58c2f0bb20c9b5d`. Other
+`495570987c6e8d178ad7ae29ff63bdf02eadf423e814da2c25e3a69cc1cfcb34` and the NTSC
+image's `7a73d8ecb39b2309005662f60c38268a71382706bd5286bbb62449d0b2ae77ba`. Other
 versions of the program give other images. Each release's hashes are in
 [CHANGELOG.md](../CHANGELOG.md), and [release.md › Checking a build against a
 release](release.md#checking-a-build-against-a-release) shows how to check that your
@@ -318,13 +318,15 @@ code.
 - **Movies** play where the game plays them. A movie that a button starts plays to
   its end before you can go on; one longer than 10 seconds can be skipped with Enter.
   Movies that loop in the game loop behind the view's buttons.
-- **Sound.** Each view plays 10 seconds of the background sound when you arrive, then
-  stays silent until you move. Music plays its first seconds as you arrive where it
-  starts. A few sounds and pieces of music the game plays are not on the disc.
+- **Sound.** Views are silent: the game's background sound, which plays on from view
+  to view, is not on the disc, as a DVD menu cannot carry a sound on into the next and
+  would start it again at every step. Music plays its first 10 seconds as you arrive
+  where it starts, and movies, linking and clicks have their sounds. A few other
+  sounds and pieces of music the game plays are not on the disc.
 
 ## Burn a DVD
 
-The image is about 2.5 GB, so a single-layer DVD-R or DVD+R (4.7 GB) is enough. DVD-R
+The image is about 1.6 GB, so a single-layer DVD-R or DVD+R (4.7 GB) is enough. DVD-R
 is accepted by more older players. This is general advice for burning any DVD-Video
 image; burning was not tested for this guide.
 

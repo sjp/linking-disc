@@ -29,19 +29,15 @@ has an error of its own (`CompileError::TooManyButtons`, `TooManyCommands`,
 
 The menu VOBs' bytes are known only once the media are encoded, after the program is
 compiled, so the compiler counts what each menu can take at most: a still menu 256 KiB
-(its I-frame fits the 224 KiB video buffer, with its NAV pack, subpicture and sound),
-and with a sound held under its still (`held_sound_bytes`) that sound's VOBUs of sound
-only besides: its AC-3 at 128 kbit/s and a second more, in packs of at least 2,000
-bytes of sound, and for each VOBU (one at least every 0.4 s, and one more at either
-end) its NAV pack and the pack it leaves part full, 284 KiB for 10 s (the muxer writes
-about 210 KiB); a clip its length and one second more at the program stream's
+(its I-frame fits the 224 KiB video buffer, with its NAV pack, subpicture and sound); a
+clip its length and one second more at the program stream's
 10.08 Mbit/s, which no VOB exceeds (once for each clip whose VOB the scene's chains
 share, `scene_bytes`); and a chain of commands nothing. Titlesets are filled as
 before, a scene moving on to the next titleset also when its bytes would not fit; a
 scene whose menus alone could take more than 1 GiB is `CompileError::ClipsTooLarge`,
-as a scene's menus stay in one titleset. 1,024 still menus come to 256 MiB, or
-540 MiB each with 10 s of sound, so the bound changes nothing on a disc of stills, and
-on a disc with sound only moves scenes with clips on to the next titleset sooner. The whole disc's bytes are measured
+as a scene's menus stay in one titleset. 1,024 still menus come to 256 MiB, so the
+bound changes nothing on a disc of stills, and only moves scenes with clips on to the
+next titleset sooner. The whole disc's bytes are measured
 once it is authored, and checked against its medium, a DVD-5 ([authoring.md › The
 size check and report](authoring.md#the-size-check-and-report)).
 
@@ -225,19 +221,14 @@ Enter skips the rest of the chain. The native writer makes that button link to t
 chain's own post commands (`LinkTailPGC`), whatever they are, so that it is the same
 instruction in every chain. A look with motion (`Scene::motion`, or a variant's)
 is the look's menu playing its clip in place of the still, the look's buttons live, its
-post commands jumping back to it, so that it loops. A still look with a sound
-(`Scene::sound`, or a variant's: its background sound, `ld_ir::HeldSound`) is the
-look's menu with the sound held under its still (`Menu::sound`): the menu's one cell
-plays the sound once with the look's buttons live and then holds the still until a
-button is activated, so it needs no command of its own and counts as the look's menu.
+post commands jumping back to it, so that it loops.
 
 A look with a cue (`Scene::cue`, or a variant's: music it starts, held in a game
 variable, `ld_ir::Cue`) is shown on entering its scene through the entry chain, which
 for that look tests the variable: if it holds the cue's music already, the chain jumps
 to the look's menu; if not, it sets the variable to the music and jumps to the look's
 *cue menu*, which plays the cue's clip in place of the still with the look's buttons
-live (its own copy of them), and whose post commands jump to the look's menu (which
-holds the look's sound, if it has one, after the cue). A cue of
+live (its own copy of them), and whose post commands jump to the look's menu. A cue of
 no music (0) only sets the variable. Showing the look again without entering the
 scene (a button that only changes state, the pause menu's *Resume*) goes to the look's
 menu, so the cue plays only as play arrives with other music playing, as the game

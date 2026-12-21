@@ -33,9 +33,12 @@ on a hardware DVD player, and the real game's hashes are not yet checked on x86-
   reachable state in its own DVD player, `ld-vm`
   ([report](docs/reports/phase-3-state-and-puzzles.md)).
 - **Movies and sound** (Phase 4): the game's movies as clips composited over the card
-  they play on, linking and fly-bys, sounds on clicks, music cues, and background sound
-  under every view. The disc is about 2.5 GB, a little over half a single-layer DVD
-  ([report](docs/reports/phase-4-media.md)).
+  they play on, linking and fly-bys, sounds on clicks and music cues
+  ([report](docs/reports/phase-4-media.md)). The background sound held under every
+  view that Phase 4 added is left out again: a menu cannot carry a sound on into the
+  next, so it started again from its beginning at every step
+  ([lowering.md › Background sound](docs/lowering.md#background-sound)). The disc is
+  about 1.6 GB, a third of a single-layer DVD.
 - **Native backends** (Phase 5): the IFOs, menu VOBs, subpictures and the UDF 1.02 +
   ISO 9660 image are written in Rust, so a build runs no external program but ffmpeg
   and ffprobe. dvdauthor, spumux and genisoimage are kept, behind `--backend dvdauthor`
@@ -59,8 +62,8 @@ on a hardware DVD player, and the real game's hashes are not yet checked on x86-
 
 | Standard | Image SHA-256 |
 |---|---|
-| PAL | `4e2addcdcf1b513b54ce27899f02e9108be3508f26196adb8205f4ae622b2ee2` |
-| NTSC | `7ccf33f2f90cc9f094fdbd895aa38313171d14a1b6f24909b58c2f0bb20c9b5d` |
+| PAL | `495570987c6e8d178ad7ae29ff63bdf02eadf423e814da2c25e3a69cc1cfcb34` |
+| NTSC | `7a73d8ecb39b2309005662f60c38268a71382706bd5286bbb62449d0b2ae77ba` |
 
 The same on every architecture. Built and checked on aarch64; the synthetic test disc
 also builds to its rows on x86-64 under emulation, and CI checks it on x86-64. The
@@ -70,8 +73,8 @@ real game is still to be checked on x86-64
 ### Known limitations
 
 - Not yet played on a hardware DVD player, nor played through by hand in VLC.
-- Each view plays 10 seconds of its background sound, then is silent; a few movies,
-  sounds and pieces of music are not on the disc
+- Views are silent but for music cues, movies and clicks: the game's background
+  sound is not on the disc; a few movies, sounds and pieces of music are not either
   ([Phase 4 report › What does not play, and why](docs/reports/phase-4-media.md#what-does-not-play-and-why)).
 - What differs from the PC game:
   [user-guide.md › What differs from the PC game](docs/user-guide.md#what-differs-from-the-pc-game).

@@ -78,16 +78,17 @@ turn, a ring to use something). Each arrow moves the highlight to the button tha
 on the screen, or leaves it if there is none. No outline is cut off by the edge of the
 TV, and the outline sits on the thing it stands for.
 
-### 3. Walking and background sound
+### 3. Walking
 
 Press Enter on a forward arrow, then walk a few views on and back.
 
 **Expected:** each Enter shows the next view at once, or after a short movie where the
-game plays one. Each view plays about 10 seconds of background sound when you arrive,
-fading out over its last 2 seconds, and is then silent. During the sound the picture
-stays, the highlight can be moved, and Enter moves on at once. Note any pause before a
-view, especially a long one: some moves go to another part of the disc (another
-titleset), which a hardware player may take longer to load.
+game plays one. The views are silent (the game's background sound is not on the
+disc), except where a view starts music: it plays the music's first 10 seconds once as
+you arrive, with the buttons live, and walking on under the same music does not start
+it again. Note any pause before a view, especially a long one: some moves go to
+another part of the disc (another titleset), which a hardware player may take longer
+to load.
 
 ### 4. The pause menu
 
@@ -167,11 +168,10 @@ steps that failed in the notes.
 |---|---|---|---|---|
 | VLC | | ISO file | not yet run | |
 | A hardware DVD player | | DVD-R | not yet run | |
-| libdvdnav 6.1.1, libdvdread 6.1.3 (by hand) | Debian 13 | ISO file, PAL and NTSC images of `0.1.0+g423cbe007cc1` and `0.1.0+gd04adea72448` | pass: first play to the dock, and the keys of steps 5 to 9 | Key sequences only, nothing watched or heard: see below |
+| libdvdnav 6.1.1, libdvdread 6.1.3 (by hand) | Debian 13 | ISO file, PAL and NTSC images of `0.1.0+g423cbe007cc1`, `0.1.0+gd04adea72448` and `0.1.0+g2a75b4de11a9` | pass: first play to the dock, and the keys of steps 5 to 9 | Key sequences only, nothing watched or heard: see below |
 | libdvdnav 6.1.1 (backend parity test) | Debian 13 | ISO file, stills-only builds | pass | No movies or sound: see below |
 | libdvdnav 6.1.1 (motion and sound tests) | Debian 13 | `VIDEO_TS` folder, synthetic | pass | Synthetic menus only: see below |
-| lsdvd 0.20 | Debian 13 | ISO file, PAL image | reads it | 23 titles of one frame each, as built |
-| VLC, mpv 0.40, ffmpeg | | the sound trial disc | pass | Sound held under a still only ([media.md › A still with sound](media.md#a-still-with-sound)) |
+| lsdvd 0.20 | Debian 13 | ISO file, PAL image | reads it | 22 titles of one frame each, as built |
 
 **What libdvdnav's results cover.** libdvdnav is the library VLC uses for DVD menus,
 so its results are a good sign for VLC but not a substitute for it, and say nothing of
@@ -195,12 +195,11 @@ hardware players.
   from there, each landing on the menu and button `ld-vm` shows, with every button's
   rectangle and neighbours as the program has them, and no complaint from
   libdvdread. It covers the menu program, the dispatchers between titlesets and the
-  highlights. It does not cover the image `build` makes by default: no movies, no
-  sound held under stills, and no music.
+  highlights. It does not cover the image `build` makes by default: no movies and no
+  music.
 - **Motion and sound** (`ld-dvd/tests/motion.rs`). Synthetic menus authored
-  natively: a motion menu with sound and buttons, and a still held over 10 s of sound
-  in VOBUs of sound only, both played as menus in libdvdnav with their buttons live.
-  They cover the forms the built disc's movies and background sound take, on a few
+  natively: a motion menu with sound and buttons, played in libdvdnav with its buttons
+  live. It covers the form the built disc's movies and their sound take, on a few
   synthetic menus.
 - **The image** (`ld-dvd/tests/author.rs`, `ld-udf/tests/native.rs`). lsdvd reads a
   native image like its `VIDEO_TS` folder, and isoinfo, udfinfo, 7-Zip and xorriso
@@ -217,21 +216,15 @@ What the disc does that a hardware player may not expect, so that a tester knows
 to look. The numbers are for the PAL image unless said; NTSC's are within a few
 percent.
 
-- **Sound under a still, with no video.** Every still view holds its 10 seconds of
-  background sound in VOBUs of sound only: one picture, then about 0.5 s units of
-  sound with no video ([media.md › A still with sound](media.md#a-still-with-sound)).
-  This is allowed but unusual. libdvdnav, ffmpeg, mpv and VLC play it; no hardware
-  player has. A player may stop, show black, skip the sound, or ignore the buttons
-  until it ends. Watch step 3 most closely.
-- **Many menus per titleset.** 15,182 menus in 23 titlesets, up to 1,024 per titleset
-  (the highest menu number in use is 997, in titleset 18); a commercial disc has a
-  handful. Each titleset's IFO is up to 480 KiB (`VTS_16_0.IFO`), where a commercial
+- **Many menus per titleset.** 15,182 menus in 22 titlesets, up to 1,024 per titleset
+  (titleset 17 has 1,023 program chains in its menu domain); a commercial disc has a
+  handful. Each titleset's IFO is up to 494 KiB (`VTS_17_0.IFO`), where a commercial
   disc's are tens of KiB. A player that reads the whole table into memory may run
   short, refuse the disc or slow down. libdvdread plays tables of 12,000 menus but
   warns from 10,000 ([dvd-limits.md › Where the numbers come
   from](dvd-limits.md#where-the-numbers-come-from)).
 - **Large menu VOBs.** Every menu's picture, sound and movies sit in its titleset's
-  menu VOB, 38 MB to 190 MB each (the largest `VTS_10_0.VOB`, 190,412,800 bytes),
+  menu VOB, 22 MB to 158 MB each (the largest `VTS_09_0.VOB`, 158,023,680 bytes),
   within the 1 GiB the format allows; a commercial disc's menu VOBs are a few MB. A
   player may be slow to find a menu far into one: note pauses between views.
 - **Moves between titlesets.** A move to a view in another titleset goes through the

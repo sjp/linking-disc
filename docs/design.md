@@ -67,7 +67,7 @@ summarises it.
 | VM state: **16 × 16-bit GPRMs** (some may be reserved by the authoring tool) + SPRMs | Game variables must be bit-packed into ≤ ~200 bits; requires a state-allocation pass. |
 | ≤ 128 navigation commands per PGC (pre + post + cell) | Complex conditions must be split across chained PGCs. |
 | No runtime compositing (subpictures are 4 colours only) | Every state-dependent card variant must be pre-rendered as its own still. Only *reachable* combinations should be rendered. |
-| Audio: AC-3, LPCM (MP2 only for PAL) | Ambient loops attach to menus; size budget matters. |
+| Audio: AC-3, LPCM (MP2 only for PAL) | Sound attaches to a menu and starts again with it; size budget matters. |
 | Filesystem: UDF 1.02 + ISO 9660 bridge, VIDEO_TS files contiguous | ISO builder must handle UDF, not just ISO 9660. |
 
 ## Video standard
@@ -289,6 +289,9 @@ These need design work per puzzle and will drive most iteration:
 4. **Ambient audio** — loop per card or per area; trade size vs. fidelity. Measured: a
    sound needs its menu's picture coded as video for as long as it plays, which decides
    the medium ([media.md](media.md#size-budget), [decision 0004](decisions/0004-media-on-disc.md)).
+   Decided: music cues only. A menu cannot carry a sound on into the next, so a sound
+   held under every view starts again from its beginning at every step; the views are
+   silent rather than that ([lowering.md › Background sound](lowering.md#background-sound)).
 5. **Inventory/pages/notes** — the pause menu's *Journal and pages* shows the page
    carried and the pages returned to each book, as in the original; notes and
    journals stay ordinary scenes

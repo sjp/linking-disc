@@ -967,8 +967,8 @@ starts a card's sound only when it is not the one playing. The start of the musi
 (`music.rs`; sounds named `mu…`, [decision 0004](decisions/0004-media-on-disc.md)) is
 played as a *cue*: held over the look of the card that starts it, played once as play
 arrives with the look's buttons live (`ld_ir::Cue`, [dvd-limits.md › Clips in the menu
-program](dvd-limits.md#clips-in-the-menu-program)); every look then holds the
-background sound playing, music or not ([below](#background-sound)).
+program](dvd-limits.md#clips-in-the-menu-program)). No other background sound is
+played ([below](#background-sound)).
 
 - **What a card does to the music**, from its sound field: a sound that is music starts
   it; stopping the sound, or starting one that is not music, stops it (a cue of no
@@ -996,40 +996,14 @@ variable as it was.
 
 ### Background sound
 
-Every still look holds the background sound playing while it is shown (`background.rs`,
-`ld_ir::HeldSound`): each time the look's menu is shown, 10 s of the sound
-(`HELD_MILLIS`) play once under its still with its buttons live, faded out over their
-last 2 s, and the still then stays, silent, until a button is pressed (in VOBUs of sound
-only, [authoring.md](authoring.md#the-native-motion-vob-muxer)). The game loops a
-background sound and plays it on across the cards that leave it; a menu cannot carry a
-sound on into the next, so each look starts its own again. Held once rather than
-looped: looping would show the menu again each time, and select its first button again.
-
-- **The sound a look holds** is the one its card starts, as the sound field says
-  ([Music cues](#music-cues), with sounds that are not music now told apart too). A card
-  that leaves the sound holds the one play arrives with, which depends on the way it
-  came: the lowering follows the age's buttons from its entry (arrived at with none)
-  and takes the sound started fewest moves before, a sound before none where two are as
-  near, then the lower `MSND`. A card that stops the sound, or leaves none playing,
-  holds none.
-- **A field chosen by a variable** tells the card's looks apart by its value where the
-  look reads that state already, or where music differs (as for cues); otherwise the
-  look holds the sound of the variable's initial value, so that the look reads no more
-  state (the cabin's boiler on Myst Island, Channelwood's pipes).
-- **A short sound** is played over and over to fill the 10 s, as the game loops it.
-- **Music** starts with its cue, its first 10 s; a look under music holds the 10 s after
-  them (`CUE_MILLIS` on, looped), faded in over 0.5 s (`FADE_IN_MILLIS`), so arriving
-  with other music playing plays the cue and then the part after it, and each later
-  look of the same music the part after the cue.
-- **Not held**: under a look in motion, whose motion plays its movies' own sound; on a
-  disc built with stills only or with dvdauthor (`Disc::without_clips`). The maze
-  runner's cockpit stops the sound, so holds none; the sound the engine plays in it
-  after the first move forward is not known, so it is not played either.
-
-On the whole game 2,970 of the 4,172 still looks hold one of 119 sounds (Myst Island
-1,275 of 2,387, many of its close-ups and machines being under cards that stop the
-sound; Stoneship 359 of 382; Mechanical 286 of 288; Selenitic 494 of 559; Channelwood
-all 528; D'ni all 28).
+The background sound is played only as music cues: no look holds the sound playing
+under its still, so a still look is silent but for its cue and the clips its buttons
+play, and a look in motion plays its movies' own sound. The game loops a card's
+background sound and plays it on across the cards that leave it, but a menu cannot
+carry a sound on into the next: a look that held the sound would start it again from
+its beginning at every step, which is worse than silence. A cue plays only at a card
+that starts its music, and only when other music, or none, was playing, so walking on
+under the same music plays it once.
 
 ## State variants
 

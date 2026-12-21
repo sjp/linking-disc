@@ -312,36 +312,6 @@ moving to the second button during the first clip keeps it selected over the fol
 VOBUs, and pressing it leads to its target before the clip ends; pressing the first
 button in the second cell leads to its. libdvdread prints no `CHECK_VALUE` warning.
 
-**A still with sound.** `MuxedVob::mux_held` muxes the same streams but keeps the whole
-sound: after the clip's VOBUs the player holds its last picture (the stream ends with a
-sequence end code) while the rest of the sound plays in VOBUs of sound only, 12 frames
-(PAL) or 15 (NTSC) each, about 0.5 s, the last until the sound ends; the clip's last
-VOBU lasts at least as long. A still with sound is a clip of one I-frame
-(`encode_held` with one frame) and then such VOBUs, the cell's playback time the
-sound's. Each holds its NAV pack and the audio frames that start in its time, its
-first audio pack starting with a frame (the audio sync address); no reference
-pictures, no next VOBU with video, the clip's last VOBU as the previous one with video,
-the video's start and end as the clip's, and the buttons as in every VOBU. The same
-test file encodes a one-picture still and 10 s of sine and checks the VOB likewise
-(ffmpeg decodes one picture and every audio frame; ffprobe gives the sound's length),
-then plays a menu of it in libdvdnav: every NAV pack with both buttons and VOBU times
-that follow each other for the sound's length, then the cell's still of 2 s and its
-post command; a button pressed half way through or near the end leads to its target.
-`linking-disc debug sound-trial [--standard pal|ntsc]` writes a trial disc of
-synthetic media for hardware players to `work/debug/sound-trial/<standard>/`
-(`VIDEO_TS` and `trial.iso`): its first menu holds a test picture over 20 s of a tone
-with two buttons, one to a second menu (a plain still with a button back) and one that
-starts the first again; after the tone the first menu stays on its picture with the
-buttons live.
-
-The build holds each still look's background sound under its still this way
-([lowering.md › Background sound](lowering.md#background-sound)): `author_native`
-muxes a menu with a sound (`Menu::sound`) with `mux_held`, its encoded still as the
-clip of one picture and the encoded sound (`DiscMedia::sounds`) in place of the frame
-of silence. Its one cell still holds the picture until a button is activated, as a
-still menu's does, so the program chain is a still menu's. The dvdauthor backend
-refuses a menu with a sound (`Error::Sound`), as it does one with clips.
-
 ## The native backend
 
 `NativeBackend` writes `VIDEO_TS` with `author_native` in one run of the `author` stage.
@@ -349,17 +319,14 @@ The AC-3 frame of silence every VOB holds comes from its own stage
 (`ld_media::encode_silence`, the only use of `ffmpeg` here). The run is keyed on the
 program (its JSON), the content of every still, the subpicture of every menu's overlay
 (its unit, palette, colours and display area, one line per menu), the frame of
-silence, and on a disc that has them the content of every clip and of every sound held
-under a still; a change to the muxer or the IFO writer that changes the bytes for the same
-inputs bumps the stage version. The entry keeps `VIDEO_TS`. The VOBs are not cached
+silence, and on a disc that has them the content of every clip; a change to the muxer
+or the IFO writer that changes the bytes for the same inputs bumps the stage version. The entry keeps `VIDEO_TS`. The VOBs are not cached
 menu by menu: a NAV pack holds its sector and its buttons' commands, which change
 whenever a menu before it or a target does, and muxing is fast (a few seconds for
 Myst Island's 240 menus).
 
 `ld-dvd/tests/author.rs` authors the three-scene disc natively in two work caches:
-the same key and the same bytes, and a second run is a cache hit. With 3 s of tone held
-under one menu's still, that menu's packs hold the whole sound and every NAV pack of
-its VOBUs of sound only its buttons; without the sound's media the build fails.
+the same key and the same bytes, and a second run is a cache hit.
 
 ## Backend parity
 
@@ -553,9 +520,8 @@ several menus play (a clip's VOB shared by a titleset's chains) counts for the f
 in menu order. A menu's bytes go to the age whose scene it shows, or to the disc's own
 (its title, pause and save-code screens); then by part:
 
-- **sound**: every pack of sound, wherever it is: clips' sounds, music cues, each still
-  menu's frame of silence, and VOBUs of sound alone, those of a still held over its
-  background sound;
+- **sound**: every pack of sound, wherever it is: clips' sounds, music cues and each
+  still menu's frame of silence;
 - **clips**: the other packs of the menus that play clips (chains, motion looks, cues);
 - **stills**: the other packs of the still menus, and the titles' VOBs (the disc's own);
 - **other**: the rest of the image (IFOs, BUPs, file system), the disc's own.
@@ -660,14 +626,9 @@ the linking sounds that links play, the sounds of clicks and the music cues (the
 `clips` stage, above). A cue plays the first 10 s of a longer piece of music
 (`ClipSource::cut`), cut from the decoded samples and faded out over its last 2 s
 (`Sound::WaveCut`, ffmpeg's `afade`) before it is resampled; the cut and the fade are
-in the encoder arguments, so in the cache key. The same stage encodes the sounds held
-under the looks' stills ([lowering.md › Background
-sound](lowering.md#background-sound)), after the clips and in the same `clips` stage
-record, so that a disc without them keeps its hashes: each 10 s of a sound resource
-played over and over from a point along it (`SoundSource`, `Sound::WaveLooped`, ffmpeg's
-`aloop` before the cut), faded in and out. A clip's sound plays only while its pictures
-do: the muxer leaves out the frames that would start after the last picture; a held
-sound plays whole, in VOBUs of sound only. `linking-disc debug encode-sounds
+in the encoder arguments, so in the cache key. A clip's sound plays only while its
+pictures do: the muxer leaves out the frames that would start after the last picture.
+`linking-disc debug encode-sounds
 [--sound <archive>:<name>]… [--movie <movie>]… [--jobs N]` runs it, in a pool of
 `--jobs` threads, by default for the longest music, the longest other sound and the
 shortest sound of three archives and six movie soundtracks of every codec, and writes
