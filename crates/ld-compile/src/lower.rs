@@ -482,7 +482,6 @@ mod tests {
             pre: Vec::new(),
             post: post.clone(),
             clips: vec![clip],
-            sound: None,
         };
         let laid = native_menu(&menu, &mut jump);
         assert_eq!(laid.buttons, [Instruction::Link(Link::TailPgc).into()]);

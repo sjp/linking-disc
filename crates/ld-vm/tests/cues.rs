@@ -53,7 +53,6 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
-        sound: None,
     }
 }
 
@@ -95,7 +94,6 @@ fn disc() -> Disc {
         still: media(22, MediaKind::Still),
         motion: None,
         cue: cue(2, 20),
-        sound: None,
     }];
     let mut three = scene(3, vec![button(0, 100, Action::go_to(SceneId(1)))]);
     three.cue = cue(0, 0);
@@ -196,51 +194,4 @@ fn a_cue_plays_when_its_music_starts_and_not_while_it_plays() {
         &Limits::NATIVE,
     )
     .unwrap();
-}
-
-#[test]
-fn a_still_look_holds_its_sound_and_its_cue_plays_the_cue_alone() {
-    let held = |n: u8| ld_ir::HeldSound {
-        media: media(n, MediaKind::Sound),
-        millis: 10_000,
-    };
-    let mut disc = disc();
-    disc.scenes[0].sound = Some(held(31));
-    disc.scenes[1].variants[0].sound = Some(held(32));
-    let program = compile(
-        &disc,
-        &AdjacencyOverrides::default(),
-        VideoStandard::Pal,
-        &Limits::NATIVE,
-    )
-    .unwrap();
-    let vm = Vm::new(&program);
-    let sound = |s: &State| {
-        program
-            .menu(s.menu)
-            .unwrap()
-            .sound
-            .map(|h| h.media.hash.0[0])
-    };
-    // The cue plays its clip alone; the look it shows holds the look's sound.
-    let start = vm.start().unwrap();
-    assert_eq!(sound(&start), None);
-    let look = vm.press(start, Key::Wait).unwrap();
-    assert_eq!(sound(&look), Some(31));
-    // Scene 2's own look is silent; its variant's holds its sound.
-    let two = press(&vm, look, 0);
-    assert_eq!(sound(&two), None);
-    let flipped = press(&vm, two, 2);
-    assert_eq!(sound(&flipped), Some(32));
-    let report = check(&program, &Options::default());
-    assert!(report.passed(), "{:?}", report.findings);
-    // Without clips no look holds a sound.
-    let stills = compile(
-        &disc.without_clips(),
-        &AdjacencyOverrides::default(),
-        VideoStandard::Pal,
-        &Limits::NATIVE,
-    )
-    .unwrap();
-    assert!(stills.menus().all(|(_, m)| m.sound.is_none()));
 }

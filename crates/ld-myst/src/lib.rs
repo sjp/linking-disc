@@ -22,7 +22,6 @@
 mod actions;
 mod age_pages;
 mod atrus;
-mod background;
 mod book;
 mod catalogue;
 mod checkpoints;
@@ -70,7 +69,6 @@ mod variants;
 mod water;
 
 pub use actions::end_screens;
-pub use background::{FADE_IN_MILLIS, HELD_MILLIS, SoundSource};
 pub use catalogue::{Bits, GLOBAL, Kind, Life, SYNTHETIC, Variable, catalogue, lookup};
 pub use checkpoints::{ARRIVAL_CARDS, Checkpoints};
 pub use clips::{

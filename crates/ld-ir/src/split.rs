@@ -442,7 +442,6 @@ impl Disc {
             let mut still = original.still;
             let mut motion = original.motion;
             let mut cue = original.cue;
-            let mut sound = original.sound;
             let mut variants = Vec::new();
             for v in &original.variants {
                 match held.restrict(&v.when) {
@@ -451,7 +450,6 @@ impl Disc {
                         still = v.still;
                         motion = v.motion;
                         cue = v.cue;
-                        sound = v.sound;
                         break;
                     }
                     Tri::When(when) => variants.push(crate::Variant {
@@ -459,7 +457,6 @@ impl Disc {
                         still: v.still,
                         motion: v.motion,
                         cue: v.cue,
-                        sound: v.sound,
                     }),
                 }
             }
@@ -507,7 +504,6 @@ impl Disc {
                 clips: original.clips.clone(),
                 motion,
                 cue,
-                sound,
             });
         }
 

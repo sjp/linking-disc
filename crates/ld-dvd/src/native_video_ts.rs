@@ -11,9 +11,7 @@
 //! [`author_native`] does this for a compiled disc and its media: each menu shows its
 //! still with its highlight overlay ([`menu_overlay`]), each title the still of its
 //! titleset's first menu without one, and every such VOB has the same AC-3 frame of
-//! silence, but a menu that holds a sound under its still has the sound in its place,
-//! in VOBUs of sound only after the still's ([`MuxedVob::mux_held`]). A menu that plays
-//! clips has a VOB for each, one after another, muxed as
+//! silence. A menu that plays clips has a VOB for each, one after another, muxed as
 //! motion VOBs with the clip's sound and the menu's buttons, if it has any; chains of a
 //! titleset that would have the same VOB for a clip share the first's.
 
@@ -207,29 +205,8 @@ pub fn author_native(
     write_native(dir, program, |at| {
         let (video, overlay) = match at {
             VobAt::Menu(m) => {
-                let menu = program.menu(m).ok_or(Error::NoMenu(m))?;
                 let overlay = menu_overlay(program, media, m)?;
-                let Some(sound) = menu.sound else {
-                    return MuxedVob::mux(&VobStreams {
-                        standard: program.standard,
-                        video: &still(m)?,
-                        audio,
-                        overlay: Some(&overlay),
-                    })
-                    .map_err(|source| Error::Mux { at, source });
-                };
-                let path = media.sounds.get(&sound.media).ok_or(Error::MissingSound {
-                    at: m,
-                    sound: sound.media.hash,
-                })?;
-                let audio = fs::read(path).at(path)?;
-                return MuxedVob::mux_held(&MotionStreams {
-                    standard: program.standard,
-                    video: &still(m)?,
-                    audio: &audio,
-                    overlay: Some(&overlay),
-                })
-                .map_err(|source| Error::Mux { at, source });
+                (still(m)?, Some(overlay))
             }
             VobAt::Clip(m, n) => {
                 let menu = program.menu(m).ok_or(Error::NoMenu(m))?;

@@ -89,7 +89,6 @@ fn scene(id: u32, still_number: u8, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
-        sound: None,
     }
 }
 
@@ -145,7 +144,6 @@ pub fn stateful_disc() -> Disc {
         still: still(11),
         motion: None,
         cue: None,
-        sound: None,
     }];
     hall.buttons[1].when = Some(Condition::equals(LEVER, 1));
 
@@ -171,7 +169,6 @@ pub fn stateful_disc() -> Disc {
             still: still(21),
             motion: None,
             cue: None,
-            sound: None,
         },
         Variant {
             when: Condition::AnyBits {
@@ -181,7 +178,6 @@ pub fn stateful_disc() -> Disc {
             still: still(22),
             motion: None,
             cue: None,
-            sound: None,
         },
     ];
     dial.buttons[2].when = Some(Condition::Or(vec![
@@ -210,7 +206,6 @@ pub fn stateful_disc() -> Disc {
         still: still(31),
         motion: None,
         cue: None,
-        sound: None,
     }];
     stair.buttons[2].when = Some(Condition::And(vec![
         Condition::equals(STEPS, 3),

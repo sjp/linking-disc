@@ -94,40 +94,13 @@ pub fn clip_bytes(clip: &ld_ir::Clip) -> u64 {
     (u64::from(clip.millis) + 1000) * CLIP_BYTES_PER_MILLI
 }
 
-/// The bytes of a sector, and so of a pack of a VOB.
-const SECTOR_BYTES: u64 = 2048;
-
-/// The bytes of sound a second, at the one bitrate of every sound on the disc.
-const SOUND_BYTES_PER_SECOND: u64 = ld_media::SOUND_BITRATE as u64 / 8;
-
-/// The fewest bytes of sound an audio pack holds, but for the last of a VOBU's: a
-/// sector less the pack header (14 bytes), the PES packet's header with its timestamp
-/// and buffer size (17), and the AC-3 substream's header (4), rounded down.
-const AUDIO_PACK_SOUND_BYTES: u64 = 2000;
-
-/// The shortest VOBU of sound only, in milliseconds.
-const MIN_SOUND_VOBU_MILLIS: u64 = 400;
-
-/// The most bytes a sound held under a still for `millis` milliseconds adds to the
-/// still menu's VOB, in VOBUs of sound only: its AC-3 frames, a second more for the
-/// encoder's delay and padding and the frames the still's own VOBU holds, in audio
-/// packs, and for each VOBU (one at least every [`MIN_SOUND_VOBU_MILLIS`], and one
-/// more at either end) a NAV pack and the audio pack it leaves part full. 10 s come to
-/// 142 sectors, 284 KiB (the muxer writes about 210 KiB).
-pub fn held_sound_bytes(millis: u32) -> u64 {
-    let millis = u64::from(millis);
-    let sound = (millis + 1000) * SOUND_BYTES_PER_SECOND / 1000;
-    let vobus = millis / MIN_SOUND_VOBU_MILLIS + 2;
-    (sound.div_ceil(AUDIO_PACK_SOUND_BYTES) + 2 * vobus) * SECTOR_BYTES
-}
-
 /// The most bytes the VOBs of `menu` can take in its titleset's menu VOBs: its clips,
-/// or its still with its sound held under it, or nothing for a chain of commands only.
+/// or its still, or nothing for a chain of commands only.
 pub fn menu_bytes(menu: &Menu) -> u64 {
     if !menu.clips.is_empty() {
         menu.clips.iter().map(clip_bytes).sum()
     } else if menu.still.is_some() {
-        STILL_MENU_BYTES + menu.sound.map_or(0, |s| held_sound_bytes(s.millis))
+        STILL_MENU_BYTES
     } else {
         0
     }
@@ -344,7 +317,6 @@ mod tests {
             pre: Vec::new(),
             post: vec![jump(to)],
             clips,
-            sound: None,
         }
     }
 
@@ -377,28 +349,5 @@ mod tests {
             kind: MediaKind::Still,
         });
         assert_eq!(clip_vob(&motion, 0), None);
-    }
-
-    #[test]
-    fn a_still_menu_counts_the_sound_held_under_it() {
-        let mut still = chain(Vec::new(), 2, jump(2));
-        still.still = Some(MediaRef {
-            hash: ContentHash([3; 32]),
-            kind: MediaKind::Still,
-        });
-        assert_eq!(menu_bytes(&still), STILL_MENU_BYTES);
-        still.sound = Some(ld_ir::HeldSound {
-            media: MediaRef {
-                hash: ContentHash([4; 32]),
-                kind: MediaKind::Sound,
-            },
-            millis: 10_000,
-        });
-        // 88 packs of sound and 27 VOBUs, each with its NAV pack and a part-full pack.
-        assert_eq!(held_sound_bytes(10_000), 142 * 2048);
-        assert_eq!(menu_bytes(&still), STILL_MENU_BYTES + 142 * 2048);
-        assert_eq!(scene_bytes(&[still.clone(), still]), 2 * (256 + 284) * 1024);
-        // 1,024 such menus fit a titleset's menu VOBs, with room for clips.
-        assert!(1024 * (STILL_MENU_BYTES + held_sound_bytes(10_000)) < MENU_VOB_BYTES * 6 / 10);
     }
 }

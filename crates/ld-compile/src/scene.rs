@@ -45,7 +45,6 @@ fn commands_only(scene: &Scene, pre: Vec<Command>) -> Menu {
         pre,
         post: Vec::new(),
         clips: Vec::new(),
-        sound: None,
     }
 }
 
@@ -126,15 +125,13 @@ impl<'a> SceneMenus<'a> {
         }
         // What a look's menu shows, or with `cue` its cue's menu.
         let shows = |look: &Look, cue: bool| {
-            let (still, motion, c, sound) =
+            let (still, motion, c) =
                 look.variant
-                    .map_or((scene.still, scene.motion, scene.cue, scene.sound), |v| {
+                    .map_or((scene.still, scene.motion, scene.cue), |v| {
                         let v = &scene.variants[v];
-                        (v.still, v.motion, v.cue, v.sound)
+                        (v.still, v.motion, v.cue)
                     });
             let clip = if cue { c.and_then(|c| c.clip) } else { motion };
-            // A cue's menu plays its clip; the look's own holds its sound, if still.
-            let sound = sound.filter(|_| !cue && motion.is_none());
             ShownLook {
                 still,
                 buttons: scene
@@ -145,7 +142,6 @@ impl<'a> SceneMenus<'a> {
                     .map(|(b, _)| b.id)
                     .collect(),
                 clips: clip.iter().map(|c| c.media).collect(),
-                sound: sound.map(|s| s.media),
             }
         };
         // Whether a look's cue has its menu: always, unless `keep` lists the looks to
@@ -181,21 +177,16 @@ impl<'a> SceneMenus<'a> {
             .map(|n| Command::Set(Set::constant(ProgramRegister::Scene.gprm(), SetOp::Mov, n)));
         built.store = store;
         for (index, look) in built.looks.iter().enumerate() {
-            let (still, motion, sound) =
-                look.variant
-                    .map_or((scene.still, scene.motion, scene.sound), |v| {
-                        let v = &scene.variants[v];
-                        (v.still, v.motion, v.sound)
-                    });
+            let (still, motion) = look.variant.map_or((scene.still, scene.motion), |v| {
+                let v = &scene.variants[v];
+                (v.still, v.motion)
+            });
             let mut menu = commands_only(scene, store.into_iter().collect());
             menu.still = Some(still);
             if let Some(motion) = motion {
                 // The look's motion plays over and over: its end comes back to it.
                 menu.clips = vec![motion];
                 menu.post = vec![local(index + 1)];
-            } else {
-                // A still look holds its sound under the still.
-                menu.sound = sound;
             }
             built.menus.push(menu);
         }

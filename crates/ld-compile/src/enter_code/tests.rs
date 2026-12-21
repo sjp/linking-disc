@@ -75,7 +75,6 @@ fn one_scene_disc() -> Disc {
             clips: Vec::new(),
             motion: None,
             cue: None,
-            sound: None,
         }],
         entry: SceneId(1),
         variables: vec![ld_ir::Variable {

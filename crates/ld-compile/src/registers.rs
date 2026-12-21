@@ -744,7 +744,6 @@ mod tests {
             clips: Vec::new(),
             motion: None,
             cue: None,
-            sound: None,
         }
     }
 

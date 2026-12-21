@@ -40,7 +40,6 @@ fn scene(id: u32, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
-        sound: None,
     }
 }
 
@@ -286,7 +285,6 @@ fn stateful_disc_passes() {
         },
         motion: None,
         cue: None,
-        sound: None,
     });
     disc.scenes[1].buttons[0].when = Some(Condition::equals(VariableId(1), 0));
     disc.scenes[1].buttons[1].when = Some(Condition::equals(VariableId(1), 1));
@@ -386,7 +384,6 @@ fn unknown_variable_everywhere() {
         still,
         motion: None,
         cue: None,
-        sound: None,
     });
     disc.scenes[1].buttons[1].when = Some(Condition::Not(Box::new(Condition::equals(missing, 0))));
     disc.scenes[1].buttons[1].action.effects.push(Effect::Set {
@@ -656,42 +653,5 @@ fn a_cue_names_music_its_variable_holds() {
             value: 3,
             values: 3,
         }]
-    );
-}
-
-#[test]
-fn a_held_sound_is_a_sound_that_lasts_under_a_still_look() {
-    let sound = |kind, millis| ld_ir::HeldSound {
-        media: MediaRef {
-            hash: ContentHash([5; 32]),
-            kind,
-        },
-        millis,
-    };
-    let mut disc = ring();
-    disc.scenes[0].sound = Some(sound(MediaKind::Sound, 10_000));
-    assert_eq!(disc.validate(), Ok(()));
-    assert_eq!(disc.scenes[0].sounds().count(), 1);
-    // Without its clips the disc holds no sound either.
-    let stills = disc.without_clips();
-    assert!(stills.scenes.iter().all(|s| s.sounds().next().is_none()));
-    assert_eq!(stills.validate(), Ok(()));
-    // Not another kind of media, not for no time, and not under a look in motion.
-    disc.scenes[1].sound = Some(sound(MediaKind::Clip, 10_000));
-    disc.scenes[2].sound = Some(sound(MediaKind::Sound, 0));
-    disc.scenes[0].motion = Some(Clip {
-        media: MediaRef {
-            hash: ContentHash([9; 32]),
-            kind: MediaKind::Clip,
-        },
-        millis: 500,
-    });
-    assert_eq!(
-        problems(&disc),
-        [
-            Problem::BadSound(SceneId(1)),
-            Problem::BadSound(SceneId(2)),
-            Problem::BadSound(SceneId(3))
-        ]
     );
 }

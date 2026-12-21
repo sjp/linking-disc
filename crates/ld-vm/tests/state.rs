@@ -503,7 +503,6 @@ fn ring(scenes: u32) -> Disc {
                     still: still(1),
                     motion: None,
                     cue: None,
-                    sound: None,
                 });
             }
             Scene {
@@ -519,7 +518,6 @@ fn ring(scenes: u32) -> Disc {
                 clips: Vec::new(),
                 motion: None,
                 cue: None,
-                sound: None,
             }
         })
         .collect();

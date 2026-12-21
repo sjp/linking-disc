@@ -49,8 +49,8 @@ mod validate;
 
 pub use checkpoint::{Checkpoints, Kept, Region, Restore, bits_for};
 pub use ir::{
-    Action, Button, ButtonHint, ButtonId, Clip, ContentHash, Disc, HeldSound, MediaKind, MediaRef,
-    Scene, SceneId, SourceRect, SourceSize,
+    Action, Button, ButtonHint, ButtonId, Clip, ContentHash, Disc, MediaKind, MediaRef, Scene,
+    SceneId, SourceRect, SourceSize,
 };
 pub use pages::{Book, BookPage, Page, Pages};
 pub use split::{COPY_BUTTON_STEP, Split, SplitError};

@@ -60,7 +60,6 @@ fn menu(scene: u32, buttons: Vec<MenuButton>) -> Menu {
         pre: Vec::new(),
         post: Vec::new(),
         clips: Vec::new(),
-        sound: None,
     }
 }
 
@@ -475,7 +474,6 @@ fn ir_scene(id: u32, buttons: Vec<Button>) -> Scene {
         clips: Vec::new(),
         motion: None,
         cue: None,
-        sound: None,
     }
 }
 

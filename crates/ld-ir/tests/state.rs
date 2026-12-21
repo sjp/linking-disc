@@ -45,7 +45,6 @@ fn lever_room() -> Disc {
                     still: still(2),
                     motion: None,
                     cue: None,
-                    sound: None,
                 },
                 Variant {
                     when: Condition::Or(vec![
@@ -58,7 +57,6 @@ fn lever_room() -> Disc {
                     still: still(3),
                     motion: None,
                     cue: None,
-                    sound: None,
                 },
             ],
             on_enter: vec![Effect::Set {
@@ -114,7 +112,6 @@ fn lever_room() -> Disc {
             clips: Vec::new(),
             motion: None,
             cue: None,
-            sound: None,
         }],
         entry: SceneId(5),
         variables: vec![
