@@ -14,12 +14,10 @@ use crate::source::Source;
 
 mod clips;
 mod movies;
-mod sound_trial;
 mod sounds;
 
 pub use clips::encode_movies;
 pub use movies::movie_positions;
-pub use sound_trial::sound_trial;
 pub use sounds::encode_sounds;
 
 /// The resource types that hold images.

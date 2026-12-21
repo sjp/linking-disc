@@ -1,8 +1,7 @@
 //! Menu VOBs muxed natively: a still, one AC-3 frame of silence and the highlight
 //! subpicture in one MPEG-2 program stream, with the NAV pack that holds the buttons.
 //! Motion VOBs, of a clip and its sound in many VOBUs, are muxed by
-//! [`MuxedVob::mux_motion`], and a still held over its sound in VOBUs of sound only by
-//! [`MuxedVob::mux_held`] (the `motion` module).
+//! [`MuxedVob::mux_motion`] (the `motion` module).
 //!
 //! [`MuxedVob::mux`] makes the VOB of one still ([`VobStreams`]): one VOBU of whole
 //! 2048-byte packs, in this order:
