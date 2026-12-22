@@ -124,7 +124,7 @@ determinism bug to understand, not rows to add.
 |---|---|---|
 | VLC 3.0.x on macOS, by the user, 2026-12-21 | the PAL image `0.1.0+g2a75b4de11a9` (the disc without background sound), opened as a DVD with disc menus | all ten steps of [players.md](../players.md)'s test plan pass; the pause menu (the remote's Menu key) is *Playback › Root menu* |
 | libdvdnav 6.1.1, libdvdread 6.1.3, by hand with the parity test's replay program | the PAL and NTSC images of `0.1.0+g423cbe007cc1`, `0.1.0+gd04adea72448` and `0.1.0+g2a75b4de11a9` | pass: first play to the dock, and the key sequences of steps 5 to 9 land where the plan says |
-| libdvdnav, backend parity | the whole game built stills-only, natively and with dvdauthor | pass, 45,312 key sequences per image, in PAL (on the disc without background sound, 4,077 s) and in NTSC (before the cross-architecture change and the sound's removal) |
+| libdvdnav, backend parity | the whole game built stills-only, natively and with dvdauthor | pass, 45,312 key sequences per image, in PAL (4,077 s) and in NTSC (4,450 s), both on the disc without background sound |
 | libdvdnav, the synthetic disc with its movies | built natively in PAL | pass: every key lands where `ld-vm` waits to, looping motion menus taken as shown |
 | A hardware DVD player (optional) | | not yet run |
 
@@ -206,7 +206,9 @@ both standards (56 min), the double build passed, the libdvdnav replay of steps 
 landed on the same buttons on both new images, and the whole-game backend parity test
 passed in PAL. The VLC run above was on the disc without background sound, and its
 step 3 (walking: silent views, a music cue not started again by walking on under the
-same music) passed. The NTSC whole-game parity test was not run again.
+same music) passed. The NTSC whole-game parity test passed afterwards too, at `f41dfb2`:
+45,312 key sequences, 2,580 looks, 7,107 menus native and 7,211 with dvdauthor, in
+4,450 s.
 
 ## Done when
 
@@ -256,9 +258,6 @@ machine is done, but for the optional runs listed below.
 
 **Needs time on this machine** (not run for this report; not part of the epic's check):
 
-- The whole-game backend parity test in NTSC on the disc as it is now (after the
-  cross-architecture flags and the background sound's removal); it passed in NTSC
-  before both, and in PAL after both. About 66 minutes per standard, peak about 5 GB.
 - The varied whole-game build again, in both standards, at the current code.
 
 **Optional, for a person with a hardware player** (not required for the epic or for
