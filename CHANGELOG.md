@@ -8,7 +8,7 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 
 ## Unreleased
 
-## 0.1.0 (not yet released)
+## 0.1.0 (2026-12-22)
 
 The first release: the whole of Myst Masterpiece Edition (Windows), built from the
 user's own disc image into a DVD-Video image that can be played through to every
