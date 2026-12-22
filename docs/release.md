@@ -110,11 +110,19 @@ not use. Some steps need CI or another machine; they are marked.
    the architectures the hashes were checked on and the image hashes it quotes
    ([user-guide.md › Check the build](user-guide.md#check-the-build-optional)).
 10. **The changelog.** In `CHANGELOG.md`, move the notes under *Unreleased* into a
-    section for the version, with the release date, the images' SHA-256 and the
-    architectures they were checked on, and leave *Unreleased* empty above it.
+    section for the version, headed `## X.Y.Z (YYYY-MM-DD)` with the release date, with
+    the images' SHA-256 and the architectures they were checked on, and leave
+    *Unreleased* empty above it. `scripts/release-notes.sh X.Y.Z` prints the section as
+    the GitHub release will show it.
 11. **Commit** the version, `Cargo.lock` and changelog as `Release X.Y.Z`, **tag** it
     with an annotated tag, `git tag -a vX.Y.Z -m "X.Y.Z"`, and push the commit and the
     tag.
+12. **The GitHub release** is published by `.github/workflows/release.yml` when the tag
+    is pushed *(CI)*. It checks that the tag is on `main`, that `--version` shows the
+    tag's version and commit and that the changelog has the version's dated section,
+    waits for every CI job to pass on the tag, and then creates the release with that
+    section as its notes. It cannot check the steps that need the game or a person (6
+    to 9): pushing the tag says they are done.
 
 ## Checking a build against a release
 

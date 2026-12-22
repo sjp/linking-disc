@@ -1,0 +1,89 @@
+name: Release
+
+# Publishes the GitHub release of a version when its tag is pushed. Only the source is
+# released, so nothing is built to attach: see docs/release.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: tag, version and changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The history, to check that the tag is on main.
+          fetch-depth: 0
+
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main"
+            exit 1
+          fi
+
+      - name: The changelog has the version's notes
+        run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: The binary's version is the tag's
+        run: |
+          expected="linking-disc ${GITHUB_REF_NAME#v}+g$(git rev-parse --short=12 HEAD)"
+          actual=$(cargo run --quiet --locked -p linking-disc -- --version)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::--version prints '$actual', expected '$expected'"
+            exit 1
+          fi
+
+  # Pushing the tag also starts the CI workflow on it; wait for every job to pass.
+  ci:
+    name: CI passes on the tag
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Wait for the CI run
+        run: |
+          for _ in $(seq 30); do
+            run=$(gh run list --workflow ci.yml --event push --branch "$GITHUB_REF_NAME" \
+              --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[].databaseId')
+            if [ -n "$run" ]; then
+              gh run watch "$run" --exit-status --interval 30
+              exit
+            fi
+            sleep 10
+          done
+          echo "::error::no CI run found for $GITHUB_REF_NAME"
+          exit 1
+
+  publish:
+    name: publish
+    needs: [check, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
