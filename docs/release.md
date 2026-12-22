@@ -54,9 +54,8 @@ with the release's, so a change to any recorded hash is treated as breaking:
 | Fixes, docs, tests or CI that change no recorded hash | patch | patch |
 
 Before 1.0 the minor number does the major's job, as Cargo reads `0.x` versions.
-**1.0.0** is for when Phase 6 ([tooling.md › Phasing](tooling.md#phasing)) is done: the
-disc passing the test plan in VLC, the reference player
-([players.md](players.md)), and every known input's rows confirmed on every
+**1.0.0** is for when the disc passes the test plan in VLC, the reference player
+([players.md](players.md)), and every known input's rows are confirmed on every
 architecture in CI's matrix. Hardware DVD players are not required.
 
 ## The checklist
@@ -64,8 +63,7 @@ architecture in CI's matrix. Hardware DVD players are not required.
 Walk it on the commit to be tagged. A run made at an earlier commit stands for it if
 the commits between touch nothing it covers: check with
 `git diff --stat <run>..<release>` that they change only docs, CI or tests the run did
-not use, as the [Phase 5 report](reports/phase-5-native-backends.md#what-was-tested)
-does. Some steps need CI or another machine; they are marked.
+not use. Some steps need CI or another machine; they are marked.
 
 1. **Choose the version** by the [table above](#versioning), comparing
    `expected-hashes.tsv` and the commands with the last release

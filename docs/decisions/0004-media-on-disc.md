@@ -10,7 +10,7 @@
 
 The disc holds stills only: 0.39 GB (PAL) and 0.36 GB (NTSC) in 6,500 menus over 7
 titlesets. The game has 202 movies (4,058 s) and 472 sounds (3,787 s). Goal G5 asks for
-a single-layer DVD-5 (4.70 GB) if possible. The Phase 2 estimate, with movies
+a single-layer DVD-5 (4.70 GB) if possible. The first estimate, with movies
 re-encoded full frame at 4 to 6 Mbit/s, put movies at 2.2 to 3.2 GB, and decision 0003
 found that an ambient loop in every menu would not fit. [media.md](../media.md)
 measures what each movie and sound is for and what it costs.
@@ -105,9 +105,9 @@ The user chose:
 
 ## Consequences
 
-- Phase 4's issues follow from the answers: encoding movies and sounds, motion VOBs in
+- The work follows from the answers: encoding movies and sounds, motion VOBs in
   the native muxer, clip scenes in the IR, compiler and `ld-vm`, the lowering of each
-  kind of movie, sound, a size check in the build, and the report.
+  kind of movie, sound, and a size check in the build.
 - The native muxer gains VOBs of many VOBUs (video, audio, NAV packs with buttons in
   each), and the address maps and cell times that go with them.
 - `verify` gains the encoded movies and sounds as stages; their hashes stay per

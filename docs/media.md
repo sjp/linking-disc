@@ -543,14 +543,14 @@ music, the 10 s after the cue; nothing under a look in motion or on a disc of st
 
 ## Size budget
 
-The whole disc: the current image (Phase 3: 0.39 GB PAL, 0.36 GB NTSC) plus each
+The whole disc: the image with stills only (0.39 GB PAL, 0.36 GB NTSC) plus each
 option. Ranges run from quantiser 6 and few variants to quantiser 3 and many; movie
 sound AC-3 mono at 128 kbit/s; 5 % for the program stream. Percentages are of DVD-5
 (of DVD-9 for the upper end).
 
 | Option | PAL GB | NTSC GB | DVD-5 | DVD-9 |
 |---|---:|---:|---|---|
-| Stills only (today) | 0.39 | 0.36 | 8 % | 5 % |
+| Stills only | 0.39 | 0.36 | 8 % | 5 % |
 | I1: every movie | 0.97–1.81 | 0.90–1.70 | 21–39 % | 21 % |
 | I1 + E1 | 1.02–1.99 | 0.96–1.87 | 22–42 % | 23 % |
 | I1 + E1 + A3 music cues | 1.21–2.17 | 1.13–2.05 | 26–46 % | 25 % |

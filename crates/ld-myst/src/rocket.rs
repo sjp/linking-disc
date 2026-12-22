@@ -11,8 +11,8 @@
 //! close-ups the slider's hotspot shows its close-up, and the ways out of a close-up
 //! lead back to the panel. The lever is a button that shows the book at the engine's
 //! notes with the rocket powered, as save codes keep the power, and otherwise goes back
-//! to its card, as the lever springs back. The piano's keys are buttons that play their
-//! note (from a later phase, with sound) and change nothing: its 36 keys and the card's
+//! to its card, as the lever springs back. The piano's keys are buttons that show the
+//! piano again and change nothing (their notes are not played): its 36 keys and the card's
 //! two ways out are more than a menu holds, so the keyboard is split into two halves,
 //! each a close-up of the piano with its keys, which the piano's card shows. The notes
 //! are here as plain facts. `docs/puzzles.md` (Myst Island: the rocket) describes the
@@ -271,7 +271,7 @@ pub(crate) fn open_book_cases() -> Vec<Case> {
     vec![Case::new(Vec::new(), vec![Write::Set(SCRATCH, BOOK_OPEN)])]
 }
 
-/// A piano key on `card`: it plays its note, and the card is shown again.
+/// A piano key on `card`: the card is shown again. Its note is not played.
 pub(crate) fn key_buttons(card: u16) -> Vec<ControlButton> {
     vec![ControlButton {
         band: Band::WHOLE,

@@ -11,15 +11,15 @@ Every look a card can have in some game state is a still of its own, and every s
 live buttons on a still is a menu of its own, as a DVD menu cannot hide a button. The
 dvdauthor backend holds at most 3,822 menus (39 titlesets of 98,
 [dvd-limits.md](../dvd-limits.md#limits)), less the save-code, keypad and pause menus.
-The Phase 2 report put the disc's size limit at about ten times its menu count
-([phase-2-prototype.md › Sizes](../reports/phase-2-prototype.md#sizes)). Save codes are
+A trial disc of Myst Island alone, stills only, put the disc's size limit at about
+14,000 menus, with movies at 6 Mbit/s and a sound loop on every menu. Save codes are
 shown either as one still per reachable checkpoint state or one symbol per screen
 ([design.md › Save codes](../design.md#save-codes)).
 
 Standing decisions: every age but Myst Island resets its puzzle state on entry,
 single-card dials reset on entering their card, save codes keep "Selenitic reachable"
 and "Channelwood reachable", and if the reachable variants exceed dvdauthor's limit, the
-native Rust authoring backend is brought forward from Phase 5.
+native Rust authoring backend is written now rather than later.
 
 ## Findings
 
@@ -38,8 +38,8 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
   One still per combination is out of reach for any backend and any disc.
 - **The rules for registers change no count.** Resetting an age or a dial on entry
   keeps every value reachable while the player is there.
-- **Size.** At the Phase 2 measured 73,317 bytes per PAL menu (65,862 NTSC), 17,000
-  menus are 1.25 GB (1.12 GB NTSC). With the Phase 2 estimates for movies and sound,
+- **Size.** At the trial disc's 73,317 bytes per PAL menu (65,862 NTSC), 17,000
+  menus are 1.25 GB (1.12 GB NTSC). With the estimates made then for movies and sound,
   the disc comes to 3.5 GB (75 % of a DVD-5) with movies at 4 Mbit/s, 4.0 GB (86 %) at
   5 Mbit/s and 4.5 GB (97 %) at 6 Mbit/s, PAL. An ambient loop in every menu no longer
   fits: a 10-second AC-3 loop per menu would add 4.1 GB.
@@ -50,10 +50,10 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
 ## Decision
 
 1. **dvdauthor cannot hold the game.** As decided beforehand for this case, the native
-   Rust authoring backend (the IFO writer, the menu muxer and the subpicture encoder of
-   Phase 5) is brought forward into Phase 3, ahead of command generation (whose
+   Rust authoring backend (the IFO writer, the menu muxer and the subpicture encoder)
+   is written now, ahead of command generation (whose
    command counts depend on the backend) and the build of every age. genisoimage stays
-   until Phase 5. With its own layout the backend can address 32,767 menus per domain
+   for now. With its own layout the backend can address 32,767 menus per domain
    (`LinkPGCN`) in up to 99 titlesets, and without dvdauthor's jumppad it leaves
    `g13`–`g15` to the game: 16 registers instead of 13.
 2. **Save codes are shown one symbol per screen**: 32 × the code's length screens (160
@@ -69,13 +69,13 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
    hotspots become no button, so they add no menus.
 5. **Not taken now:** merging visually near-identical variants (the clock's time seen
    from far away, 144 stills on each of several cards). It stays a lever for the size
-   budget once movies are measured in Phase 4.
+   budget once movies are measured.
 
 ## Consequences
 
-- Phase 3 gains the work below; command generation, the dispatcher and remote menus,
-  the save-code screens and the build of every age wait for it. Phase 5 keeps the UDF
-  writer and whatever the native authoring does not yet cover.
+- The work below comes first; command generation, the dispatcher and remote menus, the
+  save-code screens and the build of every age wait for it. The UDF writer, and whatever
+  the native authoring does not yet cover, come later.
   1. **Native IFO/BUP writer for menus**: video manager and titleset tables, menu
      program chains of any number (`VTSM_PGCI_UT`), cell and VOBU address maps,
      command tables; a placeholder title per titleset as now.
@@ -92,7 +92,8 @@ and [› Checkpoint states](../lowering.md#checkpoint-states). They are upper bo
 - The lowering of variants works per card from these counts, with the panels' close-ups
   in place of their combinations and no zip-mode buttons.
 - The size budget holds at 4 and 5 Mbit/s movies but not with an ambient loop in every
-  menu; Phase 4 chooses movie bitrates and where loops go with these menu counts.
+  menu; movie bitrates and where loops go are to be chosen with these menu counts
+  ([decision 0004](0004-media-on-disc.md)).
 - A titleset of thousands of menus has not been tried on a player; the backend should
   spread menus over titlesets (about 172 each over 99) unless a player test shows large
   menu domains work.

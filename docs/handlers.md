@@ -56,7 +56,7 @@ Each handler has one class, the most demanding that applies:
 | Class | Meaning | Carried to the DVD by |
 |---|---|---|
 | `none` | changes no game state; may draw, play a sound or change card | nothing, or the card change |
-| `media` | animation or sound only; changes no state the walkthrough needs | movies and audio (Phase 4) |
+| `media` | animation or sound only; changes no state the walkthrough needs | movies and audio |
 | `set` | its state change can be written as setting or toggling variables, perhaps under a condition on variables | effects and conditions on variables |
 | `puzzle` | continuous or engine-computed puzzle logic | a redesign for the remote |
 
@@ -595,7 +595,7 @@ and handlers that enable a hotspot when a variable is set.
 | Crystals | 6226 | 127–132 | vars 20–22 | direct: lit only while pointed at; a button per crystal, or the lit images alone |
 | Elevator rotation | 6180, and the cards that read vars 7, 11 (6159, 6167, 6172) | 106, 107, 108, 204 | var 11 (position, 0–9), var 12 (cog), var 7 (door open, computed from var 11) | redesign: a held lever turns a cog at a speed set by how far it is pulled and the position advances per turn; replace with a button that advances one step |
 | Fortress rotation | 6156 (and cards that read vars 5, 6) | 109–114, 124, 205 | var 5 (direction 0–3), var 6; engine: speed and brake levers | redesign: two levers drive a physics simulation that settles on one of four directions; replace with buttons that turn the fortress to the next direction |
-| Fortress simulator | 6044 | 115–120, 206, 209 | engine only | media (no state; Phase 4): same physics as the fortress, shown only; one movie per direction, or leave out |
+| Fortress simulator | 6044 | 115–120, 206, 209 | engine only | media (no state): same physics as the fortress, shown only; its start-up movie plays, and its levers have no button |
 | Elevator ride and escape at the top | 6119, 6120, 6327, 6150, 6151, 6156 | 121, 122, 123, 126 | var 13 (floor 0–2), var 14 (0 idle, 1 counting, 2 too late), var 23 (in cabin) | redesign: the player must press the button and step out within about five seconds; replace with a "press and step out" choice that leaves the elevator in the middle |
 | Staircase code lock | 6267 | 125 | vars 16–19 (shapes), var 15 (computed: already open, right or wrong), var 4 | redesign: a button per wheel and the lock's button with var 15's cases over vars 16–19 and var 4; the card draws the wheels at rest and each wheel has a close-up; the answer is held in engine code, not in the data |
 | Linking book to Myst | 6262 | none (opcode 40) | – | direct |
@@ -760,13 +760,13 @@ movies, and run the telescope and hologram.
 | Dropping the key down the stairs | 2126 | 118 | var 8 | direct: a conditional set on leaving ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
 | Trapdoor lock | 2143 | 119 | var 5, var 8, var 12 (computed) | direct ([puzzles.md](puzzles.md#stoneship-the-pump-and-the-lighthouse)) |
 | Generator and battery | 2161, 2160 | 108, 109, 110, 202, 204 | var 14 (power 0–2), var 31, var 32; engine: battery charge and timer | redesign: charge depends on how long the handle is held and runs out in real time; on the disc the handle is a button that charges fully, and the power stays on until a wrong compass button ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
-| Telescope | 2218 | 105, 106, 107, 208 | var 14 (read), engine: angle | media (no state; Phase 4): a pan by dragging; replace with buttons that step round in fixed views, one of them with the lighthouse |
+| Telescope | 2218 | 105, 106, 107, 208 | var 14 (read), engine: angle | media (no state): a pan by dragging; not on the disc, the card shows its still |
 | Compass rose | 2111 | 116, 205 | var 16, var 14 | direct: 32 buttons, each sets state by its argument; needs the power ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
-| Tunnel lights and alarm | 2241, 2254, 2255, 2274, 2292, 2294 (start), 2020, 2210, 2234, 2272 (stop), 43 more | 203, 205, 206 | var 14, var 30, var 33 | media (no state; Phase 4): a timed flash and alarm while the power has failed; replace with a looping movie on those cards |
+| Tunnel lights and alarm | 2241, 2254, 2255, 2274, 2292, 2294 (start), 2020, 2210, 2234, 2272 (stop), 43 more | 203, 205, 206 | var 14, var 30, var 33 | media (no state): a timed flash and alarm while the power has failed; not on the disc, the tunnels are shown dark |
 | Side doors in the tunnels | 2247, 2251, 2285, 2289 | 120 | var 15, var 33 (computed) | direct: a movie and a set ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
 | Brothers' room doors | 2255, 2294 | 101 | var 18, var 19 (computed) | direct |
 | Brothers' chests of drawers | 2004, 2197 | 103, 104, 111, 125, 209 | var 21, var 34, var 35 (computed), var 102 | direct: drawer buttons that set var 21 |
-| Achenar's hologram | 2013 | 112, 113, 114, 115, 200, 201 | var 29; engine: frame | media (no state; Phase 4): a slider scrubs a movie; replace with a few fixed positions (changes no game state) |
+| Achenar's hologram | 2013 | 112, 113, 114, 115, 200, 201 | var 29; engine: frame | media (no state): a slider scrubs a movie; the button that turns it on and off plays the movie, and the slider has no button |
 | Cloud orbs | 2205, 2207 | 121, 122, 210 | none | direct: a button plays the movie |
 | Myst book on the cabin table | 2080 | 102 | var 20 | direct: a toggle and a movie |
 | Linking book to Myst | 2056 | none (opcode 40) | – | direct |
@@ -775,11 +775,11 @@ movies, and run the telescope and hologram.
 
 - **Stoneship generator and battery**: the handle is one button, shown while the power is off or failed, that charges the battery fully and turns the power on; nothing times it, so it ends only by a game event: a wrong compass rose button makes it fail, and shutting the side doors at the pump then turns it off; the battery's light follows the power and its gauge is not drawn ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)).
 
-Three continuous interactions change no game state and are left to movies (Phase 4):
-the telescope (a drag pan; buttons stepping through fixed views, the lighthouse lit when
-var 14 is 1), the tunnel alarm (a timed flash and alarm while the power has failed, var
-14 = 2; a looping movie on those cards) and Achenar's hologram (a slider that scrubs a
-movie; a few fixed positions). Until then the cards show their stills.
+Three continuous interactions change no game state and are not on the disc, whose cards
+show their stills instead: the telescope (a drag pan, the lighthouse lit when var 14 is
+1), the tunnel alarm (a timed flash and alarm while the power has failed, var 14 = 2)
+and the slider of Achenar's hologram (it scrubs a movie; the hologram's button plays it
+rising and sinking, [lowering.md › One-shot clips](lowering.md#one-shot-clips)).
 
 ### Not understood
 
@@ -954,4 +954,5 @@ the redesigns above say what changes.
 Everything else in the puzzle tables translates directly, given the engine-held state
 as variables and, where a handler checks an answer the archives do not hold, that answer
 in code. The fortress simulator, the Stoneship telescope, tunnel alarm and hologram, and
-the many movies and sounds of `media` handlers change no state and wait for Phase 4.
+the many movies and sounds of `media` handlers change no state; [lowering.md ›
+Clips](lowering.md#clips) says which are played.

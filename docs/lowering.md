@@ -373,7 +373,7 @@ listed in a book, as putting it in ends the game.
 | Stoneship 207 (`INIT` of the chest's card) | the chest shut (var 7 = 0) |
 | Stoneship 101 (a brother's room's door) | the door open (var 18 = 1) |
 | Stoneship 116 (the compass rose's buttons) | its argument 1: the ship's chamber lit (var 16 = 1); otherwise the power failed (14 = 2) and the chamber dark (16 = 0) ([puzzles.md](puzzles.md#stoneship-the-generator-and-the-compass-rose)) |
-| Stoneship 202, 204 (`INIT` of the battery), 203, 205, 206 (`INIT` of the tunnels) | none: the gauge is not drawn, and the alarm is for later |
+| Stoneship 202, 204 (`INIT` of the battery), 203, 205, 206 (`INIT` of the tunnels) | none: the gauge is not drawn, and the alarm is not played |
 | Stoneship 104 (a drawer slid shut), 125 (the drawer open shut first) | no drawer open (var 21 = 0); 103 and 111 (a drawer slid open), which draw it, and 209 (`INIT` of Achenar's chest), none: the card draws the drawer var 21 names ([puzzles.md](puzzles.md#stoneship-the-chests-of-drawers)) |
 | D'ni 200 (`INIT` of Atrus's room, 5014) | the ending not decided (106 = 0): Atrus asks for the page (1) with the white page held (1000 = 13), the bad ending (3) with anything else; run by the moves into the room ([puzzles.md](puzzles.md#dni-the-ending-with-atrus)) |
 | D'ni 101 (Atrus's hand) | Atrus asking (106 = 1): he is away (2) and nothing is held (1000 = 0); away: he is back, the good ending (4), with every bit of both books set (1001 = 1002 = 127) |
@@ -1057,7 +1057,7 @@ The count is an **upper bound**:
   follow (Stoneship's drawers: 32 stills give 416 menus).
 - Every card of the archives counts, reachable or not, and a still shared by two cards
   counts twice.
-- Sounds, cursors and movies are not looks; movies that end on a card (Phase 4) are.
+- Sounds, cursors and movies are not looks; movies that end on a card are.
 
 Not counted: the zip-mode hotspots (530 on the disc), which are never shown on the disc
 ([decision 0003](decisions/0003-reachable-variants.md)).

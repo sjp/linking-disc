@@ -17,7 +17,7 @@ so it can later be replaced.
 | MPEG-2 video encode | **ffmpeg** `mpeg2video` | ❌ | No usable Rust MPEG-2 encoder. A still-only I-frame encoder in Rust is possible later. |
 | Audio encode | ffmpeg `ac3` (or LPCM written in Rust) | partial | LPCM is trivial in Rust but large; AC-3 needs ffmpeg. |
 | Subpicture (button highlight) encode | **Write our own** | ✅ | 2-bit RLE format is small and well documented; avoids `spumux`. |
-| DVD authoring (IFO/VOB/nav commands) | Phase 2: **dvdauthor**; Phase 3: native Rust writer, with dvdauthor kept for comparison | ❌ → ✅ | See below. |
+| DVD authoring (IFO/VOB/nav commands) | **Write our own** IFO/VOB writer (`ld-dvd`), with **dvdauthor** kept for comparison | ✅ | See below. |
 | UDF/ISO image | **Write our own** UDF 1.02 + ISO 9660 writer (`ld-udf`), with `genisoimage -dvd-video -udf` (cdrkit) kept for comparison | ✅ | See below. |
 | Parallelism | `rayon`, across stills: a pool of `--jobs` threads, each still encoded by its own ffmpeg process with one thread | ✅ | Each still is made on its own and ffmpeg's single thread fixes its bytes; the results are gathered in still order, so the thread count changes no output. |
 | Testing | Own DVD VM (`ld-vm`); libdvdnav replaying `ld-vm`'s key sequences (backend parity test), and via VLC/mpv for spot checks | ✅ | Proves completability without hardware. |
@@ -33,7 +33,7 @@ interface boundary (files in, files out) is trivially cacheable.
 **dvdauthor** (GPL-2.0) takes an XML description (menus, buttons, pre/post commands in a
 small C-like language using `g0`–`g15`) and emits a `VIDEO_TS` tree.
 
-- ✅ Mature, fast route to a playable prototype.
+- ✅ Mature.
 - ⚠️ Reserves some GPRMs for its own menu bookkeeping, which hurts our register budget.
 - ⚠️ Limited control over PGC layout and command generation; large menu counts
   (thousands of cards) are untested territory.
@@ -42,8 +42,9 @@ small C-like language using `g0`–`g15`) and emits a `VIDEO_TS` tree.
 A **native Rust IFO/VOB writer** is a substantial but well-bounded project (VMG/VTS IFO
 tables, PGC/cell tables, NAV packs, VOB multiplexing of pre-encoded elementary
 streams). It gives full control over register usage and command packing, and
-end-to-end determinism. Because of the IR boundary, we can start with dvdauthor and
-replace it once the game translation is proven.
+end-to-end determinism. It is what `build` uses, as the game needs more menus than
+dvdauthor can address ([decision 0003](decisions/0003-reachable-variants.md)); behind
+the IR boundary, dvdauthor stays as a second backend to compare against.
 
 ## Filesystem image: why not xorriso
 
@@ -61,22 +62,6 @@ hold the same files at the same sectors relative to `VIDEO_TS.IFO`; the native o
 starts `VIDEO_TS` two sectors earlier (one sector per path table, not two) and has no
 150-sector pad before the closing anchor. `build --image-writer genisoimage` writes it
 with genisoimage instead, to compare the two; genisoimage is needed only then.
-
-## Phasing
-
-1. **Inventory:** ISO reader + Mohawk parser; dump a manifest of all resources.
-2. **Walkthrough prototype:** one age (e.g. Myst Island) as a navigable stills-only DVD,
-   via dvdauthor + genisoimage. Validates resolution, button layout and size budget.
-3. **State & puzzles:** variable catalogue, GPRM allocation, `ld-vm` completability tests.
-   The native DVD authoring (IFO writer, menu muxer, subpicture encoder) moves here, as
-   the state variants need more menus than dvdauthor can address
-   ([decision 0003](decisions/0003-reachable-variants.md)).
-4. **Media:** movies, linking sequences, ambient audio.
-5. **Native backends:** replace genisoimage, and whatever authoring is still done by
-   dvdauthor, with Rust implementations. Done: `build` runs no tool but ffmpeg (and
-   ffprobe for movies); dvdauthor, spumux and genisoimage are kept for comparison.
-6. **Hardening:** double-build determinism checks, testing in VLC as the reference
-   player (hardware players optional).
 
 ## Development environment
 

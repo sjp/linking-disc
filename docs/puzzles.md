@@ -874,8 +874,8 @@ differ from how the player left them; the sliders are set again on the next visi
 the panel, as on any visit. The power adds one bit to Myst Island's code, which now
 has 21 bits and 6 symbols.
 
-The piano's keys are buttons that show the piano again, each to play its note once
-sound comes; they change nothing. Its 36 keys and the card's two ways out are more than
+The piano's keys are buttons that show the piano again and change nothing; their notes
+are not played. Its 36 keys and the card's two ways out are more than
 the 36 buttons a menu holds, so the keyboard is in two halves (the keys left and right
 of its middle, 18 each), each a copy of the piano's card numbered 45320 and 45321 with
 only its own keys; the piano's card shows a button over each half, which shows its
@@ -2011,8 +2011,8 @@ is on each sets what handler 116 sets for its argument, the light for the right 
 the power failed with the light off for the others; while the power is off or failed a
 button has no button on the disc, as in the game it only makes a sound. Opcode 22, the
 cabin's way on to the book, goes to the hotspot's destination
-([formats/scripts.md](formats/scripts.md#opcodes)). The movies and the tunnels' alarm
-are left for later (Phase 4); until then a failed power shows the tunnels dark.
+([formats/scripts.md](formats/scripts.md#opcodes)). The tunnels' flashing and
+alarm are not on the disc: a failed power shows the tunnels dark.
 
 Every state of the power the game reaches is reached by the same buttons (on at the
 handle, failed at a wrong button, off at the pump with it failed), and the power and the

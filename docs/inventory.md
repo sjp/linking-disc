@@ -152,9 +152,8 @@ estimate, with every assumption to be replaced by measurements:
 Measured since: the 237 distinct stills of the Myst Island walkthrough encode, at the
 fixed quantiser of 2, to 58,898 bytes each on average for PAL (15,594–126,375; 14.0 MB in
 all) and 52,963 bytes for NTSC (14,078–112,872; 12.6 MB). At about 59 KB, 1,650 stills
-come to about 0.1 GB, the low end of the estimate. The measured cost of a whole menu
-and an estimate for the whole game built on it are in
-[reports/phase-2-prototype.md](reports/phase-2-prototype.md#sizes).
+come to about 0.1 GB, the low end of the estimate. The size of the whole game
+as built is in [media.md › The built disc](media.md#the-built-disc).
 
 Movies dominate. On these assumptions the game fits on a DVD-5 if movies are encoded
 at about 5 Mbit/s or less and ambient audio is not duplicated per menu. The number of
