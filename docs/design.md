@@ -241,8 +241,8 @@ Determinism is a design requirement, not a hope. Rules:
 
 - **Pinned toolchain:** Rust toolchain via `rust-toolchain.toml`, `Cargo.lock`
   committed, external tools pinned to exact versions in the devcontainer (or Nix).
-  The pipeline records tool versions in the output manifest and refuses to run with
-  mismatches unless overridden.
+  The pipeline records tool versions in the output manifest and warns about
+  mismatches, or refuses to run with them if given `--require-pinned-tools`.
 - **Known inputs:** the source ISO is identified by SHA-256.
 - **No ambient inputs:** no wall-clock timestamps (use a fixed epoch /
   `SOURCE_DATE_EPOCH`), no locale, hostname, user, or environment-dependent paths.

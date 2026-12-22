@@ -102,7 +102,7 @@ the result is reproducible:
   need.
 
 Building elsewhere may work if you install Rust and ffmpeg yourself, but the build
-refuses an ffmpeg whose version differs from the pinned one (see
+warns about an ffmpeg whose version differs from the pinned one (see
 [Troubleshooting](#a-tool-has-the-wrong-version)), and the output may not match.
 
 To set it up:
@@ -366,11 +366,12 @@ images.
 
 ### A tool has the wrong version
 
-The build checks ffmpeg's version before using it and stops if it differs from
-`tool-versions.tsv`. Inside the container this means the container's setup did not
-finish; rebuild it (*Dev Containers: Rebuild Container*). Outside the container you
-can add `--allow-tool-mismatch` to go ahead with a warning, but the result may not match
-anyone else's.
+The build checks the versions of ffmpeg and ffprobe before it starts, and prints a
+warning if one differs from `tool-versions.tsv`. It carries on, but the result may not
+match anyone else's. Add `--require-pinned-tools` to make it stop instead.
+
+Inside the container, the warning means the container's setup did not finish; rebuild it
+(*Dev Containers: Rebuild Container*).
 
 ### The build seems stuck
 

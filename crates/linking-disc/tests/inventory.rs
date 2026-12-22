@@ -195,7 +195,7 @@ fn inventories_movies_with_ffprobe() {
     values.push(("USED_BYTES", (archive_size + 2 * movie.len()).to_string()));
 
     // The movie does not depend on the exact tool versions.
-    let json = inventory_json(&dir, &["--allow-tool-mismatch"]);
+    let json = inventory_json(&dir, &[]);
     assert_eq!(json, snapshot("inventory-movies.json", &values));
-    assert_eq!(inventory_json(&dir, &["--allow-tool-mismatch"]), json);
+    assert_eq!(inventory_json(&dir, &[]), json);
 }

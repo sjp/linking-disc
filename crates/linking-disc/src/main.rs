@@ -41,10 +41,10 @@ struct Cli {
     #[arg(long = "tool", global = true, value_name = "NAME=PATH", value_parser = tools::parse_tool_arg)]
     tools: Vec<(String, PathBuf)>,
 
-    /// Use external tools whose versions differ from the pinned ones, with a warning.
-    /// The mismatch is recorded in the manifest of every stage that uses them.
+    /// Fail if an external tool's version differs from the pinned one, instead of using
+    /// it with a warning and recording the mismatch in the manifest.
     #[arg(long, global = true)]
-    allow_tool_mismatch: bool,
+    require_pinned_tools: bool,
 
     #[command(subcommand)]
     command: Command,
@@ -218,7 +218,7 @@ impl Command {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let tools = tools::Tools::new(&cli.tools, cli.allow_tool_mismatch)?;
+    let tools = tools::Tools::new(&cli.tools, cli.require_pinned_tools)?;
     if let Command::Tools { names } = &cli.command {
         return tools.check(names);
     }

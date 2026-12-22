@@ -167,6 +167,9 @@ impl Progress {
 /// The pinned tools a build runs.
 struct BuildTools {
     ffmpeg: ExternalTool,
+    /// Found with the others so that a missing one fails the build before any work. Only
+    /// the stages that probe movies record it.
+    ffprobe: ExternalTool,
     /// For writing the image with genisoimage only.
     genisoimage: Option<ExternalTool>,
     /// `spumux` and `dvdauthor`, for authoring with dvdauthor only.
@@ -177,6 +180,7 @@ impl BuildTools {
     fn get(tools: &Tools, authoring: Authoring, imaging: Imaging) -> Result<Self> {
         Ok(BuildTools {
             ffmpeg: tools.get("ffmpeg")?,
+            ffprobe: tools.get("ffprobe")?,
             genisoimage: match imaging {
                 Imaging::Native => None,
                 Imaging::Genisoimage => Some(tools.get("genisoimage")?),
@@ -285,7 +289,6 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         );
     }
     let standard = options.standard;
-    let tools_all = tools;
     let tools = BuildTools::get(tools, options.authoring, options.imaging)?;
     // The tools run in cache entries, on files of other entries: their paths must not
     // be relative to the current directory.
@@ -522,19 +525,13 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
         jobs.push((screen.still, StillJob::Screen(&screen.screen)));
     }
     let age_names: Vec<&str> = stacks.iter().map(|s| s.name.as_str()).collect();
-    // ffprobe times the movies some stills draw a picture of.
-    let draws_movies = jobs
-        .iter()
-        .any(|(_, j)| matches!(j, StillJob::Card { recipe, .. } if !recipe.movies.is_empty()));
-    let ffprobe = draws_movies.then(|| tools_all.get("ffprobe")).transpose()?;
-    let movie_tools = ffprobe.as_ref().map(|ffprobe| (&tools.ffmpeg, ffprobe));
     let encoded = map_in_order(
         options.jobs,
         &jobs,
         || {
             (
                 BTreeMap::new(),
-                MoviePictures::new(&extracted.entry, movie_tools),
+                MoviePictures::new(&extracted.entry, &tools),
             )
         },
         |(archives, pictures), (still, job)| match job {
@@ -583,7 +580,7 @@ pub fn build(source: &Source, tools: &Tools, work: &Path, options: &Options) -> 
     let mut media = DiscMedia::new(disc, stills);
     media.clips = make_clips(
         &cache,
-        tools_all,
+        &tools,
         &extracted.entry,
         &game,
         program,
@@ -874,7 +871,7 @@ fn clip_menus(program: &ld_compile::CompiledDisc) -> String {
 )]
 fn make_clips(
     cache: &Cache,
-    tools: &Tools,
+    tools: &BuildTools,
     extracted: &ld_cache::Entry,
     game: &Game,
     program: &ld_compile::CompiledDisc,
@@ -890,8 +887,9 @@ fn make_clips(
     if played.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let ffmpeg = tools.get("ffmpeg")?;
-    let ffprobe = tools.get("ffprobe")?;
+    let BuildTools {
+        ffmpeg, ffprobe, ..
+    } = tools;
     // Each clip with the age whose lowering made it, and how.
     let mut list = Vec::new();
     for clip in &played {
@@ -907,7 +905,7 @@ fn make_clips(
     let made = map_in_order(
         jobs,
         &list,
-        || MoviePictures::new(extracted, Some((&ffmpeg, &ffprobe))),
+        || MoviePictures::new(extracted, tools),
         |pictures, (clip, age, source)| {
             let lowering = &game.ages[*age];
             let look = match &source.backdrop {
@@ -957,7 +955,7 @@ fn make_clips(
                     None => Sound::Wave(bytes),
                 }),
                 (None, Some(path)) if !source.span.backwards => {
-                    let info = ld_media::probe(&ffprobe, path)?;
+                    let info = ld_media::probe(ffprobe, path)?;
                     let audio = info
                         .streams
                         .iter()
@@ -979,15 +977,13 @@ fn make_clips(
                 match base {
                     _ if !mixed.is_empty() => {
                         let added: Vec<&[u8]> = mixed.iter().map(Vec::as_slice).collect();
-                        Some(encode_mixed(cache, &ffmpeg, base, &added).with_context(|| {
+                        Some(encode_mixed(cache, ffmpeg, base, &added).with_context(|| {
                             format!("cannot mix the sounds of clip {}", clip.hash)
                         })?)
                     }
-                    Some(sound) => {
-                        Some(encode_sound(cache, &ffmpeg, sound).with_context(|| {
-                            format!("cannot encode the sound of clip {}", clip.hash)
-                        })?)
-                    }
+                    Some(sound) => Some(encode_sound(cache, ffmpeg, sound).with_context(|| {
+                        format!("cannot encode the sound of clip {}", clip.hash)
+                    })?),
                     None => None,
                 };
             let encoded = match &source.movie {
@@ -1024,8 +1020,8 @@ fn make_clips(
                         .collect();
                     encode_layered(
                         cache,
-                        &ffmpeg,
-                        &ffprobe,
+                        ffmpeg,
+                        ffprobe,
                         &LayeredClip {
                             look: &look,
                             layers: &layers,
@@ -1040,7 +1036,7 @@ fn make_clips(
                     let (left, top) = match source.place {
                         ClipPlace::At { left, top } => (left, top),
                         ClipPlace::Centred => {
-                            let (width, height) = picture_size(&ffprobe, &path)?;
+                            let (width, height) = picture_size(ffprobe, &path)?;
                             (
                                 (i64::from(look.width()) - i64::from(width)) as i32 / 2,
                                 (i64::from(look.height()) - i64::from(height)) as i32 / 2,
@@ -1049,8 +1045,8 @@ fn make_clips(
                     };
                     encode_clip(
                         cache,
-                        &ffmpeg,
-                        &ffprobe,
+                        ffmpeg,
+                        ffprobe,
                         &ld_media::Clip {
                             movie: &path,
                             backdrop: Backdrop::Card {
@@ -1072,7 +1068,7 @@ fn make_clips(
                     let frames = (seconds * rate.num as f64 / rate.den as f64).ceil() as u32;
                     encode_held(
                         cache,
-                        &ffmpeg,
+                        ffmpeg,
                         &Held {
                             picture: &look,
                             frames: frames.max(1),
@@ -1187,16 +1183,13 @@ fn media_span(span: ClipSpan) -> ld_media::Span {
 struct MoviePictures<'a> {
     /// The extracted files, whose `qtw/` holds the movies.
     extracted: &'a ld_cache::Entry,
-    /// ffmpeg and ffprobe, where a still draws a movie.
-    tools: Option<(&'a ExternalTool, &'a ExternalTool)>,
+    /// ffprobe times the movies' pictures and ffmpeg decodes them.
+    tools: &'a BuildTools,
     decoded: BTreeMap<(String, u32), RgbImage>,
 }
 
 impl<'a> MoviePictures<'a> {
-    fn new(
-        extracted: &'a ld_cache::Entry,
-        tools: Option<(&'a ExternalTool, &'a ExternalTool)>,
-    ) -> Self {
+    fn new(extracted: &'a ld_cache::Entry, tools: &'a BuildTools) -> Self {
         MoviePictures {
             extracted,
             tools,
@@ -1208,9 +1201,9 @@ impl<'a> MoviePictures<'a> {
     fn get(&mut self, movie: &str, millis: u32) -> Result<&RgbImage> {
         let key = (movie.to_owned(), millis);
         if !self.decoded.contains_key(&key) {
-            let (ffmpeg, ffprobe) = self
-                .tools
-                .context("a still draws a movie, but ffprobe was not found")?;
+            let BuildTools {
+                ffmpeg, ffprobe, ..
+            } = self.tools;
             let path = self
                 .extracted
                 .files_dir()
@@ -1348,7 +1341,7 @@ mod tests {
             fs::write(&iso, ld_testkit::game::game_iso())?;
         }
         let source = crate::source::open(Some(&iso), true)?;
-        let tools = Tools::new(&[], false)?;
+        let tools = Tools::new(&[], true)?;
         let options = Options {
             stack: None,
             standard: VideoStandard::Pal,
@@ -1364,7 +1357,7 @@ mod tests {
 
     #[test]
     fn a_disc_larger_than_its_medium_fails_and_its_bytes_are_reported() {
-        let tools = Tools::new(&[], false).unwrap();
+        let tools = Tools::new(&[], true).unwrap();
         for tool in ["ffmpeg", "ffprobe"] {
             if let Err(err) = tools.get(tool) {
                 eprintln!("skipped: {err}");

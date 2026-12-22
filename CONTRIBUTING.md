@@ -68,7 +68,7 @@ and size (such as where a file came from) are added with `Pending::describe_file
 
 A stage that runs an external tool gets it from the CLI as an `ld_cache::ExternalTool`,
 already found and checked against `tool-versions.tsv`, adds it to its run with
-`StageRun::external_tool` (which records the actual version and any allowed mismatch),
+`StageRun::external_tool` (which records the actual version and any mismatch),
 and runs it only through `ExternalTool::command`, which clears the environment. See
 [docs/tooling.md › External tool versions](docs/tooling.md#external-tool-versions).
 

@@ -738,7 +738,7 @@ Not covered:
   complete entries (built under a temporary name and renamed), and `ld-cache`'s tests
   check that an interrupted entry is not a hit, but no test interrupts a build.
 - Other versions of the external tools or the Rust toolchain: both are pinned, and the
-  pipeline refuses other tool versions unless told to allow them.
+  pipeline warns about other tool versions, whose output may differ.
 - Nix. The devcontainer is the reference environment; a Nix build is out of scope.
 
 ### Recording an architecture's rows

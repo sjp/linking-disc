@@ -1,6 +1,6 @@
 # External tools the pipeline runs, pinned by the snapshot.debian.org date in
-# .devcontainer/post-create.sh. The pipeline refuses to run a tool whose version line
-# differs (unless --allow-tool-mismatch), and post-create.sh prints the installed
+# .devcontainer/post-create.sh. The pipeline warns about a tool whose version line
+# differs (or refuses it with --require-pinned-tools), and post-create.sh prints the installed
 # versions in this format. See docs/tooling.md › Development environment.
 #
 # Tab-separated: tool, Debian package, package version, the stream (stdout or stderr)

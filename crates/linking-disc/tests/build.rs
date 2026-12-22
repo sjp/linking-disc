@@ -227,17 +227,45 @@ fn image_files(path: &Path) -> BTreeMap<String, (u32, Vec<u8>)> {
 }
 
 #[test]
-fn builds_without_genisoimage_and_writes_the_same_files_with_it_for_comparison() {
+fn a_missing_ffprobe_fails_the_build_before_any_work() {
     let Some(ffmpeg) = find_in_path("ffmpeg", &search_path()) else {
         eprintln!("skipped: ffmpeg is not installed");
         return;
     };
-    let dir = work_dir("image-writers");
+    let dir = work_dir("no-ffprobe");
     write_disc(&dir);
-    // A PATH that holds ffmpeg and nothing else.
     let bin = dir.join("bin");
     fs::create_dir(&bin).unwrap();
     symlink(&ffmpeg, bin.join("ffmpeg")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+        .current_dir(&dir)
+        .env("PATH", &bin)
+        .args(["--source", "disc.iso", "--allow-unknown-input", "build"])
+        .output()
+        .expect("failed to run linking-disc");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("ffprobe not found in PATH"), "{stderr}");
+    assert!(!dir.join("work").exists());
+    assert!(!dir.join("out").exists());
+}
+
+#[test]
+fn builds_without_genisoimage_and_writes_the_same_files_with_it_for_comparison() {
+    let (Some(ffmpeg), Some(ffprobe)) = (
+        find_in_path("ffmpeg", &search_path()),
+        find_in_path("ffprobe", &search_path()),
+    ) else {
+        eprintln!("skipped: ffmpeg or ffprobe is not installed");
+        return;
+    };
+    let dir = work_dir("image-writers");
+    write_disc(&dir);
+    // A PATH that holds ffmpeg and ffprobe and nothing else.
+    let bin = dir.join("bin");
+    fs::create_dir(&bin).unwrap();
+    symlink(&ffmpeg, bin.join("ffmpeg")).unwrap();
+    symlink(&ffprobe, bin.join("ffprobe")).unwrap();
     let build_on_bin = |extra: &[&str]| {
         let mut args = vec!["--source", "disc.iso", "--allow-unknown-input", "build"];
         args.extend_from_slice(extra);

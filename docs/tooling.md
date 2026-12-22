@@ -84,8 +84,8 @@ expected output hashes.
 and, for the comparison backends only, `dvdauthor`, `spumux` and `genisoimage`): for each, the Debian package and its exact
 version, how to make the binary print its version, and the first line it prints. Before
 a stage uses a tool, the pipeline runs that version query and compares the line with the
-list. A mismatch is an error unless `--allow-tool-mismatch` is given; the stage then goes
-ahead with a warning, and its manifest records the pinned version under
+list. A mismatch prints a warning, or is an error if `--require-pinned-tools` is given. The
+stage goes ahead with the tool it found, and its manifest records the pinned version under
 `tool_mismatches`. The version line the binary actually printed goes into the cache key
 and the manifest's `tools`, so output from a different tool is never mistaken for a cache
 hit.

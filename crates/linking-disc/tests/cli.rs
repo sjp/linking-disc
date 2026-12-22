@@ -56,7 +56,7 @@ fn help_lists_all_subcommands_and_source_flags() {
         "--source",
         "--allow-unknown-input",
         "--tool",
-        "--allow-tool-mismatch",
+        "--require-pinned-tools",
     ]) {
         assert!(
             stdout.contains(name),
@@ -203,19 +203,18 @@ fn tools_checks_the_pinned_version() {
 
 #[cfg(unix)]
 #[test]
-fn tool_version_mismatch_is_an_error_unless_allowed() {
+fn tool_version_mismatch_is_a_warning_unless_pinned_tools_are_required() {
     let dir = work_dir("tools-mismatch");
     let fake = fake_genisoimage(&dir, "genisoimage 0.0");
     let tool_arg = format!("genisoimage={}", fake.display());
 
-    let rejected =
-        linking_disc_with_fake_tool(&dir, &["--tool", &tool_arg, "tools", "genisoimage"]);
-    let allowed = linking_disc_with_fake_tool(
+    let allowed = linking_disc_with_fake_tool(&dir, &["--tool", &tool_arg, "tools", "genisoimage"]);
+    let rejected = linking_disc_with_fake_tool(
         &dir,
         &[
             "--tool",
             &tool_arg,
-            "--allow-tool-mismatch",
+            "--require-pinned-tools",
             "tools",
             "genisoimage",
         ],
@@ -225,7 +224,7 @@ fn tool_version_mismatch_is_an_error_unless_allowed() {
     let rejected = stderr(&rejected);
     assert!(rejected.contains("not the pinned version"), "{rejected}");
     assert!(rejected.contains("genisoimage 0.0"), "{rejected}");
-    assert!(rejected.contains("--allow-tool-mismatch"), "{rejected}");
+    assert!(rejected.contains("--require-pinned-tools"), "{rejected}");
 
     assert!(allowed.status.success(), "{}", stderr(&allowed));
     assert!(

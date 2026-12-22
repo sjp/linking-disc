@@ -16,11 +16,12 @@ pub struct Tools {
     search_path: OsString,
     /// Binaries given with `--tool NAME=PATH`, used instead of a `PATH` lookup.
     explicit: BTreeMap<String, PathBuf>,
-    allow_mismatch: bool,
+    /// Whether a version other than the pinned one is an error, not a warning.
+    require_pinned: bool,
 }
 
 impl Tools {
-    pub fn new(explicit: &[(String, PathBuf)], allow_mismatch: bool) -> Result<Tools> {
+    pub fn new(explicit: &[(String, PathBuf)], require_pinned: bool) -> Result<Tools> {
         let pins = ToolPin::parse_list(PINNED_TOOLS)?;
         for (name, _) in explicit {
             if !pins.iter().any(|pin| &pin.name == name) {
@@ -39,13 +40,12 @@ impl Tools {
             pins,
             search_path,
             explicit: explicit.iter().cloned().collect(),
-            allow_mismatch,
+            require_pinned,
         })
     }
 
-    /// Finds `name` and checks its version. A mismatch is an error unless
-    /// `--allow-tool-mismatch` was given, in which case a warning is printed; record the
-    /// tool with `StageRun::external_tool` so that the mismatch reaches the manifest.
+    /// Finds `name` and checks its version. A mismatch prints a warning, or is an
+    /// error if `--require-pinned-tools` was given; record the tool with `StageRun::external_tool` so that the mismatch reaches the manifest.
     pub fn get(&self, name: &str) -> Result<ExternalTool> {
         let pin = self
             .pins
@@ -57,18 +57,18 @@ impl Tools {
             Some(path) => ExternalTool::open(pin, path)?,
             None => ExternalTool::find(pin, &self.search_path)?,
         };
-        if !tool.matches() && self.allow_mismatch {
+        if !tool.matches() && !self.require_pinned {
             eprintln!(
-                "warning: {name} ({}) is not the pinned version; continuing because of \
-                 --allow-tool-mismatch, which is recorded in the manifest\n  \
+                "warning: {name} ({}) is not the pinned version, so the output may \
+                 differ from other builds; the mismatch is recorded in the manifest\n  \
                  expected: {}\n  found:    {}",
                 tool.path().display(),
                 tool.pin().version,
                 tool.version()
             );
         }
-        tool.check(self.allow_mismatch)
-            .map_err(|e| anyhow!("{e}\nRerun with --allow-tool-mismatch to use it anyway."))
+        tool.check(!self.require_pinned)
+            .map_err(|e| anyhow!("{e}\nRerun without --require-pinned-tools to use it anyway."))
     }
 
     /// The `tools` command: checks `names` (all pinned tools if empty) and prints each one.
