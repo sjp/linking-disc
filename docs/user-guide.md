@@ -222,8 +222,8 @@ sha256sum out/linking-disc-pal.iso
 ```
 
 At the current version, the PAL image's SHA-256 is
-`495570987c6e8d178ad7ae29ff63bdf02eadf423e814da2c25e3a69cc1cfcb34` and the NTSC
-image's `7a73d8ecb39b2309005662f60c38268a71382706bd5286bbb62449d0b2ae77ba`. Other
+`3e92a4092f6c25fb76c6167e2cfaef4a28152d22830a5e0c7b9bf0007748be5d` and the NTSC
+image's `1139544d91cc9002babde0ee3204dbe452af61a476e5219b7a53a5375cc9a92c`. Other
 versions of the program give other images. Each release's hashes are in
 [CHANGELOG.md](../CHANGELOG.md), and [release.md › Checking a build against a
 release](release.md#checking-a-build-against-a-release) shows how to check that your

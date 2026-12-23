@@ -228,7 +228,7 @@ percent.
   warns from 10,000 ([dvd-limits.md › Where the numbers come
   from](dvd-limits.md#where-the-numbers-come-from)).
 - **Large menu VOBs.** Every menu's picture, sound and movies sit in its titleset's
-  menu VOB, 22 MB to 158 MB each (the largest `VTS_09_0.VOB`, 158,023,680 bytes),
+  menu VOB, 22 MB to 158 MB each (the largest `VTS_09_0.VOB`, 158,197,760 bytes),
   within the 1 GiB the format allows; a commercial disc's menu VOBs are a few MB. A
   player may be slow to find a menu far into one: note pauses between views.
 - **Moves between titlesets.** A move to a view in another titleset goes through the

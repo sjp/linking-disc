@@ -52,6 +52,7 @@ with the release's, so a change to any recorded hash is treated as breaking:
 | A new command or option, with no recorded hash changed | patch | minor |
 | Rows added for an input or architecture that had none, with none changed | patch | minor |
 | Fixes, docs, tests or CI that change no recorded hash | patch | patch |
+| Rows corrected to what the last release already builds, with no change to what is built | patch | patch |
 
 Before 1.0 the minor number does the major's job, as Cargo reads `0.x` versions.
 **1.0.0** is for when the disc passes the test plan in VLC, the reference player

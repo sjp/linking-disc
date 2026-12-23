@@ -581,19 +581,19 @@ VOBs, and the IFOs, BUPs and file system as "other"):
 
 | Age | PAL stills | PAL clips | PAL sound | PAL total | NTSC stills | NTSC clips | NTSC sound | NTSC total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Myst Island | 235.8 | 612.9 | 58.5 | 907.2 | 211.9 | 586.9 | 58.5 | 857.4 |
+| Myst Island | 235.8 | 613.2 | 58.5 | 907.5 | 212.0 | 587.3 | 58.5 | 857.7 |
 | Stoneship | 28.9 | 52.7 | 8.0 | 89.6 | 25.8 | 50.0 | 8.0 | 83.8 |
-| Mechanical | 23.9 | 73.6 | 7.4 | 104.9 | 21.4 | 70.2 | 7.4 | 99.0 |
-| Selenitic | 50.2 | 188.5 | 25.2 | 263.9 | 44.9 | 179.4 | 25.2 | 249.5 |
-| Channelwood | 50.4 | 90.0 | 7.9 | 148.3 | 45.0 | 84.0 | 7.9 | 137.0 |
-| D'ni | 2.1 | 95.3 | 6.7 | 104.1 | 1.8 | 90.4 | 6.7 | 99.0 |
+| Mechanical | 23.9 | 73.6 | 7.4 | 104.9 | 21.4 | 70.2 | 7.4 | 98.9 |
+| Selenitic | 50.2 | 189.5 | 25.2 | 264.9 | 44.9 | 178.8 | 25.2 | 248.9 |
+| Channelwood | 50.4 | 90.2 | 7.9 | 148.5 | 45.0 | 84.4 | 7.9 | 137.3 |
+| D'ni | 2.1 | 95.3 | 6.7 | 104.2 | 1.8 | 90.2 | 6.7 | 98.8 |
 | The disc's own (other 14.2) | 9.8 | 0 | 0.6 | 24.6 | 8.9 | 0 | 0.6 | 23.7 |
-| **Image** | 401.1 | 1,113.0 | 114.4 | **1,642.6** | 359.8 | 1,061.0 | 114.4 | **1,549.4** |
+| **Image** | 401.1 | 1,114.5 | 114.4 | **1,644.2** | 359.8 | 1,060.8 | 114.4 | **1,549.2** |
 
-The image takes 34.9 % of a DVD-5 in PAL and 33.0 % in NTSC, in 22 titlesets of
+The image takes 35.0 % of a DVD-5 in PAL and 33.0 % in NTSC, in 22 titlesets of
 15,182 menus. With the background sound held under every still look (A2) it was
 2,555.3 and 2,530.8 MB (54.4 and 53.8 %), in 23 titlesets: the held sound cost 0.91
 and 0.98 GB, more than the 0.78 GB estimated, as each of the 4,247 menus that held one
 had 10 s in VOBUs of 0.5 s, each with its NAV pack. The largest titleset menu VOB is
-158.0 MB (PAL; 152.1 NTSC) of the 1 GiB allowed
+158.2 MB (PAL; 151.8 NTSC) of the 1 GiB allowed
 ([dvd-limits.md › Limits](dvd-limits.md#limits)).
