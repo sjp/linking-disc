@@ -1,6 +1,6 @@
 [package]
 name = "linking-disc"
-version = "0.1.0"
+version = "0.1.1"
 description = "Convert a Myst Masterpiece Edition disc image into a playable DVD-Video ISO"
 edition.workspace = true
 license.workspace = true

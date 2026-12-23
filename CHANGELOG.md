@@ -8,6 +8,34 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 
 ## Unreleased
 
+## 0.1.1 (2026-12-23)
+
+Corrects the hashes of 0.1.0. The hashes 0.1.0 recorded for the real game are of a build
+made before its JPEG decoder, `zune-jpeg`, was updated from 0.5.15 to 0.5.17, so
+`linking-disc verify` fails on 0.1.0 and its image does not match its notes. What is
+built has not changed since 0.1.0: a disc built with it is the same as this release's,
+and need not be built again.
+
+The new decoder rounds colours slightly differently. In a sample of the game's pictures,
+95 % of the colour values are the same and nearly all the others differ by 1 or 2 in 255.
+The menus, buttons and puzzles are the same as in the build whose hashes 0.1.0 recorded.
+
+### Hashes
+
+| Standard | Image SHA-256 |
+|---|---|
+| PAL | `3e92a4092f6c25fb76c6167e2cfaef4a28152d22830a5e0c7b9bf0007748be5d` |
+| NTSC | `1139544d91cc9002babde0ee3204dbe452af61a476e5219b7a53a5375cc9a92c` |
+
+Built and checked on aarch64. The real game is still to be checked on x86-64
+([authoring.md › Rows still to record](docs/authoring.md#rows-still-to-record)); CI
+checks the synthetic test disc there.
+
+### Known limitations
+
+Those of [0.1.0](CHANGELOG.md#010-2026-12-22). The VLC run of the player test plan was made on the
+build with the earlier decoder, not on this image.
+
 ## 0.1.0 (2026-12-22)
 
 The first release: the whole of Myst Masterpiece Edition (Windows), built from the
