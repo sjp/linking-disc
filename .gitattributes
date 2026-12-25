@@ -1,0 +1,7 @@
+# Text files have LF line endings in every checkout, on Windows too, whatever git's
+# settings: some are compiled in or compared with byte by byte. Git finds out by itself
+# which files are binary and leaves them alone.
+* text=auto eol=lf
+
+# The licence of the font, kept as it was published, with CRLF line endings.
+crates/ld-media/fonts/OFL.TXT -text
