@@ -131,5 +131,9 @@ cargo test
 scripts/check-no-game-data.sh
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks on x86-64 Linux, with the toolchain
-from `rust-toolchain.toml`.
+CI (`.github/workflows/ci.yml`) runs the same checks with the toolchain from
+`rust-toolchain.toml`: clippy and the tests on x86-64 Linux, x86-64 Windows and macOS on
+Apple silicon. On Windows and macOS it also installs ffmpeg with the system's package
+manager and runs `scripts/build-synthetic.sh`, which builds the synthetic test disc with
+the tools found on `PATH` and given with `--tool`. That ffmpeg is not the pinned version,
+so hashes are only checked on Linux, by the double build.

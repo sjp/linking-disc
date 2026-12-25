@@ -8,6 +8,11 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 
 ## Unreleased
 
+- Fixes for Windows and macOS, where CI now runs the tests and builds the synthetic disc
+  too: on Windows, `ffmpeg.exe` is found on `PATH`, tools see `SystemRoot`, and the work
+  cache can be written.
+- A tool missing from `PATH` gives an error that says how to give its path with `--tool`.
+
 ## 0.1.1 (2026-12-23)
 
 Corrects the hashes of 0.1.0. The hashes 0.1.0 recorded for the real game are of a build

@@ -11,8 +11,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  rust:
-    name: fmt, clippy, test
+  fmt:
+    name: fmt
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -21,17 +21,55 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install
 
-      # The cache key includes the rustc version and Cargo.lock.
-      - uses: Swatinem/rust-cache@v2
-
       - name: cargo fmt
         run: cargo fmt --all --check
+
+  # On Linux the tests that run ffmpeg skip themselves, as it is not installed: the double
+  # build below covers it there. On Windows and macOS it is, in the package manager's
+  # current version and not the pinned one, so those tests run, and the synthetic test
+  # disc is built, but its hashes are not checked.
+  rust:
+    name: clippy, test (${{ matrix.os }})
+    strategy:
+      # A failure on one system says nothing of the others; let them all finish.
+      fail-fast: false
+      matrix:
+        include:
+          - os: Linux
+            runner: ubuntu-latest
+          - os: Windows
+            runner: windows-latest
+          - os: macOS
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      # The cache key includes the system, the rustc version and Cargo.lock.
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg --yes --no-progress
+
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
 
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: cargo test
         run: cargo test --locked
+
+      # Fails, rather than skips, if ffmpeg or ffprobe is missing.
+      - name: Build the synthetic disc, with the tools on PATH and with --tool
+        if: runner.os != 'Linux'
+        shell: bash
+        run: scripts/build-synthetic.sh
 
   game-data-guard:
     name: no game data
