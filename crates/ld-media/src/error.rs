@@ -76,9 +76,9 @@ pub enum Error {
         timed: usize,
     },
 
-    /// ffmpeg's silence is not one AC-3 frame of the expected size.
+    /// ffmpeg's silence is not one AC-3 frame of the expected size, or two.
     #[error(
-        "{path}: {bytes} bytes, not one AC-3 frame of {} bytes",
+        "{path}: {bytes} bytes, not one or two AC-3 frames of {} bytes",
         crate::SILENCE_BYTES
     )]
     NotOneAc3Frame {

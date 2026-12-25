@@ -7,6 +7,9 @@
 //! the arguments of [`silence_args`] (one thread, bitexact, ffmpeg's plain C code with
 //! `-cpuflags 0`, as for every sound), so the bytes depend only on its version.
 //!
+//! Newer versions of ffmpeg write a second frame, which holds the last 256 samples of the
+//! encoder's delay. It is silence as well, and only the first frame is kept.
+//!
 //! # Cache
 //!
 //! The frame is a run of the [`STAGE`] stage, keyed on the arguments and the ffmpeg
@@ -114,21 +117,38 @@ pub fn encode_silence(cache: &Cache, ffmpeg: &ExternalTool) -> Result<EncodedSil
             stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         });
     }
-    let frame = fs::read(&path).map_err(|source| Error::Io {
+    let stream = fs::read(&path).map_err(|source| Error::Io {
         path: path.clone(),
         source,
     })?;
-    if frame.len() != SILENCE_BYTES || !frame.starts_with(&AC3_SYNC) {
+    let Some(frame) = first_frame(&stream) else {
         return Err(Error::NotOneAc3Frame {
             path,
-            bytes: frame.len(),
+            bytes: stream.len(),
         });
+    };
+    if frame.len() != stream.len() {
+        fs::write(&path, frame).map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?;
     }
     let entry = pending.commit()?;
     Ok(EncodedSilence {
         path: entry.files_dir().join(SILENCE_FILE),
         key,
     })
+}
+
+/// The first frame of `stream`, if it is one or two whole AC-3 frames of
+/// [`SILENCE_BYTES`].
+fn first_frame(stream: &[u8]) -> Option<&[u8]> {
+    let whole = matches!(stream.len() / SILENCE_BYTES, 1 | 2)
+        && stream.len().is_multiple_of(SILENCE_BYTES)
+        && stream
+            .chunks(SILENCE_BYTES)
+            .all(|frame| frame.starts_with(&AC3_SYNC));
+    whole.then(|| &stream[..SILENCE_BYTES])
 }
 
 #[cfg(test)]
@@ -140,5 +160,26 @@ mod tests {
         let args = silence_args().join(" ");
         assert!(args.starts_with("-cpuflags 0 "), "{args}");
         assert!(args.contains("-c:a ac3 -b:a 128k -threads 1"), "{args}");
+    }
+
+    #[test]
+    fn the_first_of_one_or_two_whole_frames_is_kept() {
+        let frame = |fill: u8| {
+            let mut frame = vec![fill; SILENCE_BYTES];
+            frame[..AC3_SYNC.len()].copy_from_slice(&AC3_SYNC);
+            frame
+        };
+        let (first, second) = (frame(1), frame(2));
+        let both = [first.clone(), second.clone()].concat();
+        assert_eq!(first_frame(&first), Some(&first[..]));
+        assert_eq!(first_frame(&both), Some(&first[..]));
+
+        assert_eq!(first_frame(&[]), None);
+        assert_eq!(first_frame(&first[1..]), None);
+        assert_eq!(first_frame(&both[..SILENCE_BYTES + 1]), None);
+        assert_eq!(first_frame(&[&both[..], &second].concat()), None);
+        assert_eq!(first_frame(&vec![0; SILENCE_BYTES]), None);
+        let unsynced = [first, vec![0; SILENCE_BYTES]].concat();
+        assert_eq!(first_frame(&unsynced), None);
     }
 }

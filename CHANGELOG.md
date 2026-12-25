@@ -17,6 +17,8 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
   too: on Windows, `ffmpeg.exe` is found on `PATH`, tools see `SystemRoot`, and the work
   cache can be written.
 - A tool missing from `PATH` gives an error that says how to give its path with `--tool`.
+- A build no longer fails with ffmpeg 9.1, which ends the silence of the menus with a
+  second AC-3 frame.
 
 ## 0.1.1 (2026-12-23)
 
