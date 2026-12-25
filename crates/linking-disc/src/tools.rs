@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
 use ld_cache::tools::PINNED_TOOLS;
-use ld_cache::{ExternalTool, ToolPin};
+use ld_cache::{Error, ExternalTool, ToolPin};
 
 /// How the external tools are found and checked for this run.
 #[derive(Debug)]
@@ -55,7 +55,12 @@ impl Tools {
             .clone();
         let tool = match self.explicit.get(name) {
             Some(path) => ExternalTool::open(pin, path)?,
-            None => ExternalTool::find(pin, &self.search_path)?,
+            None => ExternalTool::find(pin, &self.search_path).map_err(|e| match e {
+                Error::ToolNotFound { .. } => {
+                    anyhow!("{e}\nInstall it, or give its binary with --tool {name}=PATH.")
+                }
+                e => e.into(),
+            })?,
         };
         if !tool.matches() && !self.require_pinned {
             eprintln!(
@@ -121,6 +126,12 @@ mod tests {
         assert_eq!(
             parse_tool_arg("ffmpeg=/opt/ff=mpeg").unwrap(),
             ("ffmpeg".to_owned(), PathBuf::from("/opt/ff=mpeg"))
+        );
+        // A Windows path, with a drive letter, backslashes and spaces, is kept as it is.
+        let windows = r"C:\Program Files\ffmpeg 7\bin\ffmpeg.exe";
+        assert_eq!(
+            parse_tool_arg(&format!("ffmpeg={windows}")).unwrap(),
+            ("ffmpeg".to_owned(), PathBuf::from(windows))
         );
         for bad in ["ffmpeg", "=/usr/bin/ffmpeg", "ffmpeg="] {
             assert!(parse_tool_arg(bad).is_err(), "{bad}");

@@ -249,6 +249,23 @@ fn missing_tool_is_an_error() {
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains("genisoimage not found"), "{stderr}");
+    // It was given with --tool, so there is nothing to advise.
+    assert!(!stderr.contains("Install it"), "{stderr}");
+}
+
+#[test]
+fn a_tool_missing_from_the_path_says_how_to_give_it() {
+    let dir = work_dir("tools-not-on-path");
+    let output = Command::new(env!("CARGO_BIN_EXE_linking-disc"))
+        .current_dir(&dir)
+        .env("PATH", dir.path())
+        .args(["tools", "ffmpeg"])
+        .output()
+        .expect("failed to run linking-disc");
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("ffmpeg not found in PATH"), "{stderr}");
+    assert!(stderr.contains("--tool ffmpeg=PATH"), "{stderr}");
 }
 
 #[test]
