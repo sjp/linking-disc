@@ -1,10 +1,15 @@
 name: Release
 
-# Publishes the GitHub release of a version when its tag is pushed. Only the source is
-# released, so nothing is built to attach: see docs/release.md.
+# Builds the program for each platform and, when a version's tag is pushed, publishes the
+# version's GitHub release with the archives attached. The archives hold the program and
+# licences, never anything made from the game: see docs/release.md.
+#
+# A run started by hand, on any branch or tag, builds the same archives to try and keeps
+# them as the run's artifacts. It never publishes.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +21,8 @@ jobs:
   check:
     name: tag, version and changelog
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,6 +30,7 @@ jobs:
           fetch-depth: 0
 
       - name: The tag is on main
+        if: github.event_name == 'push'
         run: |
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo "::error::$GITHUB_REF_NAME is not on main"
@@ -30,23 +38,95 @@ jobs:
           fi
 
       - name: The changelog has the version's notes
+        if: github.event_name == 'push'
         run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install Rust toolchain
         run: rustup toolchain install
 
-      - name: The binary's version is the tag's
+      # The tag's version or, in a run started by hand, the one in Cargo.toml. Each build
+      # fails unless its program shows this version and the commit.
+      - name: The version is the tag's
+        id: version
         run: |
-          expected="linking-disc ${GITHUB_REF_NAME#v}+g$(git rev-parse --short=12 HEAD)"
-          actual=$(cargo run --quiet --locked -p linking-disc -- --version)
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::--version prints '$actual', expected '$expected'"
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "linking-disc") | .version')
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$version" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::the version in Cargo.toml is $version, but the tag is $GITHUB_REF_NAME"
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Without a restored build cache, so that a release is built from its source alone.
+  build:
+    name: build (${{ matrix.target }})
+    needs: check
+    strategy:
+      # A failure on one system says nothing of the others; let them all finish.
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is a runner for, so that the program runs on systems
+          # with an older glibc. MAX_GLIBC is the minimum version docs/user-guide.md
+          # states: when these runners are retired (April 2027), change both.
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: Build, pack and try the program
+        shell: bash
+        env:
+          MAX_GLIBC: "2.34"
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: scripts/build-release.sh "$TARGET" "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archive-${{ matrix.target }}
+          path: target/release-archives/linking-disc-*
+          if-no-files-found: error
+
+  # Needs every build, so a release never lacks a platform.
+  checksums:
+    name: checksums
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: scripts/release-checksums.sh "$VERSION" release-files
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: release-files
+          if-no-files-found: error
 
   # Pushing the tag also starts the CI workflow on it; wait for every job to pass.
   ci:
     name: CI passes on the tag
+    if: github.event_name == 'push'
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -71,19 +151,29 @@ jobs:
           echo "::error::no CI run found for $GITHUB_REF_NAME"
           exit 1
 
+  # Only for a pushed tag, and the only job that can write to the repository.
   publish:
     name: publish
-    needs: [check, ci]
+    if: github.event_name == 'push'
+    needs: [check, build, checksums, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release-files
+
+      # gh keeps the release a draft, which only maintainers see, until every file is
+      # uploaded, and deletes the draft if an upload fails.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd release-files && sha256sum -c SHA256SUMS)
           scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" release-files/* --verify-tag \
             --title "${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
