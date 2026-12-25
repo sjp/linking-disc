@@ -1,10 +1,11 @@
 # Releases
 
 A release is a tag, `vX.Y.Z`, on a commit of `main`, with its notes in
-[CHANGELOG.md](../CHANGELOG.md). Only the source is released: no binaries and, by the
-project's first rule, never anything made from the game. Users build the release
-themselves, from their own copy of the game, as the [user guide](user-guide.md)
-describes, and can check that their image is the one the release recorded
+[CHANGELOG.md](../CHANGELOG.md). It carries the source and the
+[ready-built program](#the-programs) for Linux, macOS and Windows and, by the project's
+first rule, never anything made from the game. Users make the disc themselves, from
+their own copy of the game, as the [user guide](user-guide.md) describes, and can check
+that their image is the one the release recorded
 ([below](#checking-a-build-against-a-release)).
 
 What a release promises is its hashes: for each known input and video standard, the
@@ -12,12 +13,52 @@ rows of `expected-hashes.tsv` at the tag, the same on every CPU architecture (`a
 unless an architecture has rows of its own
 ([authoring.md › Verification](authoring.md#verification)). Built in the
 devcontainer, the release gives exactly those bytes, stage by stage, up to the image.
+Nothing is promised of what the ready-built programs give with another ffmpeg.
 
 ## Contents
 
+- [The programs](#the-programs)
 - [Versioning](#versioning)
 - [The checklist](#the-checklist)
 - [Checking a build against a release](#checking-a-build-against-a-release)
+
+## The programs
+
+Each release has these files, where `X.Y.Z` is its version:
+
+| File | For |
+|---|---|
+| `linking-disc-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` | Linux on x86-64 |
+| `linking-disc-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` | Linux on arm64 |
+| `linking-disc-X.Y.Z-aarch64-apple-darwin.tar.gz` | macOS on Apple silicon |
+| `linking-disc-X.Y.Z-x86_64-pc-windows-msvc.zip` | Windows on x86-64 |
+| `SHA256SUMS` | The archives' SHA-256, for `sha256sum -c` |
+
+`scripts/build-release.sh` builds and packs one of them, on a machine of its own kind.
+Each archive holds one directory with:
+
+- the program, `linking-disc`. It is not signed, and ffmpeg is not included: users
+  install it themselves;
+- `LICENSE`, the program's own licence, and `OFL.TXT`, the font's;
+- `THIRD-PARTY-LICENCES.txt`, the licences of the crates linked into that program,
+  written by `scripts/third-party-licences.sh`. It fails if a crate has no licence text,
+  or only licences the script does not know: read the terms of a new licence before
+  adding it there;
+- `RUST-LIBRARY-LICENCES.html`, the notices of Rust's standard library, as they come with
+  the toolchain.
+
+The Linux programs are built on the oldest Ubuntu GitHub has runners for, 22.04, as a
+program does not run with an older glibc than it was linked for. They need glibc 2.34,
+and the build fails if they come to need a newer one than `MAX_GLIBC` in `release.yml`.
+GitHub retires those runners in April 2027: when the workflow moves to a newer Ubuntu,
+change `MAX_GLIBC`, this paragraph and the minimum in the
+[user guide](user-guide.md#download-the-program) to what the build then prints. The
+Windows program has the C runtime linked in, so it needs no Visual C++ runtime.
+
+**To try the builds** without a release, start the *Release* workflow by hand on a branch
+(*Actions › Release › Run workflow*). It builds all the files, named after the version in
+`crates/linking-disc/Cargo.toml`, and keeps them as the run's artifact `release-files`.
+Such a run never publishes, even on a version's tag.
 
 ## Versioning
 
@@ -115,15 +156,20 @@ not use. Some steps need CI or another machine; they are marked.
     the images' SHA-256 and the architectures they were checked on, and leave
     *Unreleased* empty above it. `scripts/release-notes.sh X.Y.Z` prints the section as
     the GitHub release will show it.
-11. **Commit** the version, `Cargo.lock` and changelog as `Release X.Y.Z`, **tag** it
+11. **Try the programs' build** by starting the *Release* workflow by hand on `main`
+    *(CI)*, if the workflow, its scripts, the dependencies or the toolchain changed since
+    the last release ([above](#the-programs)).
+12. **Commit** the version, `Cargo.lock` and changelog as `Release X.Y.Z`, **tag** it
     with an annotated tag, `git tag -a vX.Y.Z -m "X.Y.Z"`, and push the commit and the
     tag.
-12. **The GitHub release** is published by `.github/workflows/release.yml` when the tag
-    is pushed *(CI)*. It checks that the tag is on `main`, that `--version` shows the
-    tag's version and commit and that the changelog has the version's dated section,
-    waits for every CI job to pass on the tag, and then creates the release with that
-    section as its notes. It cannot check the steps that need the game or a person (6
-    to 9): pushing the tag says they are done.
+13. **The GitHub release** is published by `.github/workflows/release.yml` when the tag
+    is pushed *(CI)*. It checks that the tag is on `main` and that the changelog has the
+    version's dated section, builds [the programs](#the-programs), checks that each
+    one's `--version` shows the tag's version and commit, waits for every CI job to pass
+    on the tag, and then creates the release with that section as its notes and the
+    archives and `SHA256SUMS` attached. If anything fails, there is no release; one left
+    as a draft by a run that was cut off can be deleted. The workflow cannot check the
+    steps that need the game or a person (6 to 9): pushing the tag says they are done.
 
 ## Checking a build against a release
 

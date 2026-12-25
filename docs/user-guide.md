@@ -5,6 +5,11 @@ play it on a DVD player. It covers making a disc image of your CD, building the 
 image from it, checking the build, playing the result, and burning it to a DVD.
 You do not need to know Rust. You will need to type a few commands in a terminal.
 
+There are two ways to get the program: compile it in the project's
+[build environment](#set-up-the-build-environment), which also has the exact ffmpeg the
+project's recorded results were made with, or [download it](#download-the-program)
+ready-built and install ffmpeg yourself.
+
 The project never ships any part of the game. Everything is made on your own machine
 from your own copy, and stays there: the DVD image you build contains the game's
 pictures, sound and movies, so it is for your own use and must not be shared.
@@ -14,6 +19,7 @@ pictures, sound and movies, so it is for your own use and must not be shared.
 - [What you need](#what-you-need)
 - [Make an image of your CD](#make-an-image-of-your-cd)
 - [Set up the build environment](#set-up-the-build-environment)
+- [Download the program](#download-the-program)
 - [Build the disc](#build-the-disc)
 - [Check the build (optional)](#check-the-build-optional)
 - [Play the disc](#play-the-disc)
@@ -28,7 +34,8 @@ pictures, sound and movies, so it is for your own use and must not be shared.
 - **A computer with Docker** (Docker Desktop on Windows or macOS, Docker Engine on
   Linux) and either Visual Studio Code with the Dev Containers extension or the
   `devcontainer` command-line tool. The build runs inside a container, so nothing else
-  needs installing on the computer itself.
+  needs installing on the computer itself. Or, with the
+  [downloaded program](#download-the-program), a computer with ffmpeg and no Docker.
 - **Disk space**: about 10 GB per video standard (the work cache and the finished
   image), plus a few GB for the container. Allow 15 GB free for one standard and 25 GB
   for both. Checking a build (`verify`) needs about 10 GB more while it runs.
@@ -101,9 +108,10 @@ the result is reproducible:
 - Node.js and Claude Code, which the project's development uses and the build does not
   need.
 
-Building elsewhere may work if you install Rust and ffmpeg yourself, but the build
-warns about an ffmpeg whose version differs from the pinned one (see
-[Troubleshooting](#a-tool-has-the-wrong-version)), and the output may not match.
+Building elsewhere may work, with the [downloaded program](#download-the-program) or one
+you compile yourself, but the build warns about an ffmpeg whose version differs from the
+pinned one (see [Troubleshooting](#a-tool-has-the-wrong-version)), and the output may
+not match.
 
 To set it up:
 
@@ -121,9 +129,90 @@ All the commands below are typed in a terminal **inside the container** (in VS C
 with your computer, so the finished image appears in its `out/` folder on your computer
 too.
 
+## Download the program
+
+This is instead of the build environment above. Each release after 0.1.1 has the program
+ready-built, on the project's
+[releases page](https://github.com/sjp/linking-disc/releases):
+
+| Computer | File (`X.Y.Z` is the version) |
+|---|---|
+| Windows 10 or later, x86-64 (Intel or AMD) | `linking-disc-X.Y.Z-x86_64-pc-windows-msvc.zip` |
+| macOS 11 or later, Apple silicon | `linking-disc-X.Y.Z-aarch64-apple-darwin.tar.gz` |
+| Linux, x86-64 (Intel or AMD) | `linking-disc-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux, arm64 | `linking-disc-X.Y.Z-aarch64-unknown-linux-gnu.tar.gz` |
+
+The Linux programs need glibc 2.34 or later, which `ldd --version` shows: Debian 12,
+Ubuntu 22.04, Fedora 35 and RHEL 9 have it, and so do later versions of them. They do
+not run on systems without glibc, such as Alpine. There is no program for Macs with an
+Intel processor; use the build environment there.
+
+**1. Check the download** (optional). Download `SHA256SUMS` from the same release into
+the same folder, and in that folder run:
+
+- Linux: `sha256sum -c --ignore-missing SHA256SUMS`
+- macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS`
+
+which prints the file's name and `OK`. On Windows, run
+`certutil -hashfile linking-disc-X.Y.Z-x86_64-pc-windows-msvc.zip SHA256` and compare
+the result with the file's line in `SHA256SUMS`.
+
+**2. Unpack it.** On Windows, right-click the file and choose *Extract All…*. Elsewhere:
+
+```sh
+tar -xzf linking-disc-X.Y.Z-<target>.tar.gz
+```
+
+The folder it makes holds the program and the licences of what it is made from. In a
+terminal in that folder, check that it runs:
+
+```sh
+./linking-disc --version
+```
+
+It prints the version and the commit it was built from. On Windows, type
+`.\linking-disc` instead of `./linking-disc`, here and below.
+
+The programs are not signed, so the system may warn about them the first time:
+
+- **Windows** may show *Windows protected your PC*: choose *More info*, then *Run
+  anyway*.
+- **macOS** may say that it cannot check the program. Open *System Settings › Privacy &
+  Security* and choose *Open Anyway*, or run
+  `xattr -d com.apple.quarantine linking-disc` in the folder.
+
+Do this only for a file whose SHA-256 you have checked.
+
+**3. Install ffmpeg.** The build cannot run without the programs `ffmpeg` and `ffprobe`,
+which come together and are not in the download. Any package of ffmpeg will do to
+try: `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS with
+Homebrew, `sudo apt install ffmpeg` on Debian or Ubuntu. Open a new terminal, and check
+that the program finds both:
+
+```sh
+./linking-disc tools ffmpeg ffprobe
+```
+
+It prints each one's version and path, with a warning if the version is not the one the
+project uses. If they are installed but not on `PATH`, say where they are, in this
+command and in each `build` or `verify`:
+
+```sh
+./linking-disc --tool ffmpeg=/path/to/ffmpeg --tool ffprobe=/path/to/ffprobe tools ffmpeg ffprobe
+```
+
+**4. Build the disc** as [below](#build-the-disc), from its second step, with
+`./linking-disc` in place of `target/release/linking-disc`. Skip its third step, which
+also looks for tools that only the project's tests need. The folders `source/`,
+`work/` and `out/` are then in the folder you run it in.
+
+The disc should play the same, but its bytes may differ from the project's: the recorded
+hashes, which `verify` compares with, are promised only for the
+[build environment](#set-up-the-build-environment), with its exact version of ffmpeg.
+
 ## Build the disc
 
-**1. Compile the program.** This takes a minute or two the first time:
+**1. Compile the program**, unless you downloaded it. This takes a minute or two the first time:
 
 ```sh
 cargo build --release --locked
@@ -143,7 +232,7 @@ cp path/to/myst.iso source/
 ```
 
 **3. Check the tools** (optional). This lists each external tool with its version, and
-fails if one is missing or its version differs from the pinned one:
+fails if one is missing. It warns if a version differs from the pinned one:
 
 ```sh
 target/release/linking-disc tools

@@ -8,6 +8,11 @@ to compare a build with (`sha256sum out/linking-disc-<standard>.iso`).
 
 ## Unreleased
 
+- Releases carry the program ready-built for Linux (x86-64 and arm64), macOS (Apple
+  silicon) and Windows (x86-64), with a `SHA256SUMS` to check them with. They are not
+  signed, and need ffmpeg installed
+  ([user-guide.md › Download the program](docs/user-guide.md#download-the-program)). The
+  recorded hashes are still promised only for a build in the devcontainer.
 - Fixes for Windows and macOS, where CI now runs the tests and builds the synthetic disc
   too: on Windows, `ffmpeg.exe` is found on `PATH`, tools see `SystemRoot`, and the work
   cache can be written.
