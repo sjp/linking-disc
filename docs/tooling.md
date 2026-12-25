@@ -92,8 +92,9 @@ hit.
 
 `linking-disc tools` checks every pinned tool (or those named) and prints its version
 and path. A binary other than the one on `PATH` can be chosen with `--tool NAME=PATH`.
-Tools always run with an empty environment apart from `LC_ALL=C.UTF-8`, `TZ=UTC` and,
-when the stage sets it, `SOURCE_DATE_EPOCH`.
+Tools always run with an empty environment apart from `LC_ALL=C.UTF-8`, `TZ=UTC`,
+`SOURCE_DATE_EPOCH` when the stage sets it and, on Windows, `SystemRoot`, which some
+programs cannot run without.
 
 To upgrade the tools, bump the snapshot date and the expected versions together:
 

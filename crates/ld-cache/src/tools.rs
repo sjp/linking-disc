@@ -19,8 +19,12 @@ use crate::{Error, Result};
 pub const PINNED_TOOLS: &str = include_str!("../../../tool-versions.tsv");
 
 /// The only environment variables a tool sees, apart from `SOURCE_DATE_EPOCH` when the
-/// caller sets it: everything else is cleared, so the caller's locale, time zone, home
-/// directory and so on cannot change the output.
+/// caller sets it and, on Windows, `SystemRoot`: everything else is cleared, so the
+/// caller's locale, time zone, home directory and so on cannot change the output.
+///
+/// `SystemRoot` is where Windows is installed. Parts of Windows (sockets, random numbers,
+/// .NET) find their own files through it, and a program that uses them can fail without
+/// it.
 pub const TOOL_ENV: [(&str, &str); 2] = [("LC_ALL", "C.UTF-8"), ("TZ", "UTC")];
 
 /// Which output stream a tool prints its version on.
@@ -164,7 +168,8 @@ impl ExternalTool {
     }
 
     /// Finds the binary named `pin.name` in `search_path` (a `PATH`-style list of
-    /// directories, passed in by the caller) and queries its version.
+    /// directories, passed in by the caller), as [`find_in_path`] does, and queries its
+    /// version.
     pub fn find(pin: ToolPin, search_path: &OsStr) -> Result<ExternalTool> {
         let path = find_in_path(&pin.name, search_path).ok_or_else(|| Error::ToolNotFound {
             tool: pin.name.clone(),
@@ -221,7 +226,7 @@ impl ExternalTool {
     }
 
     /// A command that runs the tool with a cleared environment holding only
-    /// [`TOOL_ENV`] and, if set, `SOURCE_DATE_EPOCH`.
+    /// [`TOOL_ENV`], `SOURCE_DATE_EPOCH` if set and, on Windows, `SystemRoot`.
     pub fn command(&self) -> Command {
         clean_command(&self.path, self.source_date_epoch)
     }
@@ -230,18 +235,31 @@ impl ExternalTool {
 fn clean_command(path: &Path, source_date_epoch: Option<u64>) -> Command {
     let mut command = Command::new(path);
     command.env_clear().envs(TOOL_ENV);
+    #[cfg(windows)]
+    command.envs(system_root().map(|root| ("SystemRoot", root)));
     if let Some(epoch) = source_date_epoch {
         command.env("SOURCE_DATE_EPOCH", epoch.to_string());
     }
     command
 }
 
-/// The first executable file called `name` in the directories of `search_path`. Empty
-/// entries, which would mean the current directory, are skipped.
+/// `SystemRoot`, as this process sees it.
+#[cfg(windows)]
+fn system_root() -> Option<std::ffi::OsString> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a tool may not run without it; it only says where Windows is installed"
+    )]
+    std::env::var_os("SystemRoot")
+}
+
+/// The first executable file called `name` (on Windows, `name.exe`) in the directories of
+/// `search_path`. Empty entries, which would mean the current directory, are skipped.
 pub fn find_in_path(name: &str, search_path: &OsStr) -> Option<PathBuf> {
+    let file_name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(search_path)
         .filter(|dir| !dir.as_os_str().is_empty())
-        .map(|dir| dir.join(name))
+        .map(|dir| dir.join(&file_name))
         .find(|path| is_executable(path))
 }
 
