@@ -164,17 +164,27 @@ fn missing_source_is_an_error() {
     assert!(stderr.contains("--source"), "{stderr}");
 }
 
-/// Writes an executable fake `genisoimage` that prints `version` when asked.
-#[cfg(unix)]
+/// Writes an executable fake `genisoimage` that prints `version` when asked: a shell
+/// script, or a batch file on Windows, in a directory with a space in its name.
 fn fake_genisoimage(dir: &Path, version: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join("genisoimage");
-    fs::write(&path, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    path
+    let dir = dir.join("fake tools");
+    fs::create_dir(&dir).unwrap();
+    #[cfg(windows)]
+    {
+        let path = dir.join("genisoimage.bat");
+        fs::write(&path, format!("@echo off\r\necho {version}\r\n")).unwrap();
+        path
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("genisoimage");
+        fs::write(&path, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
 }
 
-#[cfg(unix)]
 /// Runs `linking-disc`, retrying while a fake tool written by this test is still held
 /// open by a process forked concurrently by another test ("text file busy").
 fn linking_disc_with_fake_tool(dir: &Path, args: &[&str]) -> Output {
@@ -188,7 +198,6 @@ fn linking_disc_with_fake_tool(dir: &Path, args: &[&str]) -> Output {
     panic!("the fake tool stayed busy");
 }
 
-#[cfg(unix)]
 #[test]
 fn tools_checks_the_pinned_version() {
     let pinned = ld_cache::ToolPin::pinned("genisoimage").unwrap().version;
@@ -201,7 +210,6 @@ fn tools_checks_the_pinned_version() {
     assert!(stdout.contains(&pinned), "{stdout}");
 }
 
-#[cfg(unix)]
 #[test]
 fn tool_version_mismatch_is_a_warning_unless_pinned_tools_are_required() {
     let dir = work_dir("tools-mismatch");

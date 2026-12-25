@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -23,6 +22,11 @@ fn linking_disc(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .output()
         .expect("failed to run linking-disc")
+}
+
+/// The value of `--tool` that gives `path` as the binary of the tool `name`.
+fn tool_arg(name: &str, path: &Path) -> String {
+    format!("{name}={}", path.display())
 }
 
 fn search_path() -> std::ffi::OsString {
@@ -234,18 +238,17 @@ fn a_missing_ffprobe_fails_the_build_before_any_work() {
     };
     let dir = work_dir("no-ffprobe");
     write_disc(&dir);
-    let bin = dir.join("bin");
-    fs::create_dir(&bin).unwrap();
-    symlink(&ffmpeg, bin.join("ffmpeg")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_linking-disc"))
         .current_dir(&dir)
-        .env("PATH", &bin)
+        .env("PATH", dir.path())
+        .args(["--tool", &tool_arg("ffmpeg", &ffmpeg)])
         .args(["--source", "disc.iso", "--allow-unknown-input", "build"])
         .output()
         .expect("failed to run linking-disc");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("ffprobe not found in PATH"), "{stderr}");
+    assert!(stderr.contains("--tool ffprobe=PATH"), "{stderr}");
     assert!(!dir.join("work").exists());
     assert!(!dir.join("out").exists());
 }
@@ -261,23 +264,21 @@ fn builds_without_genisoimage_and_writes_the_same_files_with_it_for_comparison()
     };
     let dir = work_dir("image-writers");
     write_disc(&dir);
-    // A PATH that holds ffmpeg and ffprobe and nothing else.
-    let bin = dir.join("bin");
-    fs::create_dir(&bin).unwrap();
-    symlink(&ffmpeg, bin.join("ffmpeg")).unwrap();
-    symlink(&ffprobe, bin.join("ffprobe")).unwrap();
-    let build_on_bin = |extra: &[&str]| {
+    // ffmpeg and ffprobe are given, and PATH holds no tool.
+    let tools = [tool_arg("ffmpeg", &ffmpeg), tool_arg("ffprobe", &ffprobe)];
+    let build_with_given_tools = |extra: &[&str]| {
         let mut args = vec!["--source", "disc.iso", "--allow-unknown-input", "build"];
         args.extend_from_slice(extra);
         Command::new(env!("CARGO_BIN_EXE_linking-disc"))
             .current_dir(&dir)
-            .env("PATH", &bin)
+            .env("PATH", dir.path())
+            .args(["--tool", &tools[0], "--tool", &tools[1]])
             .args(&args)
             .output()
             .expect("failed to run linking-disc")
     };
 
-    let output = build_on_bin(&[]);
+    let output = build_with_given_tools(&[]);
     assert!(
         output.status.success(),
         "{}",
@@ -288,7 +289,7 @@ fn builds_without_genisoimage_and_writes_the_same_files_with_it_for_comparison()
     assert_eq!(tools, ["ffmpeg"]);
 
     // Writing with genisoimage needs it.
-    let output = build_on_bin(&["--image-writer", "genisoimage", "--out", "missing"]);
+    let output = build_with_given_tools(&["--image-writer", "genisoimage", "--out", "missing"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("genisoimage"), "{stderr}");

@@ -1,13 +1,15 @@
 //! The `verify` command on the synthetic game disc. The builds need the pinned external
-//! tools and are skipped, with a message, where one is missing or where no hashes are
-//! recorded for this CPU architecture.
+//! tools and are skipped, with a message, where one is missing or another version, or where
+//! no hashes are recorded for this CPU architecture.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use ld_cache::tools::find_in_path;
+#[cfg(unix)]
+use ld_cache::{ExternalTool, ToolPin};
 use ld_testkit::ScratchDir;
 use ld_testkit::game::game_iso;
 
@@ -28,19 +30,23 @@ fn work_dir(name: &str) -> ScratchDir {
     dir
 }
 
-/// ffmpeg, the only tool the build runs, or `None` (with a message) if it is not
-/// installed.
-fn installed_ffmpeg() -> Option<PathBuf> {
+/// ffmpeg, or `None` (with a message) if it or ffprobe is not installed in the pinned
+/// version, the only one the expected hashes hold for.
+#[cfg(unix)]
+fn pinned_ffmpeg() -> Option<PathBuf> {
     #[allow(
         clippy::disallowed_methods,
         reason = "the test looks the tools up like the CLI does; nothing reaches an output"
     )]
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let ffmpeg = find_in_path("ffmpeg", &path);
-    if ffmpeg.is_none() {
-        eprintln!("skipped: ffmpeg is not installed");
-    }
-    ffmpeg
+    let pinned = |name| {
+        ExternalTool::find(ToolPin::pinned(name).unwrap(), &path)
+            .and_then(|tool| tool.check(false))
+            .inspect_err(|e| eprintln!("skipped: {e}"))
+            .ok()
+    };
+    pinned("ffprobe")?;
+    Some(pinned("ffmpeg")?.path().to_owned())
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -50,7 +56,9 @@ fn text(bytes: &[u8]) -> String {
 /// A stand-in for ffmpeg that runs the real one with one more encoder option
 /// (`-dc 9`, a higher DC precision) before `-q:v`, which only the still encoder passes.
 /// It reports the real version, so the still stage's cache key does not change.
+#[cfg(unix)]
 fn perturbed_ffmpeg(dir: &Path, ffmpeg: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
     let path = dir.join("ffmpeg-perturbed");
     let script = format!(
         "#!/bin/sh\n\
@@ -67,9 +75,11 @@ fn perturbed_ffmpeg(dir: &Path, ffmpeg: &Path) -> PathBuf {
     path
 }
 
+/// The stand-in for ffmpeg is a shell script.
+#[cfg(unix)]
 #[test]
 fn verify_passes_and_names_a_perturbed_stage() {
-    let Some(ffmpeg) = installed_ffmpeg() else {
+    let Some(ffmpeg) = pinned_ffmpeg() else {
         return;
     };
     let dir = work_dir("perturbed");
