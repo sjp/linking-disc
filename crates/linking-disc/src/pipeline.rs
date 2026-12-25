@@ -28,7 +28,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use image::{RgbImage, imageops};
-use ld_cache::fs::sorted_dir_entries;
+use ld_cache::fs::{rename, sorted_dir_entries};
 use ld_cache::{Cache, Digest, ExternalTool, Json};
 use ld_compile::{AdjacencyOverrides, Limits, allocate};
 use ld_dvd::{Backend, ClipMedia, DiscMedia, DvdauthorBackend, DvdauthorTools, NativeBackend};
@@ -1272,7 +1272,7 @@ fn copy_out(from: &Path, out: &Path, name: &str) -> Result<(u64, Digest)> {
         File::open(&partial).with_context(|| format!("cannot read {}", partial.display()))?;
     let (sha256, size) =
         Digest::of_reader(file).with_context(|| format!("cannot read {}", partial.display()))?;
-    fs::rename(&partial, &to).with_context(|| format!("cannot write {}", to.display()))?;
+    rename(&partial, &to).with_context(|| format!("cannot write {}", to.display()))?;
     Ok((size, sha256))
 }
 

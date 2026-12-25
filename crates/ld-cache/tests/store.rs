@@ -103,6 +103,16 @@ fn entry_without_marker_is_not_a_hit_and_is_replaced() {
 }
 
 #[test]
+fn a_file_in_an_entrys_place_is_not_a_hit() {
+    let root = temp_root("file-entry");
+    let cache = Cache::new(root.path());
+    let dest = root.join("extract").join(run().key().to_string());
+    fs::create_dir(root.join("extract")).unwrap();
+    fs::write(&dest, "not a directory").unwrap();
+    assert_eq!(cache.lookup(&run()).unwrap(), None);
+}
+
+#[test]
 fn concurrent_commits_of_one_key_all_succeed() {
     let root = temp_root("concurrent");
     let cache = Cache::new(root.path());

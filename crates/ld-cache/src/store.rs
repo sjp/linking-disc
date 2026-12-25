@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::IoContext;
-use crate::fs::sorted_dir_entries;
+use crate::fs::{rename, sorted_dir_entries};
 use crate::{Digest, Error, Json, Result, StageRun};
 
 /// Directory, inside an entry, that holds the stage's output files.
@@ -188,7 +188,7 @@ impl Pending {
         // Renaming onto a complete entry fails, as its directory is not empty: the
         // entry another process or thread committed first is kept. Only an incomplete
         // entry is removed, then the rename tried again.
-        if let Err(e) = fs::rename(&self.tmp, &self.dest) {
+        if let Err(e) = rename(&self.tmp, &self.dest) {
             if entry.is_complete(&self.key)? {
                 return Ok(entry);
             }
@@ -199,7 +199,7 @@ impl Pending {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e).at(&self.dest),
                 _ => {}
             }
-            if let Err(e) = fs::rename(&self.tmp, &self.dest) {
+            if let Err(e) = rename(&self.tmp, &self.dest) {
                 if entry.is_complete(&self.key)? {
                     return Ok(entry);
                 }
@@ -243,7 +243,7 @@ fn hash_tree(dir: &Path) -> Result<BTreeMap<String, (Digest, u64)>> {
             if file_type.is_dir() {
                 stack.push((path, format!("{rel}/")));
             } else if file_type.is_file() {
-                let file = File::open(&path).at(&path)?;
+                let file = open_to_sync(&path).at(&path)?;
                 let hashed = Digest::of_reader(&file).at(&path)?;
                 file.sync_all().at(&path)?;
                 files.insert(rel, hashed);
@@ -256,6 +256,12 @@ fn hash_tree(dir: &Path) -> Result<BTreeMap<String, (Digest, u64)>> {
         }
     }
     Ok(files)
+}
+
+/// Opens the file at `path` to be read and synced. Windows only syncs a file open for
+/// writing.
+fn open_to_sync(path: &Path) -> io::Result<File> {
+    File::options().read(true).write(cfg!(windows)).open(path)
 }
 
 fn check_details(details: &FileDetails, files: &BTreeMap<String, (Digest, u64)>) -> Result<()> {
