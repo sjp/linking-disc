@@ -63,7 +63,8 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test --locked
+        # Every failure in one run, not only those of the first test binary that fails.
+        run: cargo test --locked --no-fail-fast
 
       # Fails, rather than skips, if ffmpeg or ffprobe is missing.
       - name: Build the synthetic disc, with the tools on PATH and with --tool
